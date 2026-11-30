@@ -21,8 +21,8 @@ describe('public account registration', () => {
     render(<QueryClientProvider client={createQueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByRole('button', { name: 'Criar conta' }));
-    await user.type(screen.getByLabelText('Nome'), 'New User');
+    await user.click(await screen.findByRole('link', { name: 'Criar conta grátis' }));
+    await user.type(await screen.findByLabelText('Nome'), 'New User');
     await user.type(screen.getByLabelText('E-mail'), 'new@example.test');
     await user.type(screen.getByLabelText('Senha'), 'new-password-123');
     await user.click(screen.getByRole('button', { name: 'Criar conta' }));
