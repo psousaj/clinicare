@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'bun:test';
-import { resolveApiPort } from './runtime-config';
+import { resolveApiPort, resolveWebPort } from './runtime-config';
+
+describe('resolveWebPort', () => {
+  it('defaults to 5173 and accepts a valid port', () => {
+    expect(resolveWebPort(undefined, 3000)).toBe(5173);
+    expect(resolveWebPort('8080', 3000)).toBe(8080);
+  });
+
+  it('rejects invalid values and a port equal to the API port', () => {
+    expect(() => resolveWebPort('abc', 3000)).toThrow('WEB_PORT');
+    expect(() => resolveWebPort('3000', 3000)).toThrow('WEB_PORT não pode colidir com API_PORT.');
+  });
+});
 
 describe('resolveApiPort', () => {
   it('uses the default port when API_PORT is unset', () => {

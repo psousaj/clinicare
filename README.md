@@ -71,7 +71,7 @@ O `dev-compose.yml` cria os dois buckets isolados. Para validar upload/download,
 
 Portas do host configuráveis com `POSTGRES_PORT` e `MINISTACK_PORT`. O `docker-compose.yml` (produção) também usa a 5432; não suba os dois ao mesmo tempo.
 
-Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.ts` é gerado pelo plugin do router e deve ser versionado; novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção, `WEB_PORT` é a porta publicada no host; ajuste-a para `3000` se quiser manter a URL padrão.
+Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.ts` é gerado pelo plugin do router e deve ser versionado; novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção o contêiner tem duas portas internas: `WEB_PORT` (front, padrão `5173`) e `API_PORT` (API, padrão `3000`, não publicada). O front repassa `/api` e `/public` para a API, e `APP_PORT` (padrão `5173`) é a porta externa, publicada no host, que bate na `WEB_PORT`.
 
 ## Estrutura do monorepo
 

@@ -61,6 +61,7 @@
       "dependsOn": [
         "^build"
       ],
+      "env": ["NODE_ENV"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "!**/*.test.*"
