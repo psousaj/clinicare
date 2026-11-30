@@ -1,0 +1,31 @@
+---
+const steps = [
+  { title: 'Crie sua conta', body: 'Informe nome, e-mail e senha e confirme o e-mail pelo link que enviamos.' },
+  { title: 'Cadastre a clínica', body: 'Nome, CNPJ, endereço e telefone. Sua clínica entra no plano Free.' },
+  { title: 'Comece a atender', body: 'Cadastre seus pacientes e procedimentos e marque a primeira sessão na agenda.' },
+];
+---
+
+<section id="como-funciona" class="steps" aria-labelledby="como-titulo">
+  <div class="container">
+    <h2 id="como-titulo" class="reveal">Comece em três passos</h2>
+    <ol>
+      {steps.map((step, index) => (
+        <li class="reveal">
+          <span class="n" aria-hidden="true">{index + 1}</span>
+          <h3>{step.title}</h3>
+          <p class="muted">{step.body}</p>
+        </li>
+      ))}
+    </ol>
+  </div>
+</section>
+
+<style>
+  .steps { padding-block: 88px; border-block: 1px solid var(--line); background: var(--surface); }
+  ol { display: grid; gap: 36px; margin: 48px 0 0; padding: 0; list-style: none; }
+  li { padding-top: 20px; border-top: 1px solid var(--line); }
+  .n { display: inline-grid; place-items: center; width: 28px; height: 28px; margin-bottom: 14px; border-radius: 50%; background: var(--soft); color: var(--deep); font: 600 0.875rem var(--font-display); }
+  p { max-width: 22rem; margin-top: 8px; font-size: 1rem; line-height: 1.6; }
+  @media (min-width: 860px) { .steps { padding-block: 112px; } ol { grid-template-columns: repeat(3, 1fr); gap: 40px; } }
+</style>

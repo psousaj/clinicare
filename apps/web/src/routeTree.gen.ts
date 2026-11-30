@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
@@ -48,6 +49,11 @@ import { Route as AppPacientesPatientIdAnamnesesFormIdRespostasRouteImport } fro
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CadastroRoute = CadastroRouteImport.update({
+  id: '/cadastro',
+  path: '/cadastro',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -242,6 +248,7 @@ const AppPacientesPatientIdAnamnesesFormIdRespostasRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/cadastro': typeof CadastroRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/agenda': typeof AppAgendaRoute
@@ -278,6 +285,7 @@ export interface FileRoutesByFullPath {
   '/pacientes/$patientId/anamneses/$formId/respostas': typeof AppPacientesPatientIdAnamnesesFormIdRespostasRoute
 }
 export interface FileRoutesByTo {
+  '/cadastro': typeof CadastroRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/agenda': typeof AppAgendaRoute
@@ -317,6 +325,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/cadastro': typeof CadastroRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
   '/_app/agenda': typeof AppAgendaRoute
@@ -357,6 +366,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/cadastro'
     | '/login'
     | '/onboarding'
     | '/agenda'
@@ -393,6 +403,7 @@ export interface FileRouteTypes {
     | '/pacientes/$patientId/anamneses/$formId/respostas'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/cadastro'
     | '/login'
     | '/onboarding'
     | '/agenda'
@@ -431,6 +442,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/cadastro'
     | '/login'
     | '/onboarding'
     | '/_app/agenda'
@@ -470,6 +482,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  CadastroRoute: typeof CadastroRoute
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
   AssinaturaTokenRoute: typeof AssinaturaTokenRoute
@@ -483,6 +496,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cadastro': {
+      id: '/cadastro'
+      path: '/cadastro'
+      fullPath: '/cadastro'
+      preLoaderRoute: typeof CadastroRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -835,6 +855,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  CadastroRoute: CadastroRoute,
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
   AssinaturaTokenRoute: AssinaturaTokenRoute,

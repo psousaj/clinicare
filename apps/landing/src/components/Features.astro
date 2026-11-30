@@ -1,0 +1,130 @@
+---
+const week = [
+  { day: 'Seg', blocks: [{ top: 0, h: 3.2, label: 'Limpeza de pele', tone: 'g' }, { top: 4.6, h: 2.4, label: 'Retorno', tone: 'y' }] },
+  { day: 'Ter', blocks: [{ top: 1.6, h: 4, label: 'Peeling', tone: 'g' }] },
+  { day: 'Qua', blocks: [{ top: 0.4, h: 2.4, label: 'Drenagem', tone: 'y' }, { top: 3.6, h: 3.4, label: 'Microagulhamento', tone: 'g' }] },
+  { day: 'Qui', blocks: [{ top: 2.4, h: 3.2, label: 'Limpeza de pele', tone: 'g' }] },
+  { day: 'Sex', blocks: [{ top: 0, h: 2.4, label: 'Avaliação', tone: 'y' }, { top: 3.2, h: 3, label: 'Peeling', tone: 'g' }] },
+];
+---
+
+<section id="recursos" class="features" aria-labelledby="recursos-titulo">
+  <div class="container">
+    <h2 id="recursos-titulo" class="reveal">Do primeiro atendimento ao contrato assinado</h2>
+
+    <article class="row reveal">
+      <div class="text">
+        <h3>Agenda e atendimentos</h3>
+        <p class="muted">Marque sessões, confirme os atendimentos e veja a semana inteira de relance. Cada atendimento fica no histórico do paciente, sem caderno nem planilha.</p>
+      </div>
+      <div class="visual" aria-hidden="true">
+        <div class="week">
+          {week.map((col) => (
+            <div class="col">
+              <span class="day">{col.day}</span>
+              <div class="lane">
+                {col.blocks.map((b) => <span class={`block ${b.tone}`} style={`--top:${b.top}rem;--h:${b.h}rem`}>{b.label}</span>)}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </article>
+
+    <article class="row flip reveal">
+      <div class="text">
+        <h3>Ficha e anamnese</h3>
+        <p class="muted">Monte seus formulários e preencha na clínica. No <b>Standard</b>, envie a anamnese por link e registre fotos de antes, durante e depois, além de campos próprios de cada paciente.</p>
+      </div>
+      <div class="visual" aria-hidden="true">
+        <div class="sheet">
+          <p class="sheet-title">Anamnese facial</p>
+          <dl>
+            <div><dt>Possui alergias?</dt><dd>Não</dd></div>
+            <div><dt>Usa protetor solar todos os dias?</dt><dd>Sim</dd></div>
+            <div><dt>Gestante ou lactante?</dt><dd>Não</dd></div>
+          </dl>
+          <p class="sheet-sub">Fotos do atendimento</p>
+          <div class="photos">
+            <span><i></i>Antes</span><span><i></i>Durante</span><span><i></i>Depois</span>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <article class="row reveal">
+      <div class="text">
+        <h3>Contratos e assinaturas</h3>
+        <p class="muted">Importe seus modelos em DOCX. No <b>Standard</b>, gere o contrato com os dados do paciente e colha a assinatura pelo celular. No <b>Pró</b>, também há assinaturas externas pelo GOV.BR.</p>
+      </div>
+      <div class="visual" aria-hidden="true">
+        <div class="doc">
+          <p class="sheet-title">Contrato de prestação de serviços</p>
+          <span class="line l1"></span><span class="line l2"></span><span class="line l3"></span>
+          <div class="sign">
+            <svg width="120" height="34" viewBox="0 0 120 34" fill="none" stroke="#194d40" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 24c8-18 12-18 10-6s-2 14 6 4 8-14 14-8c4 4-2 10 4 8s10-8 14-4c3 3 8 2 14-2" /></svg>
+          </div>
+          <ul class="states">
+            <li><i></i>Paciente · assinou</li>
+            <li><i></i>Profissional · assinou</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <div class="more reveal">
+      <h3>E também</h3>
+      <ul>
+        <li><b>Financeiro</b><span class="muted">O que foi pago e o que está em aberto em cada sessão ou tratamento.</span></li>
+        <li><b>Combos e planos clínicos</b><span class="muted">Monte pacotes de procedimentos e acompanhe cada paciente até o fim.</span></li>
+        <li><b>Eventos</b><span class="muted">Procedimentos e inscrições para ações especiais da clínica, no Pró.</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  .features { padding-block: 88px; }
+  h2 { max-width: 640px; }
+  .row { display: grid; gap: 32px; align-items: center; margin-top: 72px; }
+  .text p { max-width: 30rem; margin-top: 12px; font-size: 1.0625rem; line-height: 1.6; }
+  .text b { color: var(--ink); font-weight: 600; }
+  .visual { padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(160deg, var(--soft), #f1f5f1); }
+
+  .week { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 14px; border-radius: 14px; background: var(--surface); box-shadow: 0 20px 44px -28px rgb(25 77 64 / 0.4); }
+  .day { display: block; margin-bottom: 8px; color: var(--muted); font-size: 0.75rem; text-align: center; }
+  .lane { position: relative; height: 7.2rem; border-radius: 8px; background: repeating-linear-gradient(to bottom, transparent 0 2.4rem, var(--line-soft) 2.4rem calc(2.4rem + 1px)); }
+  .block { position: absolute; inset-inline: 0; top: var(--top); height: var(--h); padding: 5px 6px; overflow: hidden; border-radius: 6px; font-size: 0.6875rem; line-height: 1.2; color: #fff; }
+  .block.g { background: var(--green); }
+  .block.y { background: #b98f35; }
+
+  .sheet, .doc { padding: 20px; border-radius: 14px; background: var(--surface); box-shadow: 0 20px 44px -28px rgb(25 77 64 / 0.4); }
+  .sheet-title { font-family: var(--font-display); font-weight: 600; font-size: 0.9375rem; }
+  .sheet-sub { margin-top: 18px; color: var(--muted); font-size: 0.8125rem; }
+  dl { margin: 12px 0 0; }
+  dl div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line-soft); font-size: 0.875rem; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-weight: 500; }
+  .photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 8px; }
+  .photos span { color: var(--muted); font-size: 0.75rem; text-align: center; }
+  .photos i { display: block; aspect-ratio: 1; margin-bottom: 6px; border-radius: 10px; background: linear-gradient(145deg, #dfeae3, #c5d8cd); }
+
+  .line { display: block; height: 7px; margin-top: 12px; border-radius: 4px; background: var(--line-soft); }
+  .l1 { width: 100%; margin-top: 18px; } .l2 { width: 92%; } .l3 { width: 64%; }
+  .sign { margin-top: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .states { display: grid; gap: 6px; margin-top: 14px; font-size: 0.8125rem; color: var(--muted); }
+  .states li { display: flex; align-items: center; gap: 8px; }
+  .states i { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+
+  .more { margin-top: 88px; padding-top: 32px; border-top: 1px solid var(--line); }
+  .more ul { display: grid; gap: 24px; margin-top: 20px; }
+  .more li b { display: block; font-family: var(--font-display); font-weight: 600; }
+  .more li span { display: block; margin-top: 4px; font-size: 0.9375rem; }
+
+  @media (min-width: 860px) {
+    .features { padding-block: 112px; }
+    .row { grid-template-columns: 1fr 1fr; gap: 72px; }
+    .row.flip .text { order: 2; }
+    .more ul { grid-template-columns: repeat(3, 1fr); gap: 40px; }
+  }
+</style>

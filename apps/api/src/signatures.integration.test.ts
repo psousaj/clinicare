@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from './app';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@clinicare/db';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, integrationHeaders, provisionIntegrationClinic } from './integration-support';
 import { deleteObject, uploadObjectBytes } from './storage';
+import * as storageModule from './storage';
 import { materializeAppliedDocumentResult, deleteAppliedDocument } from './clinical';
 import { normalizeEvidence } from './signature-evidence';
 import { createHash, randomUUID } from 'node:crypto';
@@ -280,7 +281,7 @@ integration('PostgreSQL signatures API', () => {
       const row = (await db.select({ document: appliedDocuments, revision: appliedDocumentRevisions }).from(appliedDocuments).innerJoin(appliedDocumentRevisions, and(eq(appliedDocumentRevisions.tenantId, appliedDocuments.tenantId), eq(appliedDocumentRevisions.id, appliedDocuments.currentRevisionId))).where(and(eq(appliedDocuments.tenantId, tenantId), eq(appliedDocuments.followupContractId, process.followupContractId))))[0]!;
       return { documentId: row.document.id, baseRevisionId: row.revision.id };
     };
-    const representativeConfirm = async (participantId: string, evidenceExtra: Record<string, unknown> = {}) => {
+    const representativeConfirmationBody = async (participantId: string, evidenceExtra: Record<string, unknown> = {}) => {
       const pdfRead = await request(`/api/signature-participants/${participantId}/pdf`);
       expect(pdfRead.status).toBe(200);
       const { documentId, baseRevisionId } = await currentDocumentFor(participantId);
@@ -289,12 +290,12 @@ integration('PostgreSQL signatures API', () => {
       const previewResponse = await request(`/api/signature-participants/${participantId}/preview`, json(previewPayload));
       expect(previewResponse.status).toBe(200);
       const previewHash = previewResponse.headers.get('etag')!.replaceAll('"', '');
-      return request(`/api/signature-participants/${participantId}/confirm`, json({ evidence: {
+      return { evidence: {
         documentId, baseRevisionId, signaturePng: pngDataUrl, placement,
         idempotencyKey, previewHash, fingerprint: { visitorId: 'vis-clinic', version: 'fingerprintjs-oss-5' },
         confirmed: true, acceptanceText: 'aceito pelo representante',
         ...evidenceExtra,
-      } }));
+      } };
     };
 
     // Ordem livre (Issue #25): o representante do contrato A assina ANTES de
@@ -452,9 +453,54 @@ integration('PostgreSQL signatures API', () => {
     expect(followup.status).toBe('active');
 
     // Representante do contrato B confirma por último, pelo painel autenticado.
-    const professionalConfirmation = await representativeConfirm(proB!.id);
-    expect(professionalConfirmation.status).toBe(200);
-    expect((await professionalConfirmation.json() as any).processCompleted).toBe(true);
+    const professionalBody = await representativeConfirmationBody(proB!.id);
+    // Both calls reuse the same stored preview. Hold the second at its real
+    // image upload until the first has completed the process, forcing the race
+    // between preparation and the operation-insert lock without timing sleeps.
+    const bothUploaded = Promise.withResolvers<void>();
+    const releaseReplay = Promise.withResolvers<void>();
+    const originalUpload = storageModule.uploadObjectBytes;
+    let imageUploads = 0;
+    const uploadSpy = spyOn(storageModule, 'uploadObjectBytes').mockImplementation(async (key, bytes, contentType) => {
+      await originalUpload(key, bytes, contentType);
+      if (contentType !== 'image/png') return;
+      imageUploads++;
+      if (imageUploads === 1) await bothUploaded.promise;
+      else if (imageUploads === 2) {
+        bothUploaded.resolve();
+        await releaseReplay.promise;
+      }
+    });
+    const confirmRepresentative = () => request(`/api/signature-participants/${proB!.id}/confirm`, json(professionalBody));
+    const professionalRequests = [confirmRepresentative(), confirmRepresentative()];
+    let professionalConfirmations: Response[];
+    try {
+      await Promise.race(professionalRequests);
+      releaseReplay.resolve();
+      professionalConfirmations = await Promise.all(professionalRequests);
+    } finally {
+      bothUploaded.resolve();
+      releaseReplay.resolve();
+      await Promise.allSettled(professionalRequests);
+      uploadSpy.mockRestore();
+    }
+    const finalPdf = await request(`/api/signature-participants/${proB!.id}/pdf`);
+    expect(finalPdf.status).toBe(200);
+    expect(createHash('sha256').update(new Uint8Array(await finalPdf.arrayBuffer())).digest('hex')).toBe(professionalBody.evidence.previewHash);
+    expect(professionalConfirmations.map((response) => response.status)).toEqual([200, 200]);
+    for (const response of professionalConfirmations) {
+      expect((await response.json() as any).processCompleted).toBe(true);
+    }
+    expect((await confirmRepresentative()).status).toBe(200);
+    const changedReplay = await request(`/api/signature-participants/${proB!.id}/confirm`, json({
+      evidence: { ...professionalBody.evidence, acceptanceText: 'conteúdo diferente' },
+    }));
+    expect(changedReplay.status).toBe(409);
+    expect((await changedReplay.json() as { error: string }).error).toBe('IDEMPOTENCY_KEY_REUSED');
+    const newAttemptAfterCompletion = await request(`/api/signature-participants/${proB!.id}/confirm`, json({
+      evidence: { ...professionalBody.evidence, idempotencyKey: randomUUID() },
+    }));
+    expect(newAttemptAfterCompletion.status).toBe(409);
 
     const revisions = await db.select().from(signatureRevisions).where(eq(signatureRevisions.tenantId, tenantId));
     const events = await db.select().from(signatureEvents).where(eq(signatureEvents.tenantId, tenantId));
@@ -491,6 +537,87 @@ integration('PostgreSQL signatures API', () => {
       tenantId,
       clinic: tenantName,
     });
+  });
+
+  it('returns a revision conflict when patient and representative confirmations overlap', async () => {
+    const db = getDatabase();
+    const racePatientId = randomUUID();
+    const phone = encryptValue('11987654321', buildPatientAad(tenantId, racePatientId, 'phone', 1));
+    await db.insert(patients).values({
+      id: racePatientId, tenantId, fullName: 'Paciente concorrência',
+      phoneCiphertext: phone.ciphertext, phoneNonce: phone.nonce, phoneKeyVersion: 1,
+    });
+    const plan = (await db.select().from(plans).where(eq(plans.tenantId, tenantId)))[0]!;
+    const createdResponse = await request('/api/followups', json({ patientId: racePatientId, offerType: 'plan', offerId: plan.id }));
+    expect(createdResponse.status).toBe(201);
+    const created = await createdResponse.json() as {
+      contracts: Array<{ id: string }>;
+      signatureTokens: Record<string, { patient: { token: string } }>;
+    };
+    for (const contract of created.contracts) {
+      const materialized = await materializeAppliedDocumentResult(tenantId, contract.id);
+      documentIds.push(materialized.document!.id);
+    }
+    const [processId, tokens] = Object.entries(created.signatureTokens)[0]!;
+    const representative = (await db.select().from(signatureParticipants).where(and(
+      eq(signatureParticipants.processId, processId), eq(signatureParticipants.role, 'professional'),
+    )))[0]!;
+    const raceProcess = (await db.select().from(signatureProcesses).where(eq(signatureProcesses.id, processId)))[0]!;
+    const doc = (await db.select().from(appliedDocuments).where(eq(appliedDocuments.followupContractId, raceProcess.followupContractId)))[0]!;
+    expect((await request(`/public/signatures/${tokens.patient.token}/verify-phone`, json({ phoneLast4: '4321' }))).status).toBe(200);
+    const patientPayload = {
+      documentId: doc.id, baseRevisionId: doc.currentRevisionId, signaturePng: pngDataUrl,
+      placement, idempotencyKey: randomUUID(), fingerprint: { visitorId: 'race-patient', version: 'fingerprintjs-oss-5' },
+    };
+    const professionalPayload = { ...patientPayload, idempotencyKey: randomUUID() };
+    const patientPreview = await request(`/public/signatures/${tokens.patient.token}/preview`, json({ ...patientPayload, previewOnly: true }));
+    const professionalPreview = await request(`/api/signature-participants/${representative.id}/preview`, json({ ...professionalPayload, previewOnly: true }));
+    expect(patientPreview.status).toBe(200);
+    expect(professionalPreview.status).toBe(200);
+    const patientPreviewRow = (await db.select().from(signaturePreviewCandidates).where(eq(signaturePreviewCandidates.idempotencyKey, patientPayload.idempotencyKey)))[0]!;
+    const atPromotion = Promise.withResolvers<void>();
+    const releasePromotion = Promise.withResolvers<void>();
+    const download = storageModule.downloadObjectBytes;
+    let candidateReads = 0;
+    const downloadSpy = spyOn(storageModule, 'downloadObjectBytes').mockImplementation(async (key) => {
+      const bytes = await download(key);
+      if (key === patientPreviewRow.objectKey && ++candidateReads === 2) {
+        atPromotion.resolve();
+        await releasePromotion.promise;
+      }
+      return bytes;
+    });
+    const patientConfirm = request(`/public/signatures/${tokens.patient.token}/confirm`, json({
+      evidence: { ...patientPayload, previewHash: patientPreview.headers.get('etag')!.replaceAll('"', ''), confirmed: true, acceptanceText: 'aceito' },
+    }));
+    let professionalConfirm: Promise<Response> | undefined;
+    try {
+      await atPromotion.promise;
+      professionalConfirm = Promise.resolve(request(`/api/signature-participants/${representative.id}/confirm`, json({
+        evidence: { ...professionalPayload, previewHash: professionalPreview.headers.get('etag')!.replaceAll('"', ''), confirmed: true, acceptanceText: 'aceito' },
+      })));
+      // Wait for the representative's real PostgreSQL lock wait before releasing
+      // patient promotion, not for an arbitrary elapsed time.
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt++) {
+        const result = await db.execute(sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and (query like 'select id from followups %' or query like 'select id from signature_processes %')`);
+        waiting = result.rows.length > 0;
+        if (!waiting) await Bun.sleep(10);
+      }
+      expect(waiting).toBe(true);
+      releasePromotion.resolve();
+      expect((await patientConfirm).status).toBe(200);
+      const conflicting = await professionalConfirm;
+      expect(conflicting.status).toBe(409);
+      expect(await conflicting.json()).toMatchObject({ code: 'STALE_DOCUMENT_REVISION' });
+      const preserved = await request(`/api/signature-participants/${representative.id}/pdf`);
+      expect(preserved.status).toBe(200);
+      expect(createHash('sha256').update(new Uint8Array(await preserved.arrayBuffer())).digest('hex')).toBe(patientPreviewRow.contentHash);
+    } finally {
+      releasePromotion.resolve();
+      await Promise.allSettled([patientConfirm, ...(professionalConfirm ? [professionalConfirm] : [])]);
+      downloadSpy.mockRestore();
+    }
   });
 
   it('rejects expired tokens and isolates tenant-scoped pending data', async () => {

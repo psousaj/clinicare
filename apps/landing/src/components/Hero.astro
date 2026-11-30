@@ -1,0 +1,72 @@
+---
+import { urls } from '../config';
+
+const sessions = [
+  { time: '09:00', procedure: 'Limpeza de pele', patient: 'Marina A.', status: 'Confirmado', done: true },
+  { time: '10:30', procedure: 'Peeling químico', patient: 'Camila R.', status: 'Planejado', done: false },
+  { time: '14:00', procedure: 'Drenagem linfática', patient: 'Paula S.', status: 'Planejado', done: false },
+];
+---
+
+<section class="container hero">
+  <div class="copy">
+    <h1 class="rise" style="--i:0">A gestão da sua clínica de estética, sem planilha nem papel.</h1>
+    <p class="lead rise" style="--i:1">Agenda, ficha do paciente, anamnese e contratos assinados pelo celular, tudo em um lugar só. Comece no plano Free.</p>
+    <div class="cta rise" style="--i:2">
+      <a class="btn btn-primary btn-lg" href={urls.signup}>Criar conta no Free</a>
+      <a class="btn btn-ghost btn-lg" href={urls.login}>Já tenho conta</a>
+    </div>
+    <p class="note muted rise" style="--i:3">O cadastro tem duas etapas: sua conta e os dados da clínica.</p>
+  </div>
+
+  <div class="preview rise" style="--i:2" aria-hidden="true">
+    <div class="agenda">
+      <div class="agenda-head"><strong>Agenda de hoje</strong><span>3 sessões</span></div>
+      <ul>
+        {sessions.map((s) => (
+          <li>
+            <span class="time">{s.time}</span>
+            <span class="who"><b>{s.procedure}</b><small>{s.patient}</small></span>
+            <span class="status"><i class:list={{ done: s.done }}></i>{s.status}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+    <div class="toast signed">
+      <span class="check"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg></span>
+      <span><b>Contrato de peeling assinado</b><small>Camila R. · pelo celular</small></span>
+    </div>
+    <div class="toast anamnese">
+      <span><b>Anamnese respondida</b><small>Paula S. · por link</small></span>
+    </div>
+  </div>
+</section>
+
+<style>
+  .hero { display: grid; gap: 56px; align-items: center; padding-top: 56px; padding-bottom: 72px; }
+  .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 36px; }
+  .lead { max-width: 30rem; margin-top: 24px; }
+  .note { margin-top: 16px; font-size: 0.875rem; }
+
+  .preview { position: relative; width: 100%; max-width: 480px; margin-inline: auto; padding: 44px 0 52px; }
+  .agenda { padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: 0 28px 60px -30px rgb(25 77 64 / 0.38); }
+  .agenda-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 0.9375rem; }
+  .agenda-head span { color: var(--muted); font-size: 0.8125rem; }
+  ul { display: grid; gap: 4px; margin-top: 16px; }
+  li { display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 10px; }
+  li:nth-child(odd) { background: var(--bg); }
+  .time { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+  .who b, .toast b { display: block; font-size: 0.875rem; font-weight: 500; }
+  .who small, .toast small { display: block; color: var(--muted); font-size: 0.8125rem; }
+  .status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.75rem; }
+  .status i { width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
+  .status i.done { background: var(--green); }
+
+  .toast { position: absolute; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 40px -22px rgb(25 77 64 / 0.45); }
+  .signed { right: -8px; bottom: 0; width: 80%; }
+  .anamnese { left: -8px; top: 0; }
+  .check { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; background: var(--soft); color: var(--green); }
+
+  @media (min-width: 640px) { .hero { padding-top: 80px; padding-bottom: 96px; } .signed { right: -20px; } .anamnese { left: -24px; } }
+  @media (min-width: 960px) { .hero { grid-template-columns: 1.1fr 0.9fr; gap: 40px; } }
+</style>

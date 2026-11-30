@@ -1,7 +1,7 @@
 import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
+import { AuthField, AuthShell } from '@/components/auth/AuthShell';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 
 export const Route = createFileRoute('/onboarding')({
   beforeLoad: async () => {
@@ -33,15 +33,21 @@ function ClinicOnboardingPage() {
       setError(cause instanceof Error ? cause.message : 'Não foi possível cadastrar a clínica.');
     } finally { setSaving(false); }
   }
-  return <main className="min-h-screen bg-background flex items-center justify-center p-6">
-    <form onSubmit={submit} className="w-full max-w-lg space-y-5 rounded-2xl border bg-card p-7 shadow-sm">
-      <div><p className="text-sm text-muted-foreground">Clínicare · Free</p><h1 className="text-2xl font-semibold">Cadastre sua clínica</h1></div>
-      <label className="block space-y-2 text-sm font-medium">Nome da clínica<Input required value={fields.name} onChange={e => setFields({ ...fields, name: e.target.value })} /></label>
-      <label className="block space-y-2 text-sm font-medium">CNPJ<Input required inputMode="numeric" autoComplete="organization" value={fields.cnpj} onChange={e => setFields({ ...fields, cnpj: e.target.value })} /></label>
-      <label className="block space-y-2 text-sm font-medium">Endereço<Input required autoComplete="street-address" value={fields.address} onChange={e => setFields({ ...fields, address: e.target.value })} /></label>
-      <label className="block space-y-2 text-sm font-medium">Telefone<Input required type="tel" autoComplete="tel" value={fields.phone} onChange={e => setFields({ ...fields, phone: e.target.value })} /></label>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <Button type="submit" className="w-full" disabled={saving}>{saving ? 'Salvando…' : 'Começar no Free'}</Button>
-    </form>
-  </main>;
+  return (
+    <AuthShell
+      step="Etapa 2 de 2 · Sua clínica"
+      title="Cadastre sua clínica"
+      description="Esses dados identificam a clínica nos seus documentos. Você começa no plano Free."
+      headline="Última etapa antes de abrir sua agenda."
+    >
+      <form onSubmit={submit} className="grid gap-5">
+        <AuthField label="Nome da clínica" id="clinic-name" required value={fields.name} onChange={(e) => setFields({ ...fields, name: e.target.value })} />
+        <AuthField label="CNPJ" id="clinic-cnpj" required inputMode="numeric" autoComplete="organization" value={fields.cnpj} onChange={(e) => setFields({ ...fields, cnpj: e.target.value })} />
+        <AuthField label="Endereço" id="clinic-address" required autoComplete="street-address" value={fields.address} onChange={(e) => setFields({ ...fields, address: e.target.value })} />
+        <AuthField label="Telefone" id="clinic-phone" required type="tel" autoComplete="tel" value={fields.phone} onChange={(e) => setFields({ ...fields, phone: e.target.value })} />
+        {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
+        <Button type="submit" size="lg" className="h-11 w-full" disabled={saving}>{saving ? 'Salvando…' : 'Começar no Free'}</Button>
+      </form>
+    </AuthShell>
+  );
 }

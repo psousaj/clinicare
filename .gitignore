@@ -10,3 +10,4 @@ coverage
 .playwright-mcp
 graphify-out/
 /docs/specs/
+.astro

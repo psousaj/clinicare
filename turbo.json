@@ -7,6 +7,9 @@
       "env": [
         "API_PORT",
         "WEB_PORT",
+        "LANDING_PORT",
+        "PUBLIC_APP_URL",
+        "PUBLIC_SITE_URL",
         "VITE_API_PROXY_TARGET",
         "DATABASE_URL",
         "DATA_ENCRYPTION_KEY",
@@ -36,6 +39,9 @@
       "env": [
         "API_PORT",
         "WEB_PORT",
+        "LANDING_PORT",
+        "PUBLIC_APP_URL",
+        "PUBLIC_SITE_URL",
         "DATABASE_URL",
         "DATA_ENCRYPTION_KEY",
         "SEARCH_HMAC_KEY",
@@ -61,8 +67,10 @@
       "dependsOn": [
         "^build"
       ],
+      "env": ["NODE_ENV", "PUBLIC_APP_URL", "PUBLIC_SITE_URL"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.env",
         "!**/*.test.*"
       ],
       "outputs": [

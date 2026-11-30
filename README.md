@@ -71,13 +71,14 @@ O `dev-compose.yml` cria os dois buckets isolados. Para validar upload/download,
 
 Portas do host configuráveis com `POSTGRES_PORT` e `MINISTACK_PORT`. O `docker-compose.yml` (produção) também usa a 5432; não suba os dois ao mesmo tempo.
 
-Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.ts` é gerado pelo plugin do router e deve ser versionado; novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção, `WEB_PORT` é a porta publicada no host; ajuste-a para `3000` se quiser manter a URL padrão.
+Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.ts` é gerado pelo plugin do router e deve ser versionado; novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção o contêiner tem duas portas internas: `WEB_PORT` (front, padrão `5173`) e `API_PORT` (API, padrão `3000`, não publicada). O front repassa `/api` e `/public` para a API, e `APP_PORT` (padrão `5173`) é a porta externa, publicada no host, que bate na `WEB_PORT`.
 
 ## Estrutura do monorepo
 
 Monorepo com [Bun workspaces](https://bun.sh/docs/install/workspaces) + [Turborepo](https://turbo.build) (`turbo.json`):
 
-- `apps/web` – `@clinicare/web` (React + Vite + TanStack Router/Query)
+- `apps/web` – `@clinicare/web` (React + Vite + TanStack Router/Query): o app, com login, cadastro e painel
+- `apps/landing` – `@clinicare/landing` (Astro, site estático): landing pública em domínio próprio. Dev: `bun run dev:landing` (http://localhost:4321, `LANDING_PORT`). Os botões apontam para o app via `PUBLIC_APP_URL` e o canonical usa `PUBLIC_SITE_URL`, ambos lidos em build. Deploy: `bun run build:landing` gera HTML estático em `apps/landing/dist` (diretório de publicação no Coolify/Cloudflare Pages, sem Docker); o app roda em outro subdomínio
 - `apps/api` – `@clinicare/api` (Hono), depende de `@clinicare/db`
 - `packages/db` – `@clinicare/db` (schema relacional Drizzle e migrations PostgreSQL)
 

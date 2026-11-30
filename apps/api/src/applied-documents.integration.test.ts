@@ -10,7 +10,7 @@ import {
   encryptValue, buildPatientAad
 } from '@clinicare/db';
 import {
-  assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration,
+  assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration,
   integrationHeaders, provisionIntegrationClinic
 } from './integration-support';
 import { uploadObjectBytes } from './storage';
@@ -47,6 +47,7 @@ integration('Issue #22: Materializar Documento PDF do contrato aplicado', () => 
     await migrateDatabase();
     const db = getDatabase();
     await provisionIntegrationClinic(app, 'applied-docs', tenantId);
+    await grantIntegrationPlan(tenantId, 'standard');
     await provisionIntegrationClinic(app, 'applied-docs-other', otherTenantId);
     sessionHeaders = integrationHeaders(tenantId);
 

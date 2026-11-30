@@ -1,0 +1,21 @@
+---
+const items = [
+  { title: 'Comece no Free', body: 'Pacientes, agenda e atendimentos sem custo.' },
+  { title: 'Dados isolados', body: 'Cada clínica enxerga apenas os próprios dados.' },
+  { title: 'Assinatura pelo celular', body: 'O paciente assina sem imprimir nada.' },
+];
+---
+
+<section class="strip" aria-label="Em resumo">
+  <ul class="container">
+    {items.map((item) => <li><b>{item.title}</b><span>{item.body}</span></li>)}
+  </ul>
+</section>
+
+<style>
+  .strip { border-block: 1px solid var(--line); background: var(--surface); }
+  ul { display: grid; gap: 20px; padding-block: 28px; }
+  li b { display: block; font-family: var(--font-display); font-weight: 600; letter-spacing: -0.01em; }
+  li span { color: var(--muted); font-size: 0.9375rem; }
+  @media (min-width: 720px) { ul { grid-template-columns: repeat(3, 1fr); gap: 40px; } }
+</style>

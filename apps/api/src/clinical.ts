@@ -6,6 +6,7 @@ import {
   buildProtectedAad, decryptValue, encryptValue,
 } from '@clinicare/db';
 import { copyVerifiedPdfObject, deleteObject, downloadUrl, verifyPdfObject } from './storage';
+import { anamnesisValidUntil } from './anamnesis-validity';
 
 const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -99,7 +100,6 @@ export async function saveAnamnesisDraft(token: string, draft: unknown) {
     return true;
   });
 }
-const validUntilFor = (row: any) => { const date = new Date(); date.setMonth(date.getMonth() + (Number.isInteger(row.validityMonths) && row.validityMonths > 0 ? row.validityMonths : 12)); return date; };
 export async function submitPublicAnamnesis(token: string, answers: unknown) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
@@ -109,7 +109,8 @@ export async function submitPublicAnamnesis(token: string, answers: unknown) {
     await tx.execute(sql`select id from applied_anamneses where tenant_id = ${candidate.tenantId} and id = ${candidate.id} for update`);
     const row = (await tx.select().from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, candidate.tenantId), eq(appliedAnamneses.id, candidate.id), isNull(appliedAnamneses.submittedAt))))[0];
     if (!row) return null;
-    const [updated] = await tx.update(appliedAnamneses).set({ ...protect(row.tenantId, 'applied_anamneses', row.id, 'answers', answers), ...clearDraft, submittedAt: new Date(), validUntil: validUntilFor(row), requestExpiresAt: new Date() }).where(and(eq(appliedAnamneses.tenantId, row.tenantId), eq(appliedAnamneses.id, row.id), isNull(appliedAnamneses.submittedAt))).returning();
+    const submittedAt = new Date();
+    const [updated] = await tx.update(appliedAnamneses).set({ ...protect(row.tenantId, 'applied_anamneses', row.id, 'answers', answers), ...clearDraft, submittedAt, validUntil: anamnesisValidUntil(submittedAt, row.validityMonths), requestExpiresAt: submittedAt }).where(and(eq(appliedAnamneses.tenantId, row.tenantId), eq(appliedAnamneses.id, row.id), isNull(appliedAnamneses.submittedAt))).returning();
     return updated ? { submitted: true, validUntil: updated.validUntil } : null;
   });
 }
@@ -121,7 +122,8 @@ async function submitApplied(tenantId: string, appliedId: string, answers: unkno
     const row = (await tx.select().from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId), isNull(appliedAnamneses.submittedAt))))[0];
     if (!row) return null;
     if (row.followupId && await followupCancelled(tx, tenantId, row.followupId)) throw cancelledError();
-    return (await tx.update(appliedAnamneses).set({ ...protect(tenantId, 'applied_anamneses', appliedId, 'answers', answers), ...clearDraft, submittedAt: new Date(), validUntil: validUntilFor(row) }).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId), isNull(appliedAnamneses.submittedAt))).returning())[0];
+    const submittedAt = new Date();
+    return (await tx.update(appliedAnamneses).set({ ...protect(tenantId, 'applied_anamneses', appliedId, 'answers', answers), ...clearDraft, submittedAt, validUntil: anamnesisValidUntil(submittedAt, row.validityMonths) }).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId), isNull(appliedAnamneses.submittedAt))).returning())[0];
   });
 }
 export async function addAnamnesisNote(tenantId: string, responseId: string, content: string) {
