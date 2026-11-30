@@ -1,0 +1,16 @@
+---
+import { urls } from '../config';
+---
+
+<section class="final">
+  <div class="container inner">
+    <h2>Comece pela sua base de pacientes.</h2>
+    <a class="btn btn-light btn-lg" href={urls.signup}>Criar conta no Free</a>
+  </div>
+</section>
+
+<style>
+  .final { padding-block: 80px; background: var(--deep); color: #fff; }
+  .inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 28px; }
+  h2 { max-width: 34rem; }
+</style>

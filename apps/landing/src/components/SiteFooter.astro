@@ -1,0 +1,21 @@
+---
+import { urls } from '../config';
+---
+
+<footer>
+  <div class="container inner">
+    <p>Clínicare · Gestão feita com cuidado.</p>
+    <div class="links">
+      <a href={urls.login}>Entrar</a>
+      <a href={urls.signup}>Criar conta</a>
+    </div>
+  </div>
+</footer>
+
+<style>
+  footer { padding-block: 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.875rem; }
+  .inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+  .links { display: flex; gap: 20px; }
+  a { text-decoration: none; transition: color 150ms ease-out; }
+  @media (hover: hover) and (pointer: fine) { a:hover { color: var(--ink); } }
+</style>

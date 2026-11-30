@@ -77,7 +77,8 @@ Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.
 
 Monorepo com [Bun workspaces](https://bun.sh/docs/install/workspaces) + [Turborepo](https://turbo.build) (`turbo.json`):
 
-- `apps/web` – `@clinicare/web` (React + Vite + TanStack Router/Query)
+- `apps/web` – `@clinicare/web` (React + Vite + TanStack Router/Query): o app, com login, cadastro e painel
+- `apps/landing` – `@clinicare/landing` (Astro, site estático): landing pública em domínio próprio. Dev: `bun run dev:landing` (http://localhost:4321, `LANDING_PORT`). Os botões apontam para o app via `PUBLIC_APP_URL` e o canonical usa `PUBLIC_SITE_URL`, ambos lidos em build. Deploy: `bun run build:landing` gera HTML estático em `apps/landing/dist` (diretório de publicação no Coolify/Cloudflare Pages, sem Docker); o app roda em outro subdomínio
 - `apps/api` – `@clinicare/api` (Hono), depende de `@clinicare/db`
 - `packages/db` – `@clinicare/db` (schema relacional Drizzle e migrations PostgreSQL)
 

@@ -1,0 +1,30 @@
+---
+import { urls } from '../config';
+import Brand from './Brand.astro';
+---
+
+<header>
+  <div class="container bar">
+    <Brand />
+    <nav aria-label="Principal">
+      <a href="#recursos">Recursos</a>
+      <a href="#como-funciona">Como funciona</a>
+      <a href="#planos">Planos</a>
+      <a href="#duvidas">Dúvidas</a>
+    </nav>
+    <div class="actions">
+      <a class="btn btn-ghost btn-sm" href={urls.login}>Entrar</a>
+      <a class="btn btn-primary btn-sm" href={urls.signup}>Criar conta</a>
+    </div>
+  </div>
+</header>
+
+<style>
+  header { position: sticky; top: 0; z-index: 20; border-bottom: 1px solid var(--line); background: rgb(247 248 245 / 0.88); backdrop-filter: blur(10px); }
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
+  nav { display: none; gap: 4px; }
+  nav a { padding: 8px 12px; border-radius: 8px; color: var(--muted); font-size: 0.9375rem; text-decoration: none; transition: color 150ms ease-out; }
+  .actions { display: flex; align-items: center; gap: 4px; }
+  @media (hover: hover) and (pointer: fine) { nav a:hover { color: var(--ink); } }
+  @media (min-width: 900px) { nav { display: flex; } }
+</style>

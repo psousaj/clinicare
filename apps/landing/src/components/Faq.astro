@@ -1,0 +1,30 @@
+---
+import { faq } from '../data/content';
+---
+
+<section id="duvidas" class="faq" aria-labelledby="duvidas-titulo">
+  <div class="container layout">
+    <h2 id="duvidas-titulo" class="reveal">Perguntas frequentes</h2>
+    <div class="list">
+      {faq.map((item) => (
+        <details>
+          <summary>{item.q}<span aria-hidden="true">+</span></summary>
+          <p class="muted">{item.a}</p>
+        </details>
+      ))}
+    </div>
+  </div>
+</section>
+
+<style>
+  .faq { padding-block: 88px; border-top: 1px solid var(--line); background: var(--surface); }
+  .layout { display: grid; gap: 40px; }
+  details { padding-block: 20px; border-top: 1px solid var(--line); }
+  details:last-child { border-bottom: 1px solid var(--line); }
+  summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; font-size: 1.0625rem; font-weight: 500; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary span { color: var(--green); font-size: 1.375rem; line-height: 1; transition: transform 200ms var(--ease-out); }
+  details[open] summary span { transform: rotate(45deg); }
+  details p { max-width: 36rem; margin-top: 12px; line-height: 1.6; }
+  @media (min-width: 860px) { .faq { padding-block: 112px; } .layout { grid-template-columns: 0.8fr 1.2fr; gap: 64px; } }
+</style>

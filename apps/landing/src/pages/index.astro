@@ -1,0 +1,48 @@
+---
+import Faq from '../components/Faq.astro';
+import FinalCta from '../components/FinalCta.astro';
+import Features from '../components/Features.astro';
+import Hero from '../components/Hero.astro';
+import Highlights from '../components/Highlights.astro';
+import Plans from '../components/Plans.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import Steps from '../components/Steps.astro';
+import { faq } from '../data/content';
+import Layout from '../layouts/Layout.astro';
+
+const title = 'Clínicare — gestão para clínicas de estética';
+const description = 'Agenda, pacientes, anamnese e contratos assinados pelo celular para a sua clínica de estética. Comece no plano Free.';
+
+const jsonLd = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name: 'Clínicare',
+    applicationCategory: 'BusinessApplication',
+    operatingSystem: 'Web',
+    description,
+    inLanguage: 'pt-BR',
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'BRL', name: 'Plano Free' },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: faq.map((item) => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })),
+  },
+];
+---
+
+<Layout {title} {description} {jsonLd}>
+  <SiteHeader />
+  <main>
+    <Hero />
+    <Highlights />
+    <Features />
+    <Steps />
+    <Plans />
+    <Faq />
+    <FinalCta />
+  </main>
+  <SiteFooter />
+</Layout>
