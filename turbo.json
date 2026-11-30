@@ -70,6 +70,7 @@
       "env": ["NODE_ENV", "PUBLIC_APP_URL", "PUBLIC_SITE_URL"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.env",
         "!**/*.test.*"
       ],
       "outputs": [
