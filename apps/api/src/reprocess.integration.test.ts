@@ -10,7 +10,7 @@ import {
   professionals, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens,
 } from '@clinicare/db';
 import { deleteAppliedDocument } from './clinical';
-import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
+import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 import { uploadObjectBytes } from './storage';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -46,6 +46,7 @@ integration('PostgreSQL reprocessamento manual do R0', () => {
     await migrateDatabase();
     tenantId = crypto.randomUUID();
     clinic = await provisionIntegrationClinic(app, 'reprocess', tenantId);
+    await grantIntegrationPlan(tenantId, 'standard');
     headers = clinic.headers();
     const db = getDatabase();
     const [admin] = await db.select({ id: authUsers.id }).from(authUsers).where(eq(authUsers.email, clinic.email));
@@ -86,7 +87,9 @@ integration('PostgreSQL reprocessamento manual do R0', () => {
     });
     await db.insert(planVersionContracts).values({ tenantId, planVersionId: versionId, contractId, title: 'Contrato reprocess' });
 
-    const created = await (await post('/api/followups', { patientId, offerType: 'plan', offerId: planId })).json() as any;
+    const createResponse = await post('/api/followups', { patientId, offerType: 'plan', offerId: planId });
+    expect(createResponse.status).toBe(201);
+    const created = await createResponse.json() as any;
     const appliedId = created.contracts[0].id as string;
     // A criação dispara a geração em background; aguarda o R0 em vez de
     // depender da forma da resposta do POST /generate (que varia se o

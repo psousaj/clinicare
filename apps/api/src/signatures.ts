@@ -134,6 +134,7 @@ async function lockedTokenContext(tx: any, rawToken: string, allowConsumed = fal
   const contractBefore = processBefore && (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, processBefore.followupContractId))))[0];
   if (!processBefore || !contractBefore) throw invalid('Contrato aplicado não encontrado.', 404);
   await tx.execute(sql`select id from followups where tenant_id = ${tenantId} and id = ${contractBefore.followupId} for update`);
+  await tx.execute(sql`select id from followup_contracts where tenant_id = ${tenantId} and id = ${contractBefore.id} for update`);
   await tx.execute(sql`select id from signature_processes where tenant_id = ${tenantId} and id = ${processBefore.id} for update`);
   await tx.execute(sql`select id from signature_participants where tenant_id = ${tenantId} and id = ${candidate.participant.id} for update`);
   await tx.execute(sql`select id from signature_tokens where tenant_id = ${tenantId} and id = ${candidate.token.id} for update`);
@@ -154,10 +155,13 @@ async function lockedTokenContext(tx: any, rawToken: string, allowConsumed = fal
   return { token: active.token, participant: active.participant, process, contract, followup, consumed: false };
 }
 
-async function lockedParticipantContext(tx: any, participantId: string, actor: ClinicSignatureActor) {
+async function lockedParticipantContext(tx: any, participantId: string, actor: ClinicSignatureActor, allowCompletedReplay = false) {
   if (!uuid.test(participantId)) throw invalid('Participante inválido.', 400);
   const candidate = (await tx.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, actor.tenantId), eq(signatureParticipants.id, participantId))))[0];
   if (!candidate) throw invalid('Participante não encontrado.', 404);
+  // Patient and representative paths must both lock followup -> contract ->
+  // process -> participant before any FK insert or promotion can acquire locks.
+  await tx.execute(sql`select id from followups where tenant_id = ${actor.tenantId} and id = (select followup_id from followup_contracts where tenant_id = ${actor.tenantId} and id = (select followup_contract_id from signature_processes where tenant_id = ${actor.tenantId} and id = ${candidate.processId})) for update`);
   await tx.execute(sql`select id from followup_contracts where tenant_id = ${actor.tenantId} and id = (select followup_contract_id from signature_processes where tenant_id = ${actor.tenantId} and id = ${candidate.processId}) for update`);
   await tx.execute(sql`select id from signature_processes where tenant_id = ${actor.tenantId} and id = ${candidate.processId} for update`);
   await tx.execute(sql`select id from signature_participants where tenant_id = ${actor.tenantId} and id = ${candidate.id} for update`);
@@ -166,7 +170,8 @@ async function lockedParticipantContext(tx: any, participantId: string, actor: C
   const contract = process && (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, actor.tenantId), eq(followupContracts.id, process.followupContractId))))[0];
   const followup = contract && (await tx.select().from(followups).where(and(eq(followups.tenantId, actor.tenantId), eq(followups.id, contract.followupId))))[0];
   if (!process || !contract || !followup) throw invalid('Contrato aplicado não encontrado.', 404);
-  if (terminalFollowup(followup.status) || process.status !== 'pending') throw invalid('Este processo de assinatura já foi encerrado.', 409);
+  const completedReplay = allowCompletedReplay && process.status === 'completed' && participant.status === 'signed';
+  if (terminalFollowup(followup.status) || (process.status !== 'pending' && !completedReplay)) throw invalid('Este processo de assinatura já foi encerrado.', 409);
   if (participant.role !== 'professional') throw invalid('A sessão autenticada só pode assinar como representante.', 403);
   const boundUserId = professionalActorId(participant.identitySnapshot);
   if (boundUserId && boundUserId !== actor.userId) throw invalid('Este representante não está vinculado à sessão autenticada.', 403);
@@ -369,7 +374,7 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
   const db = getDatabase();
   const preparedContext = await db.transaction(async (tx) => {
     const context = token.startsWith('participant:')
-      ? await lockedParticipantContext(tx, token.slice('participant:'.length), actor!)
+      ? await lockedParticipantContext(tx, token.slice('participant:'.length), actor!, true)
       : await lockedTokenContext(tx, token, true, true);
     const signatureImageHash = hashBytes(png);
     const requestHash = hashJson({ method: 'local_handwritten', documentId: prepared.documentId, baseRevisionId: prepared.baseRevisionId, signatureImageHash, placement: prepared.placement, acceptanceText: prepared.acceptanceText, previewHash: prepared.previewHash, fingerprint: normalizedEv.normalizedRepresentation });
@@ -420,6 +425,15 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
     let operation;
     try {
       operation = await db.transaction(async (tx) => {
+        // Acquire parent locks in the same order as promotion before the insert's
+        // FK checks take KEY SHARE locks on the document and participant. Otherwise
+        // a concurrent promotion can hold the participant while waiting on the
+        // document locked by this insert, forming a PostgreSQL deadlock.
+        if (token.startsWith('participant:')) {
+          await lockedParticipantContext(tx, token.slice('participant:'.length), actor!, true);
+        } else {
+          await lockedTokenContext(tx, token, true, true);
+        }
         const representativeSnapshot = context.participant.role === 'professional' && actor
           ? await professionalSnapshot(tx, actor)
           : null;
@@ -427,16 +441,18 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
         return rows[0] ?? (await tx.select().from(signatureOperations).where(and(eq(signatureOperations.tenantId, context.participant.tenantId), eq(signatureOperations.participantId, context.participant.id), eq(signatureOperations.idempotencyKey, prepared.idempotencyKey))))[0];
       });
     } catch (error) {
-      await deleteObject(candidateKey).catch(() => undefined);
+      // A persisted preview may already be the official revision of a concurrent
+      // matching confirmation; this request only owns newly rendered candidates.
+      if (!previewId) await deleteObject(candidateKey).catch(() => undefined);
       await deleteObject(imageKey).catch(() => undefined);
       throw error;
     }
     if (!operation) {
       await deleteObject(imageKey).catch(() => undefined);
-      await deleteObject(candidateKey).catch(() => undefined);
+      if (!previewId) await deleteObject(candidateKey).catch(() => undefined);
       throw invalid('Não foi possível registrar a tentativa de assinatura.', 503);
     }
-    if (operation.candidateObjectKey !== candidateKey) await deleteObject(candidateKey).catch(() => undefined);
+    if (!previewId && operation.candidateObjectKey !== candidateKey) await deleteObject(candidateKey).catch(() => undefined);
     if (operation.signatureImageObjectKey !== imageKey) await deleteObject(imageKey).catch(() => undefined);
     if (operation.requestHash !== requestHash) throw invalid('IDEMPOTENCY_KEY_REUSED', 409);
     found = { operation, context, document, previewId };
@@ -451,8 +467,12 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
   const operation = found.operation;
   const promoted = await db.transaction(async (tx) => {
     const latestContext = token.startsWith('participant:')
-      ? await lockedParticipantContext(tx, token.slice('participant:'.length), actor!)
+      ? await lockedParticipantContext(tx, token.slice('participant:'.length), actor!, true)
       : await lockedTokenContext(tx, token, true, true);
+    const latestOperation = (await tx.select().from(signatureOperations).where(and(eq(signatureOperations.tenantId, found.context.participant.tenantId), eq(signatureOperations.id, operation.id))))[0];
+    if (latestOperation?.status === 'confirmed') {
+      return { result: await signatureResult(tx, found.context.participant.tenantId, found.context.participant.processId) };
+    }
     await tx.execute(sql`select id from applied_documents where tenant_id = ${found.context.participant.tenantId} and id = (select id from applied_documents where tenant_id = ${found.context.participant.tenantId} and followup_contract_id = ${found.context.contract.id}) for update`);
     const document = await currentDocument(tx, found.context.participant.tenantId, found.context.contract.id);
     await verifyObjectBytes(operation.candidateObjectKey, operation.candidateHash, operation.candidateSize);
@@ -579,8 +599,9 @@ export async function readSignaturePdfForParticipant(participantId: string, acto
 }
 
 export async function signAsClinicRepresentative(participantId: string, input: unknown, actor: ClinicSignatureActor, reqContext?: { ip?: string }) {
-  const issued = await issueSignatureToken(actor.tenantId, participantId);
-  if ('alreadySigned' in issued) return { alreadySigned: true };
+  // Authorize the participant before validating client evidence, without issuing
+  // an unused public token or bypassing the operation's replay checks.
+  await getDatabase().transaction((tx) => lockedParticipantContext(tx, participantId, actor, true));
   return signWithToken(`participant:${participantId}`, input, actor, reqContext);
 }
 export async function previewSignatureAsClinicRepresentative(participantId: string, input: unknown, actor: ClinicSignatureActor) {

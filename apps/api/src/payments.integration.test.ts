@@ -3,7 +3,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { app } from './app';
 import { appliedAnamneses, anamneses, closeDatabase, comboItems, combos, followupItems, followupSnapshots, followups, getDatabase, patients, payments, procedures, tenants, migrateDatabase } from '@clinicare/db';
 
-import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
+import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 
 integration('PostgreSQL payments', () => {
   const tenantId = crypto.randomUUID();
@@ -17,6 +17,7 @@ integration('PostgreSQL payments', () => {
     assertSafeIntegrationDatabase();
     await migrateDatabase();
     clinic = await provisionIntegrationClinic(app, 'payments', tenantId);
+    await grantIntegrationPlan(tenantId, 'standard');
     otherClinic = await provisionIntegrationClinic(app, 'payments-other');
   });
   afterAll(async () => {

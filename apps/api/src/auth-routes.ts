@@ -7,8 +7,18 @@ import { authUsers, getDatabase, tenants, userTenantMemberships } from '@clinica
 export async function authHandler(request: Request) {
   const response = await getAuth().handler(request);
   const failure = consumeAuthRequestFailure(request);
-  if (!failure) return response;
-  return Response.json({ error: failure.message, code: failure.code }, { status: failure.status });
+  if (failure) return Response.json({ error: failure.message, code: failure.code }, { status: failure.status });
+  if (response.status === 401) {
+    const body = await response.clone().json().catch(() => null) as { code?: string } | null;
+    if (body?.code === 'INVALID_EMAIL_OR_PASSWORD') {
+      // Do not distinguish a disabled clinic from invalid credentials, including
+      // the message returned by the underlying authentication library.
+      const headers = new Headers(response.headers);
+      headers.delete('content-length');
+      return Response.json({ ...body, message: 'E-mail ou senha inválidos.' }, { status: 401, headers });
+    }
+  }
+  return response;
 }
 
 export type ClinicSession = {

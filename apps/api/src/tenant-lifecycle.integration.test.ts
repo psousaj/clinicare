@@ -161,6 +161,8 @@ integration('tenant lifecycle with PostgreSQL', () => {
 
     const wrongPasswordResponse = await signIn('wrong-password');
     const wrongPasswordBody = await wrongPasswordResponse.json();
+    expect(wrongPasswordResponse.status).toBe(401);
+    expect(wrongPasswordBody).toMatchObject({ code: 'INVALID_EMAIL_OR_PASSWORD', message: 'E-mail ou senha inválidos.' });
     expect(await db.select().from(authSessions).where(eq(authSessions.userId, provisioned.administrator.id))).toHaveLength(2);
     await deactivateTenant(tenantId);
 
