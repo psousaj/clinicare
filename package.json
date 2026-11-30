@@ -15,6 +15,7 @@
     "build": "turbo run build",
     "build:web": "turbo run build --filter=@clinicare/web",
     "build:landing": "turbo run build --filter=@clinicare/landing",
+    "deploy:landing": "bun run --cwd apps/landing deploy",
     "build:api": "turbo run build --filter=@clinicare/api",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

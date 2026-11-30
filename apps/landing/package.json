@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "astro dev --host 0.0.0.0",
     "build": "astro build",
+    "deploy": "wrangler deploy",
     "preview": "astro preview --host 0.0.0.0",
     "typecheck": "astro check"
   },
