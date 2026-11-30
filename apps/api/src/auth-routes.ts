@@ -1,10 +1,14 @@
 import type { Context, Next } from 'hono';
 import { eq } from 'drizzle-orm';
 import { getAuth } from './auth';
+import { consumeAuthRequestFailure } from './auth-request-state';
 import { authUsers, getDatabase, tenants, userTenantMemberships } from '@clinicare/db';
 
-export function authHandler(request: Request) {
-  return getAuth().handler(request);
+export async function authHandler(request: Request) {
+  const response = await getAuth().handler(request);
+  const failure = consumeAuthRequestFailure(request);
+  if (!failure) return response;
+  return Response.json({ error: failure.message, code: failure.code }, { status: failure.status });
 }
 
 export type ClinicSession = {

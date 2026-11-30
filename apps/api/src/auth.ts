@@ -5,11 +5,15 @@ import { eq, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { authSchema, authUsers, getDatabase, tenants, userTenantMemberships } from '@clinicare/db';
 import { getTrustedOrigins } from './auth-config';
+import { markAuthRequestFailed } from './auth-request-state';
+import { renderVerificationEmail, type VerificationEmailPurpose } from './email-templates';
+import { logger as apiLogger } from './logger';
 
 export const SESSION_DURATION_SECONDS = 24 * 60 * 60;
 export const EMAIL_VERIFICATION_SECONDS = 24 * 60 * 60;
 const resendRateLimitKey = (email: string) => `verification-resend:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
 const signupRateLimitKey = (email: string) => `verification-signup:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
+const changeEmailRateLimitKey = (email: string) => `verification-email-change:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
 const resendWindowMs = 60 * 60 * 1000;
 const resendLimit = 3;
 
@@ -56,25 +60,75 @@ async function reserveOrThrow(email: string) {
   });
 }
 
-async function sendVerificationEmail({ user, url }: { user: { email: string; name: string }; url: string }) {
+async function sendVerificationEmail({ user, url, purpose }: {
+  user: { email: string; name: string };
+  url: string;
+  purpose: VerificationEmailPurpose;
+}) {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
-  if (!apiKey || !from) throw new Error('RESEND_API_KEY and EMAIL_FROM are required for email verification.');
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      from,
-      to: user.email,
-      subject: 'Confirme seu e-mail — Clínicare',
-      html: `<p>Olá, ${escapeHtml(user.name)}.</p><p><a href="${escapeHtml(url)}">Confirme seu e-mail</a>. O link expira em 24 horas.</p>`,
-    }),
-  });
-  if (!response.ok) throw new Error(`Resend email delivery failed (${response.status}).`);
-}
+  const missingConfig = [
+    !apiKey ? 'RESEND_API_KEY' : undefined,
+    !from ? 'EMAIL_FROM' : undefined,
+  ].filter((value): value is string => Boolean(value));
+  if (missingConfig.length) {
+    apiLogger.error('email.verification.configuration_missing', { purpose, missingConfig });
+    throw new Error('RESEND_API_KEY and EMAIL_FROM are required for email verification.');
+  }
 
-function escapeHtml(value: string) {
-  return value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
+  const startedAt = performance.now();
+  const message = renderVerificationEmail({
+    name: user.name,
+    url,
+    purpose,
+    expiresInHours: EMAIL_VERIFICATION_SECONDS / 3600,
+  });
+  apiLogger.info('email.verification.delivery_started', { provider: 'resend', purpose });
+  let response: Response;
+  try {
+    response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        from,
+        to: user.email,
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+      }),
+    });
+  } catch (error) {
+    apiLogger.error('email.verification.delivery_failed', {
+      provider: 'resend',
+      purpose,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+      durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
+    });
+    throw error;
+  }
+
+  const durationMs = Math.round((performance.now() - startedAt) * 100) / 100;
+  const result = await response.clone().json().catch(() => null) as { id?: unknown; name?: unknown } | null;
+  if (!response.ok) {
+    const providerCode = typeof result?.name === 'string' && /^[a-z0-9_-]{1,64}$/i.test(result.name)
+      ? result.name
+      : undefined;
+    apiLogger.error('email.verification.delivery_failed', {
+      provider: 'resend',
+      purpose,
+      status: response.status,
+      ...(providerCode ? { providerCode } : {}),
+      durationMs,
+    });
+    throw new Error(`Resend email delivery failed (${response.status}).`);
+  }
+  apiLogger.info('email.verification.delivery_accepted', {
+    provider: 'resend',
+    purpose,
+    status: response.status,
+    ...(typeof result?.id === 'string' ? { providerMessageId: result.id } : {}),
+    durationMs,
+  });
 }
 
 export function getAuth() {
@@ -83,6 +137,16 @@ export function getAuth() {
     baseURL: process.env.BETTER_AUTH_URL ?? 'http://localhost:3000',
     trustedOrigins: getTrustedOrigins(),
     basePath: '/api/auth',
+    logger: {
+      log: (level, message) => {
+        const category = /background task/i.test(message)
+          ? 'background_task_failed'
+          : /create user/i.test(message)
+            ? 'user_creation_failed'
+            : 'library_event';
+        apiLogger.log({ level, message: 'auth.internal', category });
+      },
+    },
     database: drizzleAdapter(getDatabase(), { provider: 'pg', schema: authSchema, transaction: true }),
     emailAndPassword: {
       enabled: true,
@@ -110,21 +174,44 @@ export function getAuth() {
       autoSignInAfterVerification: false,
       expiresIn: EMAIL_VERIFICATION_SECONDS,
       sendVerificationEmail: async ({ user, url }, request) => {
-        const isSignup = request?.url ? new URL(request.url).pathname.endsWith('/sign-up/email') : false;
-        const identifier = isSignup ? signupRateLimitKey(user.email) : resendRateLimitKey(user.email);
-        if (!isSignup) await reserveOrThrow(user.email);
-        else if (!(await reserveVerificationEmail(user.email, identifier))) {
-          throw new APIError('TOO_MANY_REQUESTS', {
-            message: 'Aguarde antes de solicitar outra confirmação.',
-            code: 'VERIFICATION_RESEND_LIMIT',
-          });
-        }
+        const requestPath = request?.url ? new URL(request.url).pathname : '';
+        const isSignup = requestPath.endsWith('/sign-up/email');
+        const isEmailChange = requestPath.endsWith('/change-email');
+        const identifier = isSignup
+          ? signupRateLimitKey(user.email)
+          : isEmailChange
+            ? changeEmailRateLimitKey(user.email)
+            : resendRateLimitKey(user.email);
+        let reserved = false;
         try {
+          if (!isSignup) {
+            await reserveOrThrow(user.email);
+            reserved = true;
+          } else if (await reserveVerificationEmail(user.email, identifier)) {
+            reserved = true;
+          } else {
+            throw new APIError('TOO_MANY_REQUESTS', {
+              message: 'Aguarde antes de solicitar outra confirmação.',
+              code: 'VERIFICATION_RESEND_LIMIT',
+            });
+          }
           const confirmationUrl = new URL(url);
-          if (!user.emailVerified) confirmationUrl.searchParams.set('callbackURL', '/login?verified=1');
-          await sendVerificationEmail({ user, url: confirmationUrl.toString() });
+          if (!isEmailChange && !user.emailVerified) confirmationUrl.searchParams.set('callbackURL', '/login?verified=1');
+          await sendVerificationEmail({
+            user,
+            url: confirmationUrl.toString(),
+            purpose: isSignup ? 'signup' : isEmailChange ? 'email-change' : 'resend',
+          });
         } catch (error) {
-          await releaseVerificationEmail(user.email, identifier);
+          const rateLimited = error instanceof APIError && error.statusCode === 429;
+          markAuthRequestFailed(request, {
+            status: rateLimited ? 429 : 503,
+            code: rateLimited ? 'VERIFICATION_RESEND_LIMIT' : 'EMAIL_DELIVERY_FAILED',
+            message: rateLimited
+              ? 'Aguarde antes de solicitar outra confirmação.'
+              : 'Não foi possível enviar o link de confirmação. Tente novamente.',
+          });
+          if (reserved) await releaseVerificationEmail(user.email, identifier);
           throw error;
         }
       },
@@ -144,7 +231,7 @@ export function getAuth() {
           .where(eq(authUsers.email, email));
         if (accountMemberships.length > 0 && !accountMemberships.some(({ active }) => active)) {
           throw new APIError('UNAUTHORIZED', {
-            message: 'Invalid email or password',
+            message: 'E-mail ou senha inválidos.',
             code: 'INVALID_EMAIL_OR_PASSWORD',
           });
         }
@@ -156,7 +243,7 @@ export function getAuth() {
       },
       changeEmail: {
         enabled: true,
-        updateEmailWithoutVerification: true,
+        updateEmailWithoutVerification: false,
       },
     },
     session: {

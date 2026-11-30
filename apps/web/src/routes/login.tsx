@@ -5,16 +5,37 @@ import { Input } from '@/components/ui/input';
 
 export const Route = createFileRoute('/login')({ component: LoginPage });
 
+const authErrorMessages: Record<string, string> = {
+  INVALID_EMAIL_OR_PASSWORD: 'E-mail ou senha inválidos.',
+  INVALID_EMAIL: 'Informe um e-mail válido.',
+  INVALID_PASSWORD: 'E-mail ou senha inválidos.',
+  PASSWORD_TOO_SHORT: 'A senha deve ter pelo menos 8 caracteres.',
+  PASSWORD_TOO_LONG: 'A senha é longa demais.',
+  USER_ALREADY_EXISTS: 'Não foi possível criar a conta com esses dados.',
+  USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL: 'Não foi possível criar a conta com esses dados.',
+  VERIFICATION_RESEND_LIMIT: 'Aguarde antes de solicitar outra confirmação.',
+  EMAIL_DELIVERY_FAILED: 'Não foi possível enviar o link de confirmação. Tente novamente.',
+};
+
+const linkErrorMessages: Record<string, string> = {
+  TOKEN_EXPIRED: 'O link de confirmação expirou. Informe seu e-mail e peça um novo abaixo.',
+  INVALID_TOKEN: 'Este link de confirmação não é válido. Informe seu e-mail e peça um novo abaixo.',
+};
+
 function LoginPage() {
   const navigate = useNavigate();
-  const emailWasVerified = new URLSearchParams(window.location.search).get('verified') === '1';
+  const searchParams = new URLSearchParams(window.location.search);
+  const emailWasVerified = searchParams.get('verified') === '1';
+  const linkError = linkErrorMessages[searchParams.get('error') ?? ''] ?? null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [isSignUp, setIsSignUp] = useState(false);
   const [confirmationPending, setConfirmationPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [resentTo, setResentTo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(linkError);
   const [submitting, setSubmitting] = useState(false);
+  const canResend = confirmationPending || linkError !== null;
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -31,7 +52,7 @@ function LoginPage() {
           setConfirmationPending(true);
           return;
         }
-        throw new Error(data?.message ?? data?.error ?? 'E-mail ou senha inválidos.');
+        throw new Error((data?.code && authErrorMessages[data.code]) || data?.error || (isSignUp ? 'Não foi possível criar a conta.' : 'E-mail ou senha inválidos.'));
       }
       if (isSignUp) {
         setConfirmationPending(true);
@@ -56,21 +77,28 @@ function LoginPage() {
         <label className="block space-y-2 text-sm font-medium">E-mail<Input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" /></label>
         <label className="block space-y-2 text-sm font-medium">Senha<Input type="password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete={isSignUp ? 'new-password' : 'current-password'} /></label>
         {confirmationPending && <p role="status" className="text-sm">Confira sua caixa de entrada para confirmar o e-mail. Você pode solicitar um novo link abaixo.</p>}
+        {resentTo && <p role="status" className="text-sm">Enviamos um novo link para {resentTo}. Ele expira em 24 horas.</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <Button type="submit" className="w-full" disabled={submitting}>{submitting ? 'Aguarde…' : isSignUp ? 'Criar conta' : 'Entrar'}</Button>
-        {confirmationPending && <Button type="button" variant="outline" className="w-full" disabled={submitting} onClick={async () => {
+        {canResend && <Button type="button" variant="outline" className="w-full" disabled={submitting} onClick={async () => {
+          if (!email.trim()) {
+            setError('Informe seu e-mail para receber um novo link.');
+            return;
+          }
           setSubmitting(true);
           setError(null);
+          setResentTo(null);
           try {
             const response = await fetch('/api/auth/send-verification-email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
             if (!response.ok) throw new Error('Não foi possível reenviar agora. Aguarde e tente novamente.');
+            setResentTo(email.trim());
           } catch (cause) {
             setError(cause instanceof Error ? cause.message : 'Não foi possível reenviar o e-mail.');
           } finally {
             setSubmitting(false);
           }
         }}>Reenviar confirmação</Button>}
-        {!confirmationPending && <button type="button" className="w-full text-sm text-primary underline" onClick={() => { setIsSignUp(!isSignUp); setError(null); }}>{isSignUp ? 'Já tenho uma conta' : 'Criar conta'}</button>}
+        {!canResend && <button type="button" className="w-full text-sm text-primary underline" onClick={() => { setIsSignUp(!isSignUp); setError(null); }}>{isSignUp ? 'Já tenho uma conta' : 'Criar conta'}</button>}
       </form>
     </main>
   );

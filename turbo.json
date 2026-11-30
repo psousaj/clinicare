@@ -22,7 +22,11 @@
         "MINISTACK_ACCESS_KEY_ID",
         "MINISTACK_SECRET_ACCESS_KEY",
         "MINISTACK_BUCKET",
-        "CLOUDFLARE_ACCOUNT_ID"
+        "CLOUDFLARE_ACCOUNT_ID",
+        "RESEND_API_KEY",
+        "EMAIL_FROM",
+        "LOG_LEVEL",
+        "CLINIC_TIME_ZONE"
       ],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.env"]
     },
@@ -46,7 +50,11 @@
         "MINISTACK_ACCESS_KEY_ID",
         "MINISTACK_SECRET_ACCESS_KEY",
         "MINISTACK_BUCKET",
-        "CLOUDFLARE_ACCOUNT_ID"
+        "CLOUDFLARE_ACCOUNT_ID",
+        "RESEND_API_KEY",
+        "EMAIL_FROM",
+        "LOG_LEVEL",
+        "CLINIC_TIME_ZONE"
       ]
     },
     "build": {

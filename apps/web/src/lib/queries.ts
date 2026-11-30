@@ -85,9 +85,13 @@ export const useUpdateAccount = () =>
 export const useChangeAccountEmail = () =>
   useApiMutation({
     mutationFn: (newEmail: string) =>
-      api('/api/auth/change-email', { method: 'POST', body: { newEmail }, schema: z.object({ email: z.string() }) }),
-    invalidate: [['account'], keys.session],
-    success: 'E-mail de acesso atualizado.',
+      api('/api/auth/change-email', {
+        method: 'POST',
+        body: { newEmail },
+        schema: z.object({ email: z.string(), status: z.literal('verification-sent') }),
+      }),
+    invalidate: [],
+    success: 'Link de confirmação enviado ao novo e-mail. O endereço só muda após a confirmação.',
   });
 export const useChangeAccountPassword = () =>
   useApiMutation({

@@ -21,6 +21,7 @@ import { generateFollowupContract, reprocessFollowupContract, retryFollowupContr
 import { observedClientIp as resolveObservedClientIp } from './request-ip';
 import { clinicHasCapability, getSaasSubscription, listSaasPlans, requireClinicCapability } from './saas-plans';
 import { createClinicForUser, getPersonalAccountState, type ClinicOnboardingInput } from './onboarding';
+import { logApiRequest, logger } from './logger';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -45,11 +46,11 @@ const handleError = (c: Context, error: unknown) => {
   // Unexpected errors may wrap driver failures whose enumerable properties
   // carry request-derived values (fingerprint attributes, evidence payloads
   // in query params). Fingerprints are personal data linked to a participant,
-  // so log only a sanitized summary — never the raw error object.
+  // so log only a sanitized summary — never raw errors or messages.
   const sanitized = error instanceof Error
-    ? { name: error.name, message: error.message, ...('code' in error ? { code: String((error as { code: unknown }).code) } : {}) }
-    : { message: 'unknown' };
-  console.error(JSON.stringify({ route: c.req.path, method: c.req.method, ...sanitized }));
+    ? { errorName: error.name, ...('code' in error ? { errorCode: String((error as { code: unknown }).code) } : {}) }
+    : { errorName: 'UnknownError' };
+  logger.error('api.request.unhandled_error', { route: c.req.path, method: c.req.method, ...sanitized });
   return c.json({ error: 'Ocorreu um erro inesperado.' }, 500);
 };
 
@@ -201,6 +202,7 @@ const requireSignatureTokenGovBrCapability = async (token: string) => {
   }
 };
 export const app = new Hono()
+  .use('/api/*', logApiRequest)
   .use('/api/*', cors({ origin: getTrustedOrigins() }))
   .onError((error, c) => handleError(c, error))
   .get('/api/saas/plans', async (c) => c.json(await listSaasPlans()))
@@ -476,7 +478,11 @@ export const app = new Hono()
       await requireClinicCapability(tenantId, 'patient.session_photos');
       await requireAttendanceFollowupCapability(tenantId, c.req.param('id'));
       const result = await removeAttendancePhoto(tenantId, c.req.param('id'), c.req.param('photoId'));
-      try { await deleteObject(result.objectKey); } catch (error) { console.error(error); }
+      try { await deleteObject(result.objectKey); } catch (error) {
+        logger.error('storage.object_cleanup.failed', {
+          errorName: error instanceof Error ? error.name : 'UnknownError',
+        });
+      }
       return c.json({ deleted: true });
     } catch (error) { return handleError(c, error); }
   })

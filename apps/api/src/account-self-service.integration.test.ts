@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { eq, inArray } from 'drizzle-orm';
-import { authSessions, authUsers, closeDatabase, connectPostgresDatabase, getDatabase, migrateDatabase, userTenantMemberships } from '@clinicare/db';
+import { authSchema, authSessions, authUsers, closeDatabase, connectPostgresDatabase, getDatabase, migrateDatabase, userTenantMemberships } from '@clinicare/db';
 import { app } from './app';
 import { provisionClinic } from './admin-commands';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, confirmIntegrationUser, integration } from './integration-support';
 
 integration('clinic administrator account self-service with PostgreSQL', () => {
   const tenantIds: string[] = [];
+  const verificationIdentifiers: string[] = [];
   const originalBetterAuthSecret = process.env.BETTER_AUTH_SECRET;
 
   beforeAll(async () => {
@@ -17,6 +19,9 @@ integration('clinic administrator account self-service with PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    if (verificationIdentifiers.length) {
+      await getDatabase().delete(authSchema.verification).where(inArray(authSchema.verification.identifier, verificationIdentifiers));
+    }
     await cleanupIntegrationClinics(tenantIds);
     await closeDatabase();
     if (originalBetterAuthSecret === undefined) delete process.env.BETTER_AUTH_SECRET;
@@ -32,7 +37,7 @@ integration('clinic administrator account self-service with PostgreSQL', () => {
     return { response, cookie: response.headers.get('set-cookie')?.split(';', 1)[0] ?? null };
   }
 
-  it('changes the password, invalidates every session, updates email immediately, and enforces global uniqueness', async () => {
+  it('changes the password, invalidates every session, verifies an email change, and enforces global uniqueness', async () => {
     const originalEmail = `self-service-${crypto.randomUUID()}@example.test`;
     const occupiedEmail = `occupied-${crypto.randomUUID()}@example.test`;
     const initialPassword = 'initial-clinic-password';
@@ -90,14 +95,61 @@ integration('clinic administrator account self-service with PostgreSQL', () => {
     expect(afterPasswordChange.cookie).toBeTruthy();
 
     const changedEmailValue = `  Changed-${crypto.randomUUID()}@example.test `;
-    const changedEmail = await app.request('/api/auth/change-email', {
+    const normalizedEmail = changedEmailValue.trim().toLowerCase();
+    verificationIdentifiers.push(`verification-email-change:${createHash('sha256').update(normalizedEmail).digest('hex')}`);
+    const changeEmailMessages: Array<{ to: string; html: string }> = [];
+    const originalFetch = globalThis.fetch;
+    let rejectNextEmailDelivery = true;
+    globalThis.fetch = Object.assign(async (input: URL | RequestInfo, init?: RequestInit) => {
+      if (String(input) === 'https://api.resend.com/emails' && init?.method === 'POST') {
+        const message = JSON.parse(String(init.body)) as { to: string; html: string };
+        changeEmailMessages.push(message);
+        if (rejectNextEmailDelivery) {
+          rejectNextEmailDelivery = false;
+          return new Response('{"name":"validation_error"}', { status: 503 });
+        }
+        return new Response('{"id":"email-change-integration-test"}', { status: 200 });
+      }
+      return originalFetch(input, init as RequestInit);
+    }, { preconnect: originalFetch.preconnect.bind(originalFetch) });
+    let changedEmail: Response;
+    const emailChangeRequest = () => app.request('/api/auth/change-email', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: afterPasswordChange.cookie! },
+      headers: {
+        'content-type': 'application/json',
+        cookie: afterPasswordChange.cookie!,
+        origin: new URL(process.env.BETTER_AUTH_URL ?? 'http://localhost:3000').origin,
+      },
       body: JSON.stringify({ newEmail: changedEmailValue }),
     });
-    const normalizedEmail = changedEmailValue.trim().toLowerCase();
+    try {
+      const failedDelivery = await emailChangeRequest();
+      expect(failedDelivery.status).toBe(503);
+      expect(await failedDelivery.json()).toMatchObject({ code: 'EMAIL_DELIVERY_FAILED' });
+      expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, normalizedEmail))).toHaveLength(0);
+      expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, originalEmail))).toHaveLength(1);
+      changedEmail = await emailChangeRequest();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
     expect(changedEmail.status).toBe(200);
-    expect(await changedEmail.json()).toEqual({ email: normalizedEmail });
+    expect(await changedEmail.json()).toEqual({ email: normalizedEmail, status: 'verification-sent' });
+    expect(changeEmailMessages).toHaveLength(2);
+    expect(changeEmailMessages[1]!.to).toBe(normalizedEmail);
+    expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, normalizedEmail))).toHaveLength(0);
+    expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, originalEmail))).toHaveLength(1);
+    expect((await signIn(originalEmail, newPassword)).response.status).toBe(200);
+    expect((await signIn(normalizedEmail, newPassword)).response.status).not.toBe(200);
+
+    const confirmationLink = changeEmailMessages[1]!.html.match(/href="([^"]*\/api\/auth\/verify-email\?[^"]*)"/)?.[1]
+      ?? changeEmailMessages[1]!.html.match(/href="([^"]*\/verify-email\?[^"]*)"/)?.[1];
+    expect(confirmationLink).toBeTruthy();
+    const confirmationUrl = new URL(confirmationLink!.replaceAll('&amp;', '&'));
+    const emailConfirmation = await app.request(`${confirmationUrl.pathname}${confirmationUrl.search}`, {
+      headers: { cookie: afterPasswordChange.cookie! },
+    });
+    expect(emailConfirmation.status).toBe(302);
+    expect(emailConfirmation.headers.get('location')).toContain('/configuracoes?tab=account&emailChange=done');
     expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, normalizedEmail))).toHaveLength(1);
     expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, originalEmail))).toHaveLength(0);
     expect((await signIn(originalEmail, newPassword)).response.status).not.toBe(200);

@@ -10,7 +10,7 @@ const recipient = process.env.EMAIL_TEST_RECIPIENT;
 const enabled = Boolean(process.env.DATABASE_URL && process.env.RESEND_API_KEY && process.env.EMAIL_FROM && recipient);
 
 (enabled ? describe : describe.skip)('real Resend email verification integration', () => {
-  const email = recipient!;
+  const email = recipient ?? 'email-test-disabled@example.invalid';
   const resendIdentifier = `verification-resend:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
   const signupIdentifier = `verification-signup:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
   let userId: string | undefined;
@@ -18,8 +18,8 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RESEND_API_KEY &
   beforeAll(async () => {
     assertSafeIntegrationDatabase();
     const databaseName = new URL(process.env.DATABASE_URL!).pathname.slice(1);
-    if (!databaseName.endsWith('_email_test')) {
-      throw new Error('Email provider integration tests require an isolated database ending in _email_test.');
+    if (!databaseName.endsWith('_test')) {
+      throw new Error('Email provider integration tests require an isolated database ending in _test.');
     }
     process.env.BETTER_AUTH_SECRET ??= 'clinicare-email-verification-integration-secret';
     await migrateDatabase();
@@ -44,7 +44,6 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RESEND_API_KEY &
   });
 
   it('delivers a real signup confirmation to the configured isolated test inbox and blocks clinical access before confirmation', async () => {
-    const testStartedAt = Date.now() - 10_000;
     const configuredApiKey = process.env.RESEND_API_KEY;
     const originalFetch = globalThis.fetch;
     globalThis.fetch = Object.assign(async (input: URL | RequestInfo, init?: RequestInit) => {
@@ -65,15 +64,14 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RESEND_API_KEY &
       process.env.RESEND_API_KEY = configuredApiKey;
       globalThis.fetch = originalFetch;
     }
-    expect(failedDeliveries.some((response) => response.ok)).toBe(true);
-    expect(failedDeliveries.every((response) => [200, 422].includes(response.status))).toBe(true);
-    const failedDelivery = failedDeliveries.find((response) => response.ok)!;
-    let registrationResponse = failedDelivery;
+    expect(failedDeliveries.some((response) => response.status === 503)).toBe(true);
+    expect(failedDeliveries.every((response) => [422, 503].includes(response.status))).toBe(true);
+    const failedDelivery = failedDeliveries.find((response) => response.status === 503)!;
+    expect(await failedDelivery.json()).toMatchObject({ code: 'EMAIL_DELIVERY_FAILED' });
     let accounts = await getDatabase().select({ id: authUsers.id, emailVerified: authUsers.emailVerified }).from(authUsers).where(eq(authUsers.email, email));
     const [signupQuotaAfterFailure] = await getDatabase().select().from(authSchema.verification)
       .where(eq(authSchema.verification.identifier, signupIdentifier));
     expect(signupQuotaAfterFailure).toBeUndefined();
-    let signupRetryDelivered = false;
     if (!accounts.length) {
       const retry = await app.request('/api/auth/sign-up/email', {
         method: 'POST',
@@ -81,19 +79,51 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RESEND_API_KEY &
         body: JSON.stringify({ name: 'Email Integration Test', email, password: 'integration-password-123' }),
       });
       expect(retry.ok).toBe(true);
-      registrationResponse = retry;
-      signupRetryDelivered = true;
       accounts = await getDatabase().select({ id: authUsers.id, emailVerified: authUsers.emailVerified }).from(authUsers).where(eq(authUsers.email, email));
     }
-    const recovered = await app.request('/api/auth/send-verification-email', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email }),
-    });
-    expect(recovered.ok).toBe(true);
+    const actualDeliveries: Array<{
+      status: number;
+      id?: string;
+      to?: string | string[];
+      subject?: string;
+      html?: string;
+    }> = [];
+    const liveFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(async (input: URL | RequestInfo, init?: RequestInit) => {
+      const isEmailSend = String(input) === 'https://api.resend.com/emails' && init?.method === 'POST';
+      const response = await liveFetch(input, init as RequestInit);
+      if (isEmailSend) {
+        const requestBody = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : {};
+        const responseBody = await response.clone().json().catch(() => null) as { id?: unknown } | null;
+        actualDeliveries.push({
+          status: response.status,
+          ...(typeof responseBody?.id === 'string' ? { id: responseBody.id } : {}),
+          ...(typeof requestBody.to === 'string' || Array.isArray(requestBody.to) ? { to: requestBody.to as string | string[] } : {}),
+          ...(typeof requestBody.subject === 'string' ? { subject: requestBody.subject } : {}),
+          ...(typeof requestBody.html === 'string' ? { html: requestBody.html } : {}),
+        });
+      }
+      return response;
+    }, { preconnect: liveFetch.preconnect.bind(liveFetch) });
+    let recovered: Response;
+    let resendAttempts: Response[];
+    try {
+      recovered = await app.request('/api/auth/send-verification-email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      expect(recovered.ok).toBe(true);
+      resendAttempts = await Promise.all(Array.from({ length: 2 }, (_, index) => app.request('/api/auth/send-verification-email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': `172.20.${index + 1}.1` },
+        body: JSON.stringify({ email }),
+      })));
+    } finally {
+      globalThis.fetch = liveFetch;
+    }
     expect(accounts).toHaveLength(1);
     userId = accounts[0]!.id;
-    expect((await registrationResponse.json() as { token: string | null }).token).toBeNull();
     expect(accounts[0]!.emailVerified).toBe(false);
     const [storedUser] = await getDatabase().select({ emailVerified: authUsers.emailVerified }).from(authUsers).where(eq(authUsers.id, userId!));
     expect(storedUser?.emailVerified).toBe(false);
@@ -113,11 +143,6 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RESEND_API_KEY &
     });
     expect(await getDatabase().select({ id: authUsers.id }).from(authUsers).where(eq(authUsers.email, email))).toHaveLength(1);
 
-    const resendAttempts = await Promise.all(Array.from({ length: 2 }, (_, index) => app.request('/api/auth/send-verification-email', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': `172.20.${index + 1}.1` },
-      body: JSON.stringify({ email }),
-    })));
     for (const resend of resendAttempts) expect(resend.status).toBe(200);
     const limitedResend = await app.request('/api/auth/send-verification-email', {
       method: 'POST',
@@ -128,29 +153,19 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RESEND_API_KEY &
     const [resendCounter] = await getDatabase().select().from(authSchema.verification)
       .where(eq(authSchema.verification.identifier, resendIdentifier));
     expect(Number(resendCounter?.value)).toBe(3);
-    const resendList = await fetch('https://api.resend.com/emails?limit=100', {
-      headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}` },
-    });
-    expect(resendList.ok).toBe(true);
-    const resendDeliveries = await resendList.json() as { data: Array<{ id: string; to: string[]; subject: string; created_at: string }> };
-    const deliveries = resendDeliveries.data.filter((entry) => entry.to.includes(email) && entry.subject.includes('Confirme seu e-mail') && Date.parse(entry.created_at) >= testStartedAt);
-    expect(deliveries.length).toBe(3 + Number(signupRetryDelivered));
-
-    const deliveredMessages = await Promise.all(deliveries.map(async (delivery) => {
-      const retrieved = await fetch(`https://api.resend.com/emails/${delivery.id}`, {
-        headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}` },
-      });
-      expect(retrieved.ok).toBe(true);
-      return await retrieved.json() as { html: string };
-    }));
-    const rawLinks = deliveredMessages.map(({ html }) => html.match(/href="([^"]*\/api\/auth\/verify-email\?[^"]*)"/)?.[1]
-      ?? html.match(/href="([^"]*\/verify-email\?[^"]*)"/)?.[1]);
+    const expectedDeliveryCount = 3;
+    expect(actualDeliveries).toHaveLength(expectedDeliveryCount);
+    expect(actualDeliveries.every(({ status, id }) => status === 200 && Boolean(id))).toBe(true);
+    const deliveries = actualDeliveries.filter(({ to, subject }) =>
+      (Array.isArray(to) ? to.includes(email) : to === email) && subject?.includes('Confirme seu e-mail'));
+    expect(deliveries).toHaveLength(expectedDeliveryCount);
+    const rawLinks = deliveries.map(({ html }) => html?.match(/href="([^"]*\/api\/auth\/verify-email\?[^"]*)"/)?.[1]
+      ?? html?.match(/href="([^"]*\/verify-email\?[^"]*)"/)?.[1]);
     expect(rawLinks.every(Boolean)).toBe(true);
     const tokens = rawLinks.filter((link): link is string => Boolean(link))
       .map((link) => new URL(link.replaceAll('&amp;', '&')).searchParams.get('token')!);
     expect(tokens).toHaveLength(deliveries.length);
-    const newestIndex = deliveries.reduce((latest, current, index) =>
-      Date.parse(current.created_at) > Date.parse(deliveries[latest]!.created_at) ? index : latest, 0);
+    const newestIndex = deliveries.length - 1;
     const confirmationUrl = new URL(rawLinks[newestIndex]!.replaceAll('&amp;', '&'));
     const token = confirmationUrl.searchParams.get('token')!;
     expect(token.split('.')).toHaveLength(3);

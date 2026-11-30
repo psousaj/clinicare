@@ -1453,13 +1453,13 @@ describe('Configurações', () => {
     expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ registrationType: 'CRM', registrationNumber: '123456', registrationState: 'SP' });
   });
 
-  it('changes the login email and password from account settings', async () => {
+  it('requests email confirmation and changes the password from account settings', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'declined' },
       tenant: { id: 't1', name: 'Clínica Essenza' },
     });
     routes['GET /api/auth/professional-profile'] = () => null;
-    routes['POST /api/auth/change-email'] = () => ({ email: 'nova@example.com' });
+    routes['POST /api/auth/change-email'] = () => ({ email: 'nova@example.com', status: 'verification-sent' });
     routes['POST /api/auth/change-password'] = () => ({ success: true });
     const user = userEvent.setup();
     renderAt('/configuracoes');
@@ -1467,9 +1467,10 @@ describe('Configurações', () => {
     const email = await screen.findByLabelText('E-mail');
     await user.clear(email);
     await user.type(email, 'nova@example.com');
-    await user.click(screen.getByRole('button', { name: 'Atualizar e-mail' }));
+    await user.click(screen.getByRole('button', { name: 'Enviar confirmação' }));
     await waitFor(() => expect(calls.some((call) => call.url === '/api/auth/change-email')).toBe(true));
     expect(calls.find((call) => call.url === '/api/auth/change-email')?.body).toEqual({ newEmail: 'nova@example.com' });
+    expect(screen.getByText('Enviaremos um link ao novo endereço. O e-mail de acesso só muda após a confirmação.')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText('Senha atual'), 'current-password');
     await user.type(screen.getByLabelText('Nova senha'), 'new-password');
@@ -1478,6 +1479,26 @@ describe('Configurações', () => {
     await waitFor(() => expect(calls.some((call) => call.url === '/api/auth/change-password')).toBe(true));
     expect(calls.find((call) => call.url === '/api/auth/change-password')?.body).toEqual({ currentPassword: 'current-password', newPassword: 'new-password' });
     expect(await screen.findByRole('heading', { name: 'Entrar na sua clínica' })).toBeInTheDocument();
+  });
+
+  it('tells the user when the new login email was confirmed', async () => {
+    routes['GET /api/auth/me'] = () => ({
+      user: { id: 'u1', name: 'Dra. Paula', email: 'nova@example.com', initialPasswordChoice: 'declined' },
+      tenant: { id: 't1', name: 'Clínica Essenza' },
+    });
+    routes['GET /api/auth/professional-profile'] = () => null;
+    renderAt('/configuracoes?tab=account&emailChange=done');
+    expect(await screen.findByText('E-mail de acesso alterado. Use o novo endereço no próximo login.')).toBeInTheDocument();
+  });
+
+  it('tells the user when the email confirmation link expired', async () => {
+    routes['GET /api/auth/me'] = () => ({
+      user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'declined' },
+      tenant: { id: 't1', name: 'Clínica Essenza' },
+    });
+    routes['GET /api/auth/professional-profile'] = () => null;
+    renderAt('/configuracoes?tab=account&emailChange=done&error=TOKEN_EXPIRED');
+    expect(await screen.findByRole('alert')).toHaveTextContent('O link de confirmação expirou.');
   });
 
   it('shows the first-login password prompt and persists the choice without blocking access', async () => {

@@ -13,9 +13,20 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { defaultSignatureQuery, professionalProfileQuery, accountQuery, sessionQuery, saasSubscriptionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/configuracoes')({
-  validateSearch: z.object({ tab: z.enum(['account', 'identity', 'signature']).optional() }),
+  validateSearch: z.object({
+    tab: z.enum(['account', 'identity', 'signature']).optional(),
+    emailChange: z.enum(['done']).optional().catch(undefined),
+    error: z.string().optional().catch(undefined),
+  }),
   component: Settings,
 });
+
+const emailChangeErrors: Record<string, string> = {
+  TOKEN_EXPIRED: 'O link de confirmação expirou. Peça um novo em “E-mail de acesso”.',
+  INVALID_TOKEN: 'Este link de confirmação não é válido ou já foi usado. Peça um novo em “E-mail de acesso”.',
+};
+
+type EmailChangeNotice = { kind: 'success' | 'error'; message: string };
 
 const COUNCILS = ['CRM', 'CRO', 'CREFITO', 'CRF', 'COREN', 'CRBM', 'CRBio', 'OUTRO'] as const;
 const STATES = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'] as const;
@@ -24,8 +35,14 @@ const STATES = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT'
 // O registro aqui é o carimbo que a materialização grava nos contratos
 // (placeholders professional.*) — sem ele, a geração do DOCX falha.
 function Settings() {
-  const { tab } = Route.useSearch();
+  const { tab, emailChange, error: emailChangeError } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const queryClient = useQueryClient();
+  const [emailChangeNotice] = useState<EmailChangeNotice | null>(() => {
+    if (emailChangeError) return { kind: 'error', message: emailChangeErrors[emailChangeError] ?? 'Não foi possível confirmar o novo e-mail. Tente novamente.' };
+    if (emailChange === 'done') return { kind: 'success', message: 'E-mail de acesso alterado. Use o novo endereço no próximo login.' };
+    return null;
+  });
   const subscription = useQuery(saasSubscriptionQuery);
   const canSign = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
   const profile = useQuery(professionalProfileQuery);
@@ -38,6 +55,13 @@ function Settings() {
   const [council, setCouncil] = useState('');
   const [number, setNumber] = useState('');
   const [state, setState] = useState('');
+
+  useEffect(() => {
+    if (!emailChange && !emailChangeError) return;
+    void queryClient.invalidateQueries({ queryKey: ['account'] });
+    void queryClient.invalidateQueries({ queryKey: sessionQuery.queryKey });
+    void navigate({ search: { tab: 'account' }, replace: true });
+  }, [emailChange, emailChangeError, navigate, queryClient]);
 
   useEffect(() => {
     if (!profile.data) return;
@@ -67,7 +91,7 @@ function Settings() {
       </TabsList>
 
       <TabsContent value="account">
-        <ClinicAccountPanel />
+        <ClinicAccountPanel emailChangeNotice={emailChangeNotice} />
       </TabsContent>
 
       {canSign && <TabsContent value="signature">
@@ -157,7 +181,7 @@ function Settings() {
 }
 
 // Clínica e conta: identidade da clínica e credenciais do administrador autenticado.
-function ClinicAccountPanel() {
+function ClinicAccountPanel({ emailChangeNotice }: { emailChangeNotice: EmailChangeNotice | null }) {
   const account = useQuery(accountQuery);
   const save = useUpdateAccount();
   const changeEmail = useChangeAccountEmail();
@@ -208,7 +232,9 @@ function ClinicAccountPanel() {
         Estes nomes aparecem no topo do painel, nos contratos e no carimbo profissional.
       </p>
       <QueryError query={account} />
-      {account.isSuccess && (
+      {emailChangeNotice && (
+        <p role={emailChangeNotice.kind === 'error' ? 'alert' : 'status'} className={`m-0 text-sm ${emailChangeNotice.kind === 'error' ? 'text-destructive' : ''}`}>{emailChangeNotice.message}</p>
+      )}      {account.isSuccess && (
         <form className="grid gap-4" onSubmit={(event) => submit(event).catch(() => undefined)}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Nome da clínica" name="clinicName" required minLength={2} value={clinicName} onChange={(event) => setClinicName(event.target.value)} placeholder="Ex.: Espaço Vida" />
@@ -226,10 +252,10 @@ function ClinicAccountPanel() {
           <form className="grid gap-3 border-t pt-4" onSubmit={(event) => submitEmail(event).catch(() => undefined)}>
             <div>
               <h3 className="m-0 text-sm font-semibold">E-mail de acesso</h3>
-              <p className="section-note m-0 mt-1">O novo e-mail passa a valer imediatamente e precisa ser único.</p>
+              <p className="section-note m-0 mt-1">Enviaremos um link ao novo endereço. O e-mail de acesso só muda após a confirmação.</p>
             </div>
             <Field label="E-mail" name="accountEmail" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" />
-            <div><Button type="submit" variant="secondary" disabled={changeEmail.isPending}>{changeEmail.isPending ? 'Salvando…' : 'Atualizar e-mail'}</Button></div>
+            <div><Button type="submit" variant="secondary" disabled={changeEmail.isPending}>{changeEmail.isPending ? 'Enviando…' : 'Enviar confirmação'}</Button></div>
           </form>
           <form className="grid gap-3 border-t pt-4" onSubmit={(event) => submitPassword(event).catch(() => undefined)}>
             <div>

@@ -3,7 +3,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { APIError } from 'better-auth/api';
 import { and, eq, sql } from 'drizzle-orm';
 import { authSessions, authUsers, getDatabase, professionals, tenants } from '@clinicare/db';
-import { clinicSession } from './auth-routes';
+import { authHandler, clinicSession } from './auth-routes';
 import { getAuth } from './auth';
 
 export async function updateInitialPasswordChoice(c: Context) {
@@ -75,8 +75,16 @@ export async function changeOwnEmail(c: Context) {
     .where(sql`lower(${authUsers.email}) = ${email}`);
   if (existing && existing.id !== session.userId) return c.json({ error: 'E-mail já está em uso.' }, 409);
   try {
-    await db.update(authUsers).set({ email, updatedAt: new Date() }).where(eq(authUsers.id, session.userId));
-    return c.json({ email });
+    const headers = new Headers(c.req.raw.headers);
+    headers.delete('content-length');
+    headers.set('content-type', 'application/json');
+    const response = await authHandler(new Request(c.req.raw.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ newEmail: email, callbackURL: '/configuracoes?tab=account&emailChange=done' }),
+    }));
+    if (!response.ok) return response;
+    return c.json({ email, status: 'verification-sent' as const });
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') {
       return c.json({ error: 'E-mail já está em uso.' }, 409);
