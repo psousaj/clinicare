@@ -25,6 +25,10 @@ import Brand from './Brand.astro';
   nav { display: none; gap: 4px; }
   nav a { padding: 8px 12px; border-radius: 8px; color: var(--muted); font-size: 0.9375rem; text-decoration: none; transition: color 150ms ease-out; }
   .actions { display: flex; align-items: center; gap: 4px; }
+  @media (max-width: 374px) {
+    .bar { padding-inline: 16px; gap: 8px; }
+    .actions .btn { padding-inline: 10px; }
+  }
   @media (hover: hover) and (pointer: fine) { nav a:hover { color: var(--ink); } }
   @media (min-width: 900px) { nav { display: flex; } }
 </style>

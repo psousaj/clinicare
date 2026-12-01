@@ -5,8 +5,8 @@ import { plans } from '../data/content';
 
 <section id="planos" class="plans" aria-labelledby="planos-titulo">
   <div class="container">
-    <h2 id="planos-titulo" class="reveal">Comece no Free. Evolua quando precisar.</h2>
-    <p class="lead reveal">Cada plano inclui tudo o que o anterior já tem. Sua clínica entra no Free e os planos pagos são ativados pela equipe Clínicare.</p>
+    <h2 id="planos-titulo" class="reveal">O plano certo para cada fase da sua clínica.</h2>
+    <p class="lead reveal">Organize a rotina com o plano gratuito. Quando precisar de mais recursos, os planos pagos são ativados com a equipe Clínicare. Cada plano inclui tudo do anterior.</p>
     <div class="grid">
       {plans.map((plan) => (
         <article class="plan reveal" aria-label={`Plano ${plan.name}`}>
@@ -20,7 +20,7 @@ import { plans } from '../data/content';
       ))}
     </div>
     <div class="after reveal">
-      <a class="btn btn-primary btn-lg" href={urls.signup}>Criar conta no Free</a>
+      <a class="btn btn-primary btn-lg" href={urls.signup}>Criar conta grátis</a>
       <p class="muted">Se um plano pago pausar ou terminar, a clínica volta ao Free sem perder o histórico.</p>
     </div>
   </div>

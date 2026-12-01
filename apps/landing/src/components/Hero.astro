@@ -11,15 +11,15 @@ const sessions = [
 <section class="container hero">
   <div class="copy">
     <h1 class="rise" style="--i:0">A gestão da sua clínica de estética, sem planilha nem papel.</h1>
-    <p class="lead rise" style="--i:1">Agenda, ficha do paciente, anamnese e contratos assinados pelo celular, tudo em um lugar só. Comece no plano Free.</p>
+    <p class="lead subtitle">Menos tempo organizando, mais tempo cuidando. Reúna agenda, pacientes e documentos em um só lugar.</p>
     <div class="cta rise" style="--i:2">
-      <a class="btn btn-primary btn-lg" href={urls.signup}>Criar conta no Free</a>
+      <a class="btn btn-primary btn-lg" href={urls.signup}>Criar conta grátis</a>
       <a class="btn btn-ghost btn-lg" href={urls.login}>Já tenho conta</a>
     </div>
-    <p class="note muted rise" style="--i:3">O cadastro tem duas etapas: sua conta e os dados da clínica.</p>
+    <p class="note muted rise" style="--i:3">Pacientes, agenda e atendimentos sem mensalidade no plano gratuito.</p>
   </div>
 
-  <div class="preview rise" style="--i:2" aria-hidden="true">
+  <div class="preview" aria-hidden="true" data-motion-preview>
     <div class="agenda">
       <div class="agenda-head"><strong>Agenda de hoje</strong><span>3 sessões</span></div>
       <ul>
@@ -32,17 +32,66 @@ const sessions = [
         ))}
       </ul>
     </div>
-    <div class="toast signed">
+    <div class="toast signed" data-motion-notice="signed">
       <span class="check"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg></span>
       <span><b>Contrato de peeling assinado</b><small>Camila R. · pelo celular</small></span>
     </div>
-    <div class="toast anamnese">
+    <div class="toast anamnese" data-motion-notice="anamnese">
       <span><b>Anamnese respondida</b><small>Paula S. · por link</small></span>
     </div>
   </div>
 </section>
 
+<script>
+  document.querySelectorAll<HTMLElement>('[data-motion-preview]').forEach((preview) => {
+    const notices = Array.from(preview.querySelectorAll<HTMLElement>('[data-motion-notice]'));
+    if (document.hidden || !('IntersectionObserver' in window)) return;
+
+    let observer: IntersectionObserver | undefined;
+    try {
+      observer = new IntersectionObserver((entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting
+            && entry.intersectionRect.width > 0
+            && entry.intersectionRect.height > 0
+            && entry.target.hasAttribute('data-motion-pending'))
+          .sort((a, b) => Number(b.target.getAttribute('data-motion-notice') === 'anamnese')
+            - Number(a.target.getAttribute('data-motion-notice') === 'anamnese'));
+
+        visible.forEach(({ target }, index) => {
+          if (index > 0) target.setAttribute('data-motion-stagger', '');
+          target.removeAttribute('data-motion-pending');
+          target.setAttribute('data-motion-ready', '');
+          observer?.unobserve(target);
+        });
+      }, { threshold: 0, rootMargin: '0px' });
+
+      notices.forEach((notice) => {
+        const rect = notice.getBoundingClientRect();
+        const visible = Math.min(rect.right, document.documentElement.clientWidth) > Math.max(rect.left, 0)
+          && Math.min(rect.bottom, document.documentElement.clientHeight) > Math.max(rect.top, 0);
+        // Never hide already-painted content to stage a late entrance.
+        if (visible) return;
+        observer?.observe(notice);
+        notice.setAttribute('data-motion-pending', '');
+      });
+    } catch {
+      observer?.disconnect();
+      notices.forEach((notice) => {
+        notice.removeAttribute('data-motion-pending');
+        notice.removeAttribute('data-motion-ready');
+        notice.removeAttribute('data-motion-stagger');
+      });
+    }
+  });
+</script>
+
 <style>
+  @keyframes subtitle-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  .subtitle { animation: subtitle-fade 200ms var(--ease-out) both; }
   .hero { display: grid; gap: 56px; align-items: center; padding-top: 56px; padding-bottom: 72px; }
   .cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 36px; }
   .lead { max-width: 30rem; margin-top: 24px; }
@@ -53,7 +102,7 @@ const sessions = [
   .agenda-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 0.9375rem; }
   .agenda-head span { color: var(--muted); font-size: 0.8125rem; }
   ul { display: grid; gap: 4px; margin-top: 16px; }
-  li { display: grid; grid-template-columns: 48px 1fr auto; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 10px; }
+  li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 8px; border-radius: 10px; }
   li:nth-child(odd) { background: var(--bg); }
   .time { color: var(--muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
   .who b, .toast b { display: block; font-size: 0.875rem; font-weight: 500; }
@@ -63,10 +112,30 @@ const sessions = [
   .status i.done { background: var(--green); }
 
   .toast { position: absolute; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 18px 40px -22px rgb(25 77 64 / 0.45); }
+  .toast { opacity: 1; }
+  .toast[data-motion-pending] { opacity: 0; transition: none; }
+  .toast[data-motion-ready] { opacity: 1; transition: opacity 200ms var(--ease-out); }
+  .toast[data-motion-ready][data-motion-stagger] { transition-delay: 60ms; }
+  @media (prefers-reduced-motion: reduce) {
+    .subtitle { animation-duration: 100ms; }
+    .toast[data-motion-ready],
+    .toast[data-motion-ready][data-motion-stagger] { transition-duration: 100ms; transition-delay: 0ms; }
+  }
   .signed { right: -8px; bottom: 0; width: 80%; }
   .anamnese { left: -8px; top: 0; }
   .check { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; background: var(--soft); color: var(--green); }
 
+  @media (max-width: 479px) {
+    .hero { gap: 32px; }
+    .cta { align-items: stretch; }
+    .cta .btn { width: 100%; }
+    .preview { display: grid; gap: 12px; padding: 0; }
+    .agenda { padding: 16px; }
+    li { grid-template-columns: 40px minmax(0, 1fr); gap: 2px 8px; }
+    .time { align-self: start; padding-top: 2px; grid-row: span 2; }
+    .status { grid-column: 2; }
+    .toast { position: static; width: 100%; padding: 12px; box-shadow: none; }
+  }
   @media (min-width: 640px) { .hero { padding-top: 80px; padding-bottom: 96px; } .signed { right: -20px; } .anamnese { left: -24px; } }
   @media (min-width: 960px) { .hero { grid-template-columns: 1.1fr 0.9fr; gap: 40px; } }
 </style>

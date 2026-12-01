@@ -91,10 +91,10 @@ const week = [
   .text b { color: var(--ink); font-weight: 600; }
   .visual { padding: 28px; border: 1px solid var(--line); border-radius: 22px; background: linear-gradient(160deg, var(--soft), #f1f5f1); }
 
-  .week { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 14px; border-radius: 14px; background: var(--surface); box-shadow: 0 20px 44px -28px rgb(25 77 64 / 0.4); }
+  .week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; padding: 14px; border-radius: 14px; background: var(--surface); box-shadow: 0 20px 44px -28px rgb(25 77 64 / 0.4); }
   .day { display: block; margin-bottom: 8px; color: var(--muted); font-size: 0.75rem; text-align: center; }
   .lane { position: relative; height: 7.2rem; border-radius: 8px; background: repeating-linear-gradient(to bottom, transparent 0 2.4rem, var(--line-soft) 2.4rem calc(2.4rem + 1px)); }
-  .block { position: absolute; inset-inline: 0; top: var(--top); height: var(--h); padding: 5px 6px; overflow: hidden; border-radius: 6px; font-size: 0.6875rem; line-height: 1.2; color: #fff; }
+  .block { position: absolute; inset-inline: 0; top: var(--top); height: var(--h); padding: 5px 6px; overflow: hidden; overflow-wrap: anywhere; border-radius: 6px; font-size: 0.6875rem; line-height: 1.2; color: #fff; }
   .block.g { background: var(--green); }
   .block.y { background: #b98f35; }
 
@@ -121,6 +121,17 @@ const week = [
   .more li b { display: block; font-family: var(--font-display); font-weight: 600; }
   .more li span { display: block; margin-top: 4px; font-size: 0.9375rem; }
 
+  @media (max-width: 639px) {
+    .visual { min-width: 0; padding: 16px; }
+    .week { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 8px 12px; }
+    .col { display: grid; grid-template-columns: 28px minmax(0, 1fr); align-items: start; gap: 12px; padding-block: 12px; }
+    .col + .col { border-top: 1px solid var(--line-soft); }
+    .day { margin: 0; padding-top: 8px; text-align: left; }
+    .lane { display: grid; gap: 6px; height: auto; background: none; }
+    .block { position: static; height: auto; min-height: 32px; padding: 8px 10px; overflow: visible; font-size: 0.75rem; line-height: 1.4; }
+    .sheet, .doc { padding: 16px; }
+    dd { flex-shrink: 0; }
+  }
   @media (min-width: 860px) {
     .features { padding-block: 112px; }
     .row { grid-template-columns: 1fr 1fr; gap: 72px; }
