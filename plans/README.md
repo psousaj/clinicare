@@ -27,8 +27,7 @@ de `Faq.astro`, `Hero.astro` e `tests/motion.mjs` foram integrados ao primary.
   a ponteiro e ausência de redução de movimento.
 - Rodar typecheck, build e diff check descritos nos planos durante a execução,
   não durante a etapa de planejamento.
-- Antes de concluir implementação, cumprir as revisões Standards e Spec
-  do repositório sobre o diff completo, incluindo os arquivos não rastreados.
+- Para novas mudanças, siga o [fluxo de trabalho do repositório](../AGENTS.md#fluxo-de-trabalho).
 - Atualizar os status apenas depois da implementação e verificação efetivas.
 
 ## Verificação registrada

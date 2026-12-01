@@ -1,32 +1,7 @@
-# Domain Docs
+# Domínio
 
-How the engineering skills should consume this repository's domain documentation.
+O repositório tem um contexto de domínio. Quando a tarefa usar termos do produto ou tocar em uma decisão arquitetural, leia a seção relevante do [glossário](../../CONTEXT.md) e os [ADRs](../adr/) aplicáveis.
 
-## Before exploring, read these
+Use o vocabulário do glossário em issues, propostas, hipóteses e nomes de testes. Evite os sinônimos que o glossário rejeita. Se faltar um conceito, reconsidere o termo ou registre a lacuna com `/domain-modeling`, que também pode criar o glossário ou um ADR quando uma decisão for resolvida.
 
-- `CONTEXT.md` at the repository root
-- Relevant ADRs in `docs/adr/`
-
-If any of these files do not exist, proceed silently. The `/domain-modeling` skill creates them lazily when terms or decisions are resolved.
-
-## File structure
-
-This is a single-context repository:
-
-```text
-/
-├── CONTEXT.md
-├── docs/adr/
-└── apps/
-    └── packages/
-```
-
-## Use the glossary's vocabulary
-
-When naming a domain concept in an issue title, refactor proposal, hypothesis, or test name, use the term as defined in `CONTEXT.md`. Do not drift to synonyms that the glossary explicitly avoids.
-
-If the concept needed is not in the glossary, treat that as a signal either to reconsider the terminology or to record the gap for `/domain-modeling`.
-
-## Flag ADR conflicts
-
-If output contradicts an existing ADR, surface the conflict explicitly rather than silently overriding it.
+Se a proposta contrariar um ADR, explicite o conflito em vez de sobrescrever a decisão silenciosamente.

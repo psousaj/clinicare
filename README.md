@@ -1,6 +1,6 @@
 # Clínicare
 
-Protótipo de gestão para clínicas pequenas de estética. **Use somente dados fictícios:** o sistema ainda é um MVP, embora o acesso administrativo seja autenticado. A persistência é PostgreSQL; a base pode ser recriada por migrations e seed idempotentes, sem migração dos registros prototípicos antigos.
+Protótipo de gestão para clínicas pequenas de estética. Antes de testar ou demonstrar o MVP, consulte a [regra sobre dados](AGENTS.md#regras-essenciais). A persistência é PostgreSQL; a base pode ser recriada por migrations e seed idempotentes, sem migração dos registros prototípicos antigos.
 
 ## Stack
 
@@ -71,7 +71,7 @@ O `dev-compose.yml` cria os dois buckets isolados. Para validar upload/download,
 
 Portas do host configuráveis com `POSTGRES_PORT` e `MINISTACK_PORT`. O `docker-compose.yml` (produção) também usa a 5432; não suba os dois ao mesmo tempo.
 
-Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.ts` é gerado pelo plugin do router e deve ser versionado; novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção o contêiner tem duas portas internas: `WEB_PORT` (front, padrão `5173`) e `API_PORT` (API, padrão `3000`, não publicada). O front repassa `/api` e `/public` para a API, e `APP_PORT` (padrão `5173`) é a porta externa, publicada no host, que bate na `WEB_PORT`.
+Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; para rotas, consulte [Engenharia](docs/agents/engineering.md#limites-do-sistema); novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção o contêiner tem duas portas internas: `WEB_PORT` (front, padrão `5173`) e `API_PORT` (API, padrão `3000`, não publicada). `APP_PORT` (padrão `5173`) publica a porta do front no host.
 
 ## Estrutura do monorepo
 
@@ -86,11 +86,4 @@ Os scripts da raiz (`dev`, `build`, `typecheck`, `test`) rodam via `turbo run`, 
 
 ## Verificações
 
-```bash
-bun run typecheck
-bun run test:api
-bun run test:web
-bun run build
-```
-
-Os testes unitários são locais; a suíte de integração da API usa PostgreSQL real com `DATABASE_URL`, migrations aplicadas e tenants isolados. `bun run test:smoke` executa o smoke test dos fluxos críticos (paciente, catálogo, acompanhamento, assinatura, agenda, atendimento, pagamento e histórico) contra PostgreSQL. `bun run build` gera artefatos; `docker compose build app` valida a imagem multi-stage de produção.
+Consulte o [comando padrão](AGENTS.md#verificação) e a [matriz de verificações](docs/agents/verification.md) para os checks por área, incluindo smoke, integrações e builds.

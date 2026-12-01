@@ -1,43 +1,30 @@
-<!-- BEGIN:turborepo-agent-rules -->
+# Clínicare
 
-# This is NOT the Turborepo you know
+Gestão clínica, financeira e de agenda para pequenas clínicas de estética.
+Monorepo Bun/Turborepo com React, Astro, Hono e PostgreSQL.
 
-Turborepo configuration, task behavior, and CLI commands can vary between installed versions and may differ from your training data. Resolve the `turbo` package from this file's directory or relevant workspace; in monorepos, it may not be visible from the repository root. For example, run `node -p "require.resolve('turbo/package.json')"` from a workspace that depends on `turbo`.
+## Mapa
 
-Read `docs/README.md` inside that installed package first, then read the relevant pages from its `docs/` directory before changing Turborepo configuration or commands. Heed deprecation notices. These bundled docs match the installed package version and are available without network access.
+- [Engenharia](docs/agents/engineering.md): leia antes de investigar o código (incluindo pedidos de `/graphify`), alterar limites de módulos, rotas Web ou tarefas Turborepo.
+- [Domínio](docs/agents/domain.md): use para nomear conceitos, interpretar regras clínicas ou consultar decisões arquiteturais.
+- [Tenancy e acesso](docs/adr/0007-tenancy-compartilhada-cadastro-independente.md): leia antes de alterar autenticação, autorização, onboarding ou isolamento entre clínicas.
+- [Persistência](docs/adr/0003-persistencia-postgresql-drizzle-jsonb.md) e [recuperação](docs/migrations/saas-inventory-and-recovery.md): leia antes de alterar dados protegidos, schema ou migrations.
+- [Preservação de PDFs](docs/adr/0004-preservacao-incremental-de-pdfs-assinados-externamente.md) e [validação GOV.BR](docs/adr/0006-validacao-externa-govbr.md): leia antes de alterar revisões de documentos ou fluxos de assinatura.
+- [Tracker](docs/agents/issue-tracker.md) e [rótulos](docs/agents/triage-labels.md): consulte para trabalhar com issues, PRDs ou triagem.
+- [README](README.md): consulte para preparar ambiente local ou operar o app.
 
-This block is written and re-added by `turbo` before repository-scoped commands when an AI agent is detected. In the Turborepo source repository, its template is defined in `crates/turborepo-cli/src/cli/agent_guidance.rs`. Removing the managed block while updates are enabled means a later qualifying invocation will add it again. Set `"agentGuidance": false` in the root `turbo.json` or `turbo.jsonc` to opt out; this does not remove an existing block. Keep the block committed with your work to avoid an uncommitted change on the next agent invocation.
-<!-- END:turborepo-agent-rules -->
+## Verificação
 
-## graphify
+Rode `bun --no-env-file run verify` na raiz. Para cobertura, pré-requisitos e verificações adicionais por área, consulte [Verificação](docs/agents/verification.md).
 
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
+## Regras essenciais
 
-When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
+- Use somente dados fictícios neste MVP.
 
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+## Fluxo de trabalho
 
-## Agent skills
-
-### Issue tracker
-
-Issues and PRDs for this repository live in GitHub Issues. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Use the default triage labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, and `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-This is a single-context repository using root `CONTEXT.md` and `docs/adr/`. See `docs/agents/domain.md`.
-
-### SDD review and verification
-
-- When implementation work is uncommitted, code review must use the complete worktree diff against the task base (`git diff <base>`) plus untracked files; reviewing only `HEAD` misses implementation findings.
-- Review findings remain implementation work. Resume the same task, remediate every finding, rerun verification, then review again before committing.
-- Do not mark a task complete or commit until the current task diff has clean Standards and Spec reviews and no task-owned changes remain uncommitted.
+- Ajuste o processo ao risco: corrija tarefas pequenas diretamente, planeje tarefas delimitadas, use uma especificação enxuta para mudanças complexas e obtenha aprovação antes de decisões sensíveis à segurança, irreversíveis ou incompatíveis. Mudanças críticas também exigem auditoria independente, por exemplo: alterar a fronteira de acesso entre clínicas, migrar dados existentes com risco de perda ou mudar as garantias de validação de assinaturas.
+- Investigue antes de perguntar. Pergunte só quando a intenção de negócio não puder ser inferida, as interpretações levarem a resultados materialmente distintos ou faltar uma decisão, recurso ou permissão indispensável.
+- Passe a verificação e as checagens adicionais pertinentes antes de concluir. Revise padrões e intenção no diff completo contra a base da tarefa, incluindo arquivos novos não rastreados. Achados de revisão continuam sendo trabalho da mesma tarefa: corrija todos os do escopo, rode novamente as checagens afetadas e revise o diff de novo antes do commit; nunca enfraqueça um check para fazê-lo passar.
+- Salvo pedido explícito para deixar mudanças pendentes, faça um commit local por bloco verificado. Inclua apenas os arquivos ou trechos do bloco e preserve mudanças alheias.
+- Faça push, abra ou faça merge de PR e faça deploy somente se solicitado, ao final do trabalho e após confirmação explícita.
