@@ -1,6 +1,6 @@
 # 003 — Apresentar os avisos do hero uma única vez
 
-- **Status**: IMPLEMENTED — verified, uncommitted
+- **Status**: DONE
 - **Commit**: `61d95c5`
 - **Severity**: LOW
 - **Category**: Missed opportunities; purpose & frequency

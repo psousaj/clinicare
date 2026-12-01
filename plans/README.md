@@ -1,14 +1,14 @@
 # Planos de animação da landing
 
-Animações implementadas, verificadas e integradas ao primary, **ainda sem commit**.
-Base de referência: `61d95c5` mais as mudanças de copy e responsividade já
-presentes no worktree, preservadas na integração. DONE depende de commit verificado.
+Animações implementadas, verificadas e commitadas em `1ed8d33`.
+Base de referência: `61d95c5` mais as mudanças de copy e responsividade da
+landing, preservadas na integração.
 
 | Ordem | Plano | Severidade | Status | Dependências |
 |---|---|---|---|---|
-| 1 | [002 — Feedback acessível do FAQ](002-faq-feedback-acessivel.md) | MEDIUM | IMPLEMENTED — verified, uncommitted | Nenhuma |
-| 2 | [001 — Fade do subtítulo](001-subtitulo-fade.md) | LOW | IMPLEMENTED — verified, uncommitted | Nenhuma |
-| 3 | [003 — Sequência dos avisos do hero](003-avisos-hero-sequencia.md) | LOW | IMPLEMENTED — verified, uncommitted | Depois de 001: mesmo arquivo |
+| 1 | [002 — Feedback acessível do FAQ](002-faq-feedback-acessivel.md) | MEDIUM | DONE | Nenhuma |
+| 2 | [001 — Fade do subtítulo](001-subtitulo-fade.md) | LOW | DONE | Nenhuma |
+| 3 | [003 — Sequência dos avisos do hero](003-avisos-hero-sequencia.md) | LOW | DONE | Depois de 001: mesmo arquivo |
 
 ## Execução
 
@@ -33,9 +33,10 @@ de `Faq.astro`, `Hero.astro` e `tests/motion.mjs` foram integrados ao primary.
 
 ## Verificação registrada
 
-Referência: HEAD `61d95c58397d9d1e5ecb0f041a1a8763a6764033` mais o diff
-não commitado. A sessão principal reportou Standards+motion e Spec CLEAN,
-reexecução independente e inspeção de capturas/geometria em velocidade de 20%.
+Referência de implementação: base `61d95c58397d9d1e5ecb0f041a1a8763a6764033`
+e commit de implementação `1ed8d33`. A sessão principal reportou
+Standards+motion e Spec CLEAN, reexecução independente e inspeção de
+capturas/geometria em velocidade de 20%.
 Evidência de testes e revisão por agentes, sem certificação humana de feel.
 
 No primary, `typecheck` passou com zero erros, warnings ou hints; `build` e

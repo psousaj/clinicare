@@ -1,6 +1,6 @@
 # 002 — Refinar o feedback do FAQ sem atrasar o teclado
 
-- **Status**: IMPLEMENTED — verified, uncommitted
+- **Status**: DONE
 - **Commit**: `61d95c5`
 - **Severity**: MEDIUM
 - **Category**: Accessibility; interruptibility; missed opportunities

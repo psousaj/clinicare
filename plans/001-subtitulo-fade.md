@@ -1,6 +1,6 @@
 # 001 — Simplificar a entrada do subtítulo
 
-- **Status**: IMPLEMENTED — verified, uncommitted
+- **Status**: DONE
 - **Commit**: `61d95c5`
 - **Severity**: LOW
 - **Category**: Easing & duration; purpose & frequency
