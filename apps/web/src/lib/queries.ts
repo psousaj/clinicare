@@ -365,3 +365,15 @@ export const useRefreshSignatureLink = () =>
 
 export const useSaveDraft = (token: string) => useApiMutation({ mutationFn: (draft: unknown) => api(`/public/anamnesis/${token}/draft`, { method: 'PUT', body: { draft }, schema: anySchema }), invalidate: [], success: 'Rascunho salvo.' });
 export const useSubmitAnamnesis = (token: string) => useApiMutation({ mutationFn: (answers: unknown) => post(`/public/anamnesis/${token}/submit`, { answers }), invalidate: [] });
+
+export const useRequestSaasPlan = () => useApiMutation({
+  mutationFn: (planId: 'free' | 'standard' | 'pro') => api('/api/saas/plan-requests', { method: 'POST', body: { planId }, schema: anySchema, fallbackError: 'Não foi possível enviar a solicitação.' }),
+  invalidate: [keys.saasSubscription],
+  success: 'Solicitação enviada. A equipe Clínicare vai analisar.',
+});
+
+export const useWithdrawSaasPlanRequest = () => useApiMutation({
+  mutationFn: () => api('/api/saas/plan-requests/current', { method: 'DELETE', schema: anySchema, fallbackError: 'Não foi possível retirar a solicitação.' }),
+  invalidate: [keys.saasSubscription],
+  success: 'Solicitação retirada.',
+});

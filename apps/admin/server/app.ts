@@ -1,0 +1,95 @@
+import { Hono, type Context, type Next } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import {
+  ADMIN_SESSION_SECONDS, authenticatePlatformAdmin, createAdminSession, destroyAdminSession, resolveAdminSession, type PlatformAdmin,
+} from './accounts';
+import {
+  AdminError, applyClinicSubscription, getClinic, listClinics, listPlanCatalog, listPlanRequests, resolvePlanRequest, setClinicActive, updatePlanCatalog,
+} from './clinics';
+import { createLoginThrottle } from './login-throttle';
+
+const SESSION_COOKIE = 'clinicare_admin_session';
+type Env = { Variables: { admin: PlatformAdmin } };
+
+/**
+ * Escritas só são aceitas quando o navegador declara a origem do próprio painel (defesa contra CSRF):
+ * a mesma do Host, ou uma das origens confiáveis explícitas (em dev, o Vite, cujo proxy troca o Host).
+ */
+export function isTrustedOrigin(request: Request, trustedOrigins: readonly string[] = []) {
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  if (trustedOrigins.includes(origin)) return true;
+  const host = request.headers.get('host');
+  try { return !!host && new URL(origin).host === host; } catch { return false; }
+}
+
+const body = async (c: Context) => (await c.req.json().catch(() => null) ?? {}) as Record<string, unknown>;
+
+export function createAdminApp({ secureCookie = process.env.NODE_ENV === 'production', throttle = createLoginThrottle(), trustedOrigins = [] as readonly string[] } = {}) {
+  const requireAdmin = async (c: Context<Env>, next: Next) => {
+    const admin = await resolveAdminSession(getCookie(c, SESSION_COOKIE));
+    if (!admin) return c.json({ error: 'Autenticação necessária.' }, 401);
+    c.set('admin', admin);
+    await next();
+  };
+
+  const app = new Hono<Env>()
+    .use('/api/*', async (c, next) => {
+      c.header('Cache-Control', 'no-store');
+      c.header('X-Content-Type-Options', 'nosniff');
+      c.header('X-Frame-Options', 'DENY');
+      c.header('Referrer-Policy', 'no-referrer');
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !isTrustedOrigin(c.req.raw, trustedOrigins)) {
+        return c.json({ error: 'Origem não autorizada.' }, 403);
+      }
+      await next();
+    })
+    .onError((error, c) => {
+      if (error instanceof AdminError) return c.json({ error: error.message }, error.status);
+      console.error('[clinicare-admin] erro inesperado', error);
+      return c.json({ error: 'Erro interno do painel.' }, 500);
+    })
+    .get('/api/health', (c) => c.json({ ok: true }))
+    .get('/api/session', async (c) => {
+      const admin = await resolveAdminSession(getCookie(c, SESSION_COOKIE));
+      return admin ? c.json({ admin }) : c.json({ error: 'Autenticação necessária.' }, 401);
+    })
+    .post('/api/session', async (c) => {
+      const { email, password } = await body(c);
+      if (typeof email !== 'string' || typeof password !== 'string' || !email || !password) return c.json({ error: 'Informe e-mail e senha.' }, 400);
+      const key = email.trim().toLowerCase().slice(0, 320);
+      if (!throttle.attempt(key)) return c.json({ error: 'Muitas tentativas. Aguarde alguns minutos.' }, 429);
+      const admin = await authenticatePlatformAdmin(email, password);
+      if (!admin) return c.json({ error: 'E-mail ou senha inválidos.' }, 401);
+      throttle.succeed(key);
+      const session = await createAdminSession(admin.id);
+      setCookie(c, SESSION_COOKIE, session.token, { httpOnly: true, sameSite: 'Strict', secure: secureCookie, path: '/', maxAge: ADMIN_SESSION_SECONDS });
+      return c.json({ admin });
+    })
+    .delete('/api/session', async (c) => {
+      await destroyAdminSession(getCookie(c, SESSION_COOKIE));
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: true });
+    })
+    .use('/api/*', requireAdmin)
+    .get('/api/clinics', async (c) => c.json(await listClinics()))
+    .get('/api/clinics/:id', async (c) => c.json(await getClinic(c.req.param('id'))))
+    .post('/api/clinics/:id/subscription', async (c) => {
+      const { planId, status } = await body(c);
+      return c.json(await applyClinicSubscription({ adminId: c.get('admin').id, tenantId: c.req.param('id'), planId, status }));
+    })
+    .post('/api/clinics/:id/active', async (c) => c.json(await setClinicActive({ adminId: c.get('admin').id, tenantId: c.req.param('id'), active: (await body(c)).active })))
+    .get('/api/requests', async (c) => {
+      const status = c.req.query('status');
+      if (status && !['pending', 'approved', 'rejected', 'withdrawn'].includes(status)) return c.json({ error: 'Filtro inválido.' }, 400);
+      return c.json(await listPlanRequests({ status }));
+    })
+    .post('/api/requests/:id/resolve', async (c) => {
+      const { decision, note } = await body(c);
+      return c.json(await resolvePlanRequest({ adminId: c.get('admin').id, requestId: c.req.param('id'), decision, note }));
+    })
+    .get('/api/plans', async (c) => c.json(await listPlanCatalog()))
+    .put('/api/plans/:id', async (c) => c.json(await updatePlanCatalog(c.get('admin').id, c.req.param('id'), await body(c))))
+    .all('/api/*', (c) => c.json({ error: 'Rota não encontrada.' }, 404));
+  return app;
+}

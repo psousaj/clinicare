@@ -144,8 +144,10 @@ async function administratorByEmail(email: string) {
   return user;
 }
 
-export async function deactivateTenant(tenantId: string) {
-  const database = getDatabase();
+/** Executor de banco: a conexão padrão ou uma transação já aberta por quem chama. */
+type TenantExecutor = Pick<ReturnType<typeof getDatabase>, 'select' | 'update' | 'delete'>;
+
+export async function deactivateTenant(tenantId: string, database: TenantExecutor = getDatabase()) {
   const [tenant] = await database.update(tenants).set({ active: false }).where(eq(tenants.id, tenantId)).returning({ id: tenants.id });
   if (!tenant) throw new Error('Tenant não encontrado.');
   const users = await database.select({ id: userTenantMemberships.userId })
@@ -157,8 +159,8 @@ export async function deactivateTenant(tenantId: string) {
   return { tenantId, active: false };
 }
 
-export async function reactivateTenant(tenantId: string) {
-  const [tenant] = await getDatabase().update(tenants).set({ active: true }).where(eq(tenants.id, tenantId)).returning({ id: tenants.id });
+export async function reactivateTenant(tenantId: string, database: TenantExecutor = getDatabase()) {
+  const [tenant] = await database.update(tenants).set({ active: true }).where(eq(tenants.id, tenantId)).returning({ id: tenants.id });
   if (!tenant) throw new Error('Tenant não encontrado.');
   return { tenantId, active: true };
 }

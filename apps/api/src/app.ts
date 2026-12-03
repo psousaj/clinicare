@@ -19,7 +19,7 @@ import { changeOwnEmail, changeOwnPassword, getAccount, getDefaultSignature, get
 import { getContractDraftEditor, listContractPlaceholders, presignContractDraft, publishContractDraft, saveContractDraft, saveContractDraftConfiguration } from './contract-authoring';
 import { generateFollowupContract, reprocessFollowupContract, retryFollowupContract } from './contract-generation';
 import { observedClientIp as resolveObservedClientIp } from './request-ip';
-import { clinicHasCapability, getSaasSubscription, listSaasPlans, requireClinicCapability } from './saas-plans';
+import { clinicHasCapability, createSaasPlanRequest, getSaasSubscription, listSaasPlans, requireClinicCapability, withdrawSaasPlanRequest } from './saas-plans';
 import { createClinicForUser, getPersonalAccountState, type ClinicOnboardingInput } from './onboarding';
 import { logApiRequest, logger } from './logger';
 
@@ -207,6 +207,14 @@ export const app = new Hono()
   .onError((error, c) => handleError(c, error))
   .get('/api/saas/plans', async (c) => c.json(await listSaasPlans()))
   .get('/api/saas/subscription', requireClinicSession, async (c) => c.json(await getSaasSubscription(authTenant(c))))
+  // Solicitar um plano só registra o pedido; quem muda a assinatura é a plataforma (painel administrativo).
+  .post('/api/saas/plan-requests', requireClinicSession, async (c) => {
+    const body = await c.req.json().catch(() => null) as { planId?: unknown } | null;
+    if (typeof body?.planId !== 'string') return c.json({ error: 'Informe o plano desejado.' }, 400);
+    const session = clinicSession(c);
+    return c.json(await createSaasPlanRequest({ tenantId: session.tenantId, userId: session.userId, planId: body.planId }), 201);
+  })
+  .delete('/api/saas/plan-requests/current', requireClinicSession, async (c) => c.json(await withdrawSaasPlanRequest(authTenant(c))))
   .get('/api/account/state', async (c) => {
     const state = await getPersonalAccountState(c.req.raw);
     return state.kind === 'unauthenticated' ? c.json({ error: 'Autenticação necessária.' }, 401) : c.json(state);

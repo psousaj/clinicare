@@ -80,9 +80,24 @@ Monorepo com [Bun workspaces](https://bun.sh/docs/install/workspaces) + [Turbore
 - `apps/web` – `@clinicare/web` (React + Vite + TanStack Router/Query): o app, com login, cadastro e painel
 - `apps/landing` – `@clinicare/landing` (Astro, site estático): landing pública em domínio próprio. Dev: `bun run dev:landing` (http://localhost:4321, `LANDING_PORT`). Os botões apontam para o app via `PUBLIC_APP_URL` e o canonical usa `PUBLIC_SITE_URL`, ambos lidos em build. Deploy: `bun run build:landing` gera HTML estático em `apps/landing/dist` (diretório de publicação no Coolify/Cloudflare Pages, sem Docker); o app roda em outro subdomínio
 - `apps/api` – `@clinicare/api` (Hono), depende de `@clinicare/db`
+- `apps/admin` – `@clinicare/admin` (Hono + React/Vite): painel administrativo da plataforma, privado e separado do app comercial (ADR 0008 e 0009). Veja "Painel administrativo" abaixo
 - `packages/db` – `@clinicare/db` (schema relacional Drizzle e migrations PostgreSQL)
 
 Os scripts da raiz (`dev`, `build`, `typecheck`, `test`) rodam via `turbo run`, com cache e ordem por dependência. Para um único pacote: `bunx turbo run build --filter=@clinicare/api`.
+
+## Painel administrativo
+
+App à parte para a operação da plataforma: lista as clínicas, aplica, pausa e cancela planos, decide as solicitações de plano feitas pelas clínicas, define preço e disponibilidade do catálogo e bloqueia ou desbloqueia clínicas. Não mostra dados de pacientes e não faz parte da imagem Docker comercial.
+
+```bash
+# crie sua conta (a senha é pedida no terminal, mínimo de 12 caracteres)
+bun run platform-admin create --name "Seu Nome" --email voce@exemplo.com
+bun run dev:admin     # ou `bun run dev`, que sobe tudo
+```
+
+Em desenvolvimento a interface fica em http://127.0.0.1:5174 (`ADMIN_WEB_PORT`) e o servidor em http://127.0.0.1:3100 (`ADMIN_API_PORT`). Outros comandos: `platform-admin list`, `set-password --email`, `deactivate --email` e `reactivate --email`. A senha nunca vai na linha de comando: é digitada no terminal ou lida da entrada padrão.
+
+Em produção, `bun run build:admin` gera `apps/admin/dist` (interface) e `apps/admin/dist-server` (servidor); rode `NODE_ENV=production bun apps/admin/dist-server/index.js` com `DATABASE_URL` definido. O mesmo processo entrega a interface e a API em `ADMIN_API_PORT`, escutando só em `127.0.0.1` (`ADMIN_HOST`): acesse por túnel privado (SSH, Tailscale, Cloudflare Access) e não publique essa porta. Se o túnel entregar o painel em outro endereço, informe-o em `ADMIN_TRUSTED_ORIGINS`; o cookie de sessão exige HTTPS em produção, salvo `ADMIN_COOKIE_SECURE=false`. As migrations continuam sendo aplicadas pela API comercial.
 
 ## Verificações
 

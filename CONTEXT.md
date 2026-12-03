@@ -38,6 +38,10 @@ Oferta da plataforma para uma clínica, com preço e conjunto de funcionalidades
 **Assinatura da clínica**:
 Vínculo comercial da clínica com um plano pago, administrado manualmente pela plataforma. A **situação da assinatura** descreve esse vínculo: ativa libera o plano contratado; pausada mantém o vínculo, mas libera apenas o Free; inativa indica cancelamento e retorno ao Free. Uma clínica pode usar o Free sem nunca ter contratado plano pago. A situação não é um registro de pagamento nem altera o bloqueio administrativo do tenant.
 
+**Solicitação de plano**:
+Pedido registrado pelo administrador da clínica para contratar, trocar, reativar ou deixar um plano pago (pedir o Free equivale a pedir o cancelamento). É apenas uma manifestação de interesse: não altera a assinatura nem o acesso. Cada clínica tem no máximo uma solicitação pendente, que ela pode retirar; a decisão cabe ao administrador da plataforma, que a aprova (aplicando a mudança comercial no mesmo ato) ou a recusa. Não é um registro de pagamento.
+_Avoid_: pedido de compra, upgrade automático
+
 **Índice de busca sensível**:
 HMAC-SHA-256 calculado sobre o `tenant_id`, o nome da tabela, o nome do campo, a versão da normalização e o valor normalizado. Permite busca exata sem armazenar o valor em texto aberto. Não é o valor criptografado nem substitui a confirmação de igualdade após a descriptografia.
 _Avoid_: hash simples, criptografia determinística
@@ -471,7 +475,7 @@ Identidade única do responsável por uma clínica cliente no MVP. Cada administ
 _Avoid_: usuário compartilhado, conta da clínica (quando significar a identidade da pessoa)
 
 **Administrador da plataforma**:
-Dono e operador do SaaS, responsável por provisionar novos tenants e suas contas de administrador da clínica. No MVP, não possui conta autenticada nem painel próprio no produto; realiza o provisionamento e as operações excepcionais por seed, configuração segura ou operação administrativa direta no banco. Não é um administrador de clínica, não pertence a nenhum tenant e não recebe acesso operacional automático aos dados clínicos dos tenants.
+Dono e operador do SaaS, responsável pela gestão comercial das clínicas: aplica, pausa e cancela planos, decide solicitações de plano, define preço e disponibilidade do catálogo e bloqueia ou desbloqueia tenants. Tem conta própria no painel administrativo (app separado e privado, ADR 0008 e 0009), criada por comando, sem relação com as contas das clínicas. Não é um administrador de clínica, não pertence a nenhum tenant e não recebe acesso aos dados clínicos dos tenants; o painel mostra apenas dados comerciais e de conta. Provisionamento extraordinário de tenant e redefinição de senha de clínica continuam por comando administrativo.
 _Avoid_: administrador, administrador da clínica (quando o contexto for a operação do SaaS)
 
 **Provisionamento de tenant**:
@@ -494,7 +498,7 @@ Sessão autenticada do administrador mantida no banco de dados pelo Better Auth,
 _Avoid_: sessão de procedimento (quando se referir à autenticação)
 
 **Autenticação**:
-Processo pelo qual o administrador da clínica acessa sua conta usando e-mail e senha. O MVP oferece sessões autenticadas persistidas, logout e alteração da própria senha enquanto o administrador está autenticado. No primeiro login, o administrador da clínica recebe uma sugestão para alterar a senha inicial, mas pode recusá-la e acessar o painel normalmente; essa escolha fica registrada. Não oferece recuperação de senha, verificação de e-mail, segundo fator, cadastro público de clientes ou múltiplos perfis. Se o administrador da clínica perder a senha, solicita uma redefinição administrativa. O paciente continua acessando apenas links seguros e temporários enviados pelo administrador. Não existe autenticação ou painel do administrador da plataforma no MVP; o SaaS provisiona e corrige contas por operações administrativas fora do produto.
+Processo pelo qual o administrador da clínica acessa sua conta usando e-mail e senha. O MVP oferece sessões autenticadas persistidas, logout e alteração da própria senha enquanto o administrador está autenticado. No primeiro login, o administrador da clínica recebe uma sugestão para alterar a senha inicial, mas pode recusá-la e acessar o painel normalmente; essa escolha fica registrada. Não oferece recuperação de senha, verificação de e-mail, segundo fator, cadastro público de clientes ou múltiplos perfis. Se o administrador da clínica perder a senha, solicita uma redefinição administrativa. O paciente continua acessando apenas links seguros e temporários enviados pelo administrador. O administrador da plataforma não se autentica no app da clínica: ele usa o painel administrativo separado, com conta própria (ADR 0009); provisionamento e redefinição de senha de clínica seguem por operações administrativas fora do produto.
 _Avoid_: acesso público (os links do paciente continuam protegidos)
 
 **Senha inicial**:

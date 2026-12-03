@@ -1,5 +1,5 @@
 import { createFileRoute, Link, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Activity, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Layers, LayoutDashboard, LogOut, PartyPopper, Plus, Settings2, Sparkles, UsersRound, WalletCards, X } from 'lucide-react';
+import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Layers, LayoutDashboard, LogOut, PartyPopper, Plus, Settings2, Sparkles, UsersRound, WalletCards, X } from 'lucide-react';
 import { useState } from 'react';
 import { QuickActions } from '@/components/QuickActions';
 import { Button } from '@/components/ui/button';
@@ -18,7 +18,7 @@ const navigation = [
   { to: '/contratos', label: 'Contratos', title: 'Contratos da clínica', icon: FileText },
   { to: '/documentos', label: 'Documentos', title: 'Assinaturas do representante', icon: FileSignature },
   { to: '/financeiro', label: 'Financeiro', title: 'Acompanhamentos e pagamentos', icon: WalletCards },
-  { to: '/planos-saas', label: 'Planos Clínicare', title: 'Compare planos SaaS', icon: Layers },
+  { to: '/planos-saas', label: 'Planos Clínicare', title: 'Assinatura e planos', icon: BadgeCheck },
 ] as const;
 const mobileNavigation = [navigation[0], navigation[1], navigation[2], navigation[8]] as const;
 const settingsEntry = { to: '/configuracoes', label: 'Configurações', title: 'Registro profissional e preferências da conta.' } as const;

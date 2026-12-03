@@ -51,7 +51,8 @@ export const saasSubscriptionEvents = pgTable('saas_subscription_events', {
   id: uuid('id').defaultRandom().primaryKey(),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   subscriptionId: uuid('subscription_id').notNull(),
-  actorUserId: text('actor_user_id').notNull(),
+  actorUserId: text('actor_user_id'),
+  actorPlatformAdminId: uuid('actor_platform_admin_id').references(() => platformAdmins.id),
   fromPlanId: text('from_plan_id').references(() => saasPlans.id),
   toPlanId: text('to_plan_id').references(() => saasPlans.id),
   fromStatus: text('from_status'),
@@ -62,6 +63,68 @@ export const saasSubscriptionEvents = pgTable('saas_subscription_events', {
   index('saas_subscription_events_subscription_time_idx').on(t.subscriptionId, t.occurredAt),
   check('saas_subscription_events_from_status_valid', sql`${t.fromStatus} is null or ${t.fromStatus} in ('active', 'paused', 'inactive')`),
   check('saas_subscription_events_to_status_valid', sql`${t.toStatus} in ('active', 'paused', 'inactive')`),
+  check('saas_subscription_events_single_actor', sql`num_nonnulls(${t.actorUserId}, ${t.actorPlatformAdminId}) = 1`),
+]);
+
+// Administrador da plataforma: identidade própria do painel administrativo (ADR 0008),
+// sem relação com as contas Better Auth das clínicas nem com tenants.
+export const platformAdmins = pgTable('platform_admins', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  name: text('name').notNull(),
+  email: text('email').notNull(),
+  passwordHash: text('password_hash').notNull(),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('platform_admins_email_unique').on(t.email),
+  check('platform_admins_email_normalized', sql`${t.email} = lower(trim(${t.email})) and length(${t.email}) > 0`),
+  check('platform_admins_name_not_empty', sql`length(trim(${t.name})) > 0`),
+]);
+
+export const platformAdminSessions = pgTable('platform_admin_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  adminId: uuid('admin_id').notNull().references(() => platformAdmins.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('platform_admin_sessions_token_hash_unique').on(t.tokenHash),
+  index('platform_admin_sessions_admin_idx').on(t.adminId),
+]);
+
+// Ações do painel que não são transições de assinatura (bloqueio de clínica, catálogo):
+// as transições comerciais continuam em saas_subscription_events.
+export const platformAdminAuditLog = pgTable('platform_admin_audit_log', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  adminId: uuid('admin_id').notNull().references(() => platformAdmins.id),
+  action: text('action').notNull(),
+  tenantId: uuid('tenant_id').references(() => tenants.id),
+  planId: text('plan_id').references(() => saasPlans.id),
+  detail: jsonb('detail').$type<Record<string, unknown>>().notNull(),
+  occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  index('platform_admin_audit_log_time_idx').on(t.occurredAt),
+  check('platform_admin_audit_log_action_valid', sql`${t.action} in ('clinic.block', 'clinic.unblock', 'plan.catalog_update')`),
+]);
+
+// Solicitação de plano feita pela clínica. Registrar a solicitação nunca altera o acesso:
+// só a decisão de um administrador da plataforma muda a assinatura.
+export const saasPlanRequests = pgTable('saas_plan_requests', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  requestedByUserId: text('requested_by_user_id').notNull(),
+  requestedPlanId: text('requested_plan_id').notNull().references(() => saasPlans.id),
+  status: text('status').notNull().default('pending'),
+  resolvedByAdminId: uuid('resolved_by_admin_id').references(() => platformAdmins.id),
+  resolutionNote: text('resolution_note'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true, mode: 'date' }),
+}, (t) => [
+  index('saas_plan_requests_tenant_created_idx').on(t.tenantId, t.createdAt),
+  uniqueIndex('saas_plan_requests_pending_tenant_unique').on(t.tenantId).where(sql`${t.status} = 'pending'`),
+  check('saas_plan_requests_status_valid', sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn')`),
+  check('saas_plan_requests_resolution_valid', sql`(${t.status} = 'pending' and ${t.resolvedAt} is null and ${t.resolvedByAdminId} is null) or (${t.status} = 'withdrawn' and ${t.resolvedAt} is not null and ${t.resolvedByAdminId} is null) or (${t.status} in ('approved', 'rejected') and ${t.resolvedAt} is not null and ${t.resolvedByAdminId} is not null)`),
 ]);
 
 export const patients = pgTable('patients', {

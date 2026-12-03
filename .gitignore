@@ -4,6 +4,7 @@ node_modules
 .env.*
 !.env.example
 dist
+dist-server
 coverage
 .DS_Store
 .turbo

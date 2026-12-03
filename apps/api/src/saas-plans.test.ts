@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
-import { authUsers, clinicSubscriptions, getDatabase, payments, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships } from '@clinicare/db';
+import { authUsers, clinicSubscriptions, getDatabase, payments, platformAdmins, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships } from '@clinicare/db';
 import { changeClinicSubscription, effectiveSaasPlan, getSaasSubscription, validateSaasPlanCapabilities, type SaasPlanId } from './saas-plans';
 
 describe('SaaS plan resolution', () => {
@@ -55,18 +55,21 @@ integration('SaaS subscription persistence', () => {
     const userId = `saas-test-${crypto.randomUUID()}`;
     let tenantCreated = false;
     let userCreated = false;
+    let adminId: string | undefined;
     try {
       await db.insert(tenants).values({ id: tenantId, name: 'SaaS model test' });
       tenantCreated = true;
       await db.insert(authUsers).values({ id: userId, name: 'SaaS actor', email: `${userId}@example.test`, emailVerified: true });
       userCreated = true;
       await db.insert(userTenantMemberships).values({ userId, tenantId, role: 'admin' });
-      const catalog = await db.select().from(saasPlans);
+      adminId = (await db.insert(platformAdmins).values({ name: 'SaaS operator', email: `${userId}@example.test`, passwordHash: 'not-a-login' }).returning({ id: platformAdmins.id }))[0]!.id;
+      const catalog = await db.select().from(saasPlans).orderBy(saasPlans.rank);
       expect(catalog.map((plan) => plan.id)).toEqual(['free', 'standard', 'pro']);
       expect(catalog[0]?.capabilities.length).toBeGreaterThan(0);
       expect(catalog[1]?.capabilities).toEqual(expect.arrayContaining(catalog[0]!.capabilities));
       expect(catalog[2]?.capabilities).toEqual(expect.arrayContaining(catalog[1]!.capabilities));
-      expect(catalog.every((plan) => plan.priceCents === null && plan.billingInterval === null)).toBe(true);
+      // O preço é editado pelo painel da plataforma; o que o catálogo garante é preço e periodicidade em par.
+      expect(catalog.every((plan) => (plan.priceCents === null) === (plan.billingInterval === null))).toBe(true);
 
       const [subscription] = await db.insert(clinicSubscriptions).values({
         tenantId, planId: 'standard', status: 'active', startedAt: new Date(),
@@ -76,12 +79,12 @@ integration('SaaS subscription persistence', () => {
         fromPlanId: null, toPlanId: 'standard', fromStatus: null, toStatus: 'active',
       });
       expect((await db.select().from(saasSubscriptionEvents).where(sql`${saasSubscriptionEvents.subscriptionId} = ${subscription!.id}`))).toHaveLength(1);
-      await changeClinicSubscription({ tenantId, actorUserId: userId, planId: 'pro', status: 'paused' });
+      await changeClinicSubscription({ tenantId, actorPlatformAdminId: adminId, planId: 'pro', status: 'paused' });
       const history = await db.select().from(clinicSubscriptions).where(sql`${clinicSubscriptions.tenantId} = ${tenantId}`);
       expect(history).toHaveLength(1);
       expect(history.filter((entry) => entry.endedAt === null)).toHaveLength(1);
       expect((await db.select().from(saasSubscriptionEvents).where(sql`${saasSubscriptionEvents.tenantId} = ${tenantId}`))).toHaveLength(2);
-      await changeClinicSubscription({ tenantId, actorUserId: userId, planId: 'standard', status: 'active' });
+      await changeClinicSubscription({ tenantId, actorPlatformAdminId: adminId, planId: 'standard', status: 'active' });
       const resumed = await db.select().from(clinicSubscriptions).where(sql`${clinicSubscriptions.tenantId} = ${tenantId}`);
       expect(resumed).toHaveLength(1);
       expect(resumed[0]?.status).toBe('active');
@@ -89,7 +92,7 @@ integration('SaaS subscription persistence', () => {
       const resumeEvent = await db.select().from(saasSubscriptionEvents)
         .where(sql`${saasSubscriptionEvents.tenantId} = ${tenantId} and ${saasSubscriptionEvents.fromStatus} = 'paused'`);
       expect(resumeEvent[0]).toMatchObject({ fromPlanId: 'pro', toPlanId: 'standard', fromStatus: 'paused', toStatus: 'active' });
-      await changeClinicSubscription({ tenantId, actorUserId: userId, planId: 'pro', status: 'inactive' });
+      await changeClinicSubscription({ tenantId, actorPlatformAdminId: adminId, planId: 'pro', status: 'inactive' });
       const cancelled = await db.select().from(clinicSubscriptions).where(sql`${clinicSubscriptions.tenantId} = ${tenantId}`);
       expect(cancelled[0]?.status).toBe('inactive');
       expect(cancelled[0]?.endedAt).toBeTruthy();
@@ -111,6 +114,7 @@ integration('SaaS subscription persistence', () => {
         await db.delete(clinicSubscriptions).where(sql`${clinicSubscriptions.tenantId} = ${tenantId}`);
       }
       if (tenantCreated) await db.delete(userTenantMemberships).where(sql`${userTenantMemberships.tenantId} = ${tenantId}`);
+      if (adminId) await db.delete(platformAdmins).where(eq(platformAdmins.id, adminId));
       if (userCreated) await db.delete(authUsers).where(sql`${authUsers.id} = ${userId}`);
       if (tenantCreated) await db.delete(tenants).where(sql`${tenants.id} = ${tenantId}`);
     }

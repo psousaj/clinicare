@@ -2,6 +2,10 @@ node_modules
 **/node_modules
 .turbo
 **/dist
+**/dist-server
+# O painel administrativo não entra na imagem comercial (ADR 0008): só o manifesto, para o lockfile fechar.
+apps/admin/*
+!apps/admin/package.json
 **/tsconfig.tsbuildinfo
 graphify-out
 .git
