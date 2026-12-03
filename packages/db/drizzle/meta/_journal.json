@@ -281,6 +281,27 @@
       "when": 1795663000002,
       "tag": "0039_standalone_applied_anamnesis",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1795663000003,
+      "tag": "0040_platform_admin_and_plan_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1795663000004,
+      "tag": "0041_platform_admin_audit_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1795663000005,
+      "tag": "0042_platform_admin_audit_clinic_accounts",
+      "breakpoints": true
     }
   ]
 }

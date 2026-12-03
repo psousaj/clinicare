@@ -4,6 +4,8 @@ COPY package.json bun.lock ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY apps/web/package.json ./apps/web/package.json
 COPY apps/landing/package.json ./apps/landing/package.json
+# Só o manifesto, para o lockfile fechar: o painel administrativo não entra nesta imagem (ADR 0008).
+COPY apps/admin/package.json ./apps/admin/package.json
 COPY packages/config/package.json ./packages/config/package.json
 COPY packages/db/package.json ./packages/db/package.json
 RUN bun install --frozen-lockfile

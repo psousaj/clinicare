@@ -1,6 +1,6 @@
 # Painel administrativo separado da aplicação comercial
 
-- **Status:** Aceito; implementação futura, fora deste recorte.
+- **Status:** Aceito; implementado em `apps/admin` conforme o ADR 0009.
 - **Data:** 2026-11-25.
 
 A gestão administrativa da plataforma será realizada por um painel em outro app, separado de `apps/web`. Seu código, telas e rotas não devem compor o artefato de build da aplicação comercial. Ocultar menus ou rotas no frontend comercial não atende a essa separação.

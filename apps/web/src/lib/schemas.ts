@@ -272,6 +272,9 @@ export const saasSubscriptionSchema = z.looseObject({
     planId: z.string(), status: z.enum(['active', 'paused', 'inactive']),
     startedAt: z.string(), endedAt: z.string().nullable(),
   }).nullable(),
+  pendingRequest: z.looseObject({
+    id: z.string(), requestedPlanId: z.enum(['free', 'standard', 'pro']), createdAt: z.string(),
+  }).nullable().optional(),
 });
 export const requestSchema = z.looseObject({ id: z.string(), url: z.string() });
 export const anySchema = z.unknown();

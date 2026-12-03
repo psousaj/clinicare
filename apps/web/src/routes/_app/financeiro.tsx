@@ -37,10 +37,10 @@ function Finance() {
       {followups.isSuccess && <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar financeiro">
         {([['all', `Todos (${entries.length})`], ['pending', `Pendentes (${openEntries})`], ['paid', `Pagos (${entries.length - openEntries})`]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filter === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-white text-foreground hover:bg-muted'}`}>{label}</button>)}
       </div>}
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {filteredEntries.map((followup) => {
           const paid = received(followup), due = balance(followup), settled = due === 0;
-          return <article className="rounded-xl border border-border p-4" key={followup.id}>
+          return <article className="min-w-0 rounded-xl border border-border p-4" key={followup.id}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><WalletCards size={18} /></span>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { FileText, Pencil, Trash2 } from 'lucide-react';
+import { FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ContractVersionsButton } from '@/components/VersionsDialog';
@@ -22,7 +22,7 @@ function Contracts() {
   };
   return (
     <section className="panel">
-      <div className="panel-header"><h2>Contratos</h2><Button asChild><Link to="/contratos/novo">＋ Novo contrato</Link></Button></div>
+      <div className="panel-header"><h2>Contratos</h2><Button asChild><Link to="/contratos/novo"><Plus size={17} /> Novo contrato</Link></Button></div>
       <QueryError query={contracts} />
       {(contracts.data ?? []).map((contract) => {
         const current = contract.versions.at(-1);

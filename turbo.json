@@ -8,6 +8,11 @@
         "API_PORT",
         "WEB_PORT",
         "LANDING_PORT",
+        "ADMIN_API_PORT",
+        "ADMIN_WEB_PORT",
+        "ADMIN_HOST",
+        "ADMIN_TRUSTED_ORIGINS",
+        "ADMIN_COOKIE_SECURE",
         "PUBLIC_APP_URL",
         "PUBLIC_SITE_URL",
         "VITE_API_PROXY_TARGET",
@@ -40,6 +45,11 @@
         "API_PORT",
         "WEB_PORT",
         "LANDING_PORT",
+        "ADMIN_API_PORT",
+        "ADMIN_WEB_PORT",
+        "ADMIN_HOST",
+        "ADMIN_TRUSTED_ORIGINS",
+        "ADMIN_COOKIE_SECURE",
         "PUBLIC_APP_URL",
         "PUBLIC_SITE_URL",
         "DATABASE_URL",
@@ -74,7 +84,8 @@
         "!**/*.test.*"
       ],
       "outputs": [
-        "dist/**"
+        "dist/**",
+        "dist-server/**"
       ]
     },
     "typecheck": {

@@ -7,6 +7,7 @@ import {
   authSessions,
   userTenantMemberships,
 } from '@clinicare/db';
+import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { getAuth } from './auth';
 
 export type ProvisionClinicInput = {
@@ -16,6 +17,10 @@ export type ProvisionClinicInput = {
   email: string;
   password: string;
 };
+
+/** Mesmo hash de senha do Better Auth (padrão scrypt), para quem cria ou redefine a credencial fora dele. */
+export const hashClinicPassword = (password: string) => hashPassword(password);
+export const verifyClinicPassword = (hash: string, password: string) => verifyPassword({ hash, password });
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 const requireText = (value: unknown, label: string) => {
@@ -144,8 +149,10 @@ async function administratorByEmail(email: string) {
   return user;
 }
 
-export async function deactivateTenant(tenantId: string) {
-  const database = getDatabase();
+/** Executor de banco: a conexão padrão ou uma transação já aberta por quem chama. */
+type TenantExecutor = Pick<ReturnType<typeof getDatabase>, 'select' | 'update' | 'delete'>;
+
+export async function deactivateTenant(tenantId: string, database: TenantExecutor = getDatabase()) {
   const [tenant] = await database.update(tenants).set({ active: false }).where(eq(tenants.id, tenantId)).returning({ id: tenants.id });
   if (!tenant) throw new Error('Tenant não encontrado.');
   const users = await database.select({ id: userTenantMemberships.userId })
@@ -157,8 +164,8 @@ export async function deactivateTenant(tenantId: string) {
   return { tenantId, active: false };
 }
 
-export async function reactivateTenant(tenantId: string) {
-  const [tenant] = await getDatabase().update(tenants).set({ active: true }).where(eq(tenants.id, tenantId)).returning({ id: tenants.id });
+export async function reactivateTenant(tenantId: string, database: TenantExecutor = getDatabase()) {
+  const [tenant] = await database.update(tenants).set({ active: true }).where(eq(tenants.id, tenantId)).returning({ id: tenants.id });
   if (!tenant) throw new Error('Tenant não encontrado.');
   return { tenantId, active: true };
 }
