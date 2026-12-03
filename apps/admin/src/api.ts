@@ -15,10 +15,21 @@ export type ClinicSummary = {
 };
 export type ClinicDetail = Omit<ClinicSummary, 'pendingRequest' | 'administrators'> & {
   cnpj: string | null; address: string | null; phone: string | null;
-  administrators: { name: string; email: string; emailVerified: boolean }[];
+  administrators: { id: string; name: string; email: string; emailVerified: boolean }[];
   events: { id: string; occurredAt: string; fromPlanId: PlanId | null; toPlanId: PlanId | null; fromStatus: SubscriptionStatus | null; toStatus: SubscriptionStatus; actorName: string; actorKind: 'platform' | 'clinic' }[];
   requests: PlanRequest[];
 };
+/** Resultado do aviso por e-mail quando um plano pago passa a valer; null quando a mudança não ativa plano. */
+export type PlanEmail = 'sent' | 'not_configured' | 'failed' | 'no_recipient' | 'clinic_blocked' | null;
+export const planEmailMessages: Record<Exclude<PlanEmail, null>, { text: string; ok: boolean }> = {
+  sent: { text: 'Plano ativo. A clínica foi avisada por e-mail.', ok: true },
+  not_configured: { text: 'Plano ativo, mas o envio de e-mail não está configurado neste servidor (RESEND_API_KEY e EMAIL_FROM): avise a clínica por outro canal.', ok: false },
+  failed: { text: 'Plano ativo, mas o e-mail de aviso falhou: avise a clínica por outro canal.', ok: false },
+  clinic_blocked: { text: 'Plano ativo, mas a clínica está bloqueada: o e-mail de aviso não foi enviado.', ok: false },
+  no_recipient: { text: 'Plano ativo, mas nenhum administrador da clínica tem e-mail confirmado: avise a clínica por outro canal.', ok: false },
+};
+export type TemporaryCredential = { administrator: { name: string; email: string }; temporaryPassword: string };
+export type CreatedClinic = TemporaryCredential & { clinic: { id: string; name: string } };
 export type CatalogPlan = { id: PlanId; name: string; rank: number; capabilities: string[]; priceCents: number | null; billingInterval: 'month' | 'year' | null; available: boolean };
 
 export class ApiError extends Error {

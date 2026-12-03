@@ -42,7 +42,7 @@ async function lockClinic(tx: Transaction, tenantId: string) {
 }
 
 const isPlanId = (value: unknown): value is SaasPlanId => typeof value === 'string' && (SAAS_PLAN_ORDER as readonly string[]).includes(value);
-const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+export const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 function describeSubscription(row: SubscriptionRow | undefined) {
   const subscription = row ? { planId: row.planId as SaasPlanId, status: row.status as SubscriptionStatus, startedAt: row.startedAt, endedAt: row.endedAt } : null;
@@ -85,7 +85,7 @@ export async function getClinic(tenantId: string) {
   const [clinic] = await db.select().from(tenants).where(eq(tenants.id, tenantId));
   if (!clinic) throw new AdminError('Clínica não encontrada.', 404);
   const subscriptions = await latestSubscriptions([tenantId]);
-  const administrators = await db.select({ name: authUsers.name, email: authUsers.email, emailVerified: authUsers.emailVerified })
+  const administrators = await db.select({ id: authUsers.id, name: authUsers.name, email: authUsers.email, emailVerified: authUsers.emailVerified })
     .from(userTenantMemberships).innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
     .where(and(eq(userTenantMemberships.tenantId, tenantId), eq(userTenantMemberships.role, 'admin')));
   const events = await db.select({
@@ -113,7 +113,8 @@ export async function applyClinicSubscription(input: { adminId: string; tenantId
   if (!isUuid(input.tenantId)) throw new AdminError('Clínica não encontrada.', 404);
   if (!['active', 'paused', 'inactive'].includes(input.status as string)) throw new AdminError('Situação inválida.');
   const status = input.status as SubscriptionStatus;
-  await getDatabase().transaction(async (tx) => {
+  // Plano pago que passou a valer nesta mudança (ativação, troca ou retomada); null para pausa e cancelamento.
+  const activatedPlanId = await getDatabase().transaction(async (tx) => {
     const current = await lockClinic(tx, input.tenantId);
     if (status !== 'active' && !current) throw new AdminError('A clínica não tem plano pago para pausar ou cancelar.', 409);
     if (status === 'paused' && current!.status === 'paused') throw new AdminError('O plano já está pausado.', 409);
@@ -122,8 +123,9 @@ export async function applyClinicSubscription(input: { adminId: string; tenantId
     if (!isPlanId(planId) || planId === 'free') throw new AdminError('Escolha Standard ou Pró para ativar.');
     if (status === 'active' && current?.status === 'active' && current.planId === planId) throw new AdminError('Este plano já está ativo para a clínica.', 409);
     await applyChange(tx, { tenantId: input.tenantId, actorPlatformAdminId: input.adminId, planId, status });
+    return status === 'active' ? planId : null;
   });
-  return getClinic(input.tenantId);
+  return { activatedPlanId };
 }
 
 export async function setClinicActive(input: { adminId: string; tenantId: string; active: unknown }) {
@@ -173,6 +175,7 @@ export async function resolvePlanRequest(input: { adminId: string; requestId: st
     const [request] = await tx.select().from(saasPlanRequests).where(eq(saasPlanRequests.id, input.requestId)).for('update');
     if (!request) throw new AdminError('Solicitação não encontrada.', 404);
     if (request.status !== 'pending') throw new AdminError('Esta solicitação já foi resolvida.', 409);
+    let activatedPlanId: SaasPlanId | null = null;
     if (approve) {
       const requested = request.requestedPlanId as SaasPlanId;
       const current = await lockClinic(tx, request.tenantId);
@@ -181,13 +184,14 @@ export async function resolvePlanRequest(input: { adminId: string; requestId: st
         if (current) await applyChange(tx, { tenantId: request.tenantId, actorPlatformAdminId: input.adminId, planId: current.planId, status: 'inactive' });
       } else if (!(current?.status === 'active' && current.planId === requested)) {
         await applyChange(tx, { tenantId: request.tenantId, actorPlatformAdminId: input.adminId, planId: requested, status: 'active' });
+        activatedPlanId = requested;
       }
     }
     const [resolved] = await tx.update(saasPlanRequests)
       .set({ status: approve ? 'approved' : 'rejected', resolvedAt: new Date(), resolvedByAdminId: input.adminId, resolutionNote: note })
       .where(eq(saasPlanRequests.id, request.id))
       .returning({ id: saasPlanRequests.id, status: saasPlanRequests.status, tenantId: saasPlanRequests.tenantId });
-    return resolved!;
+    return { ...resolved!, activatedPlanId };
   });
 }
 

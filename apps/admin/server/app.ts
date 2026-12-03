@@ -6,7 +6,9 @@ import {
 import {
   AdminError, applyClinicSubscription, getClinic, listClinics, listPlanCatalog, listPlanRequests, resolvePlanRequest, setClinicActive, updatePlanCatalog,
 } from './clinics';
+import { createClinic, resetClinicAdministratorPassword } from './clinic-accounts';
 import { createLoginThrottle } from './login-throttle';
+import { createResendMailer, notifyPlanActive } from './plan-email';
 
 const SESSION_COOKIE = 'clinicare_admin_session';
 type Env = { Variables: { admin: PlatformAdmin } };
@@ -25,7 +27,7 @@ export function isTrustedOrigin(request: Request, trustedOrigins: readonly strin
 
 const body = async (c: Context) => (await c.req.json().catch(() => null) ?? {}) as Record<string, unknown>;
 
-export function createAdminApp({ secureCookie = process.env.NODE_ENV === 'production', throttle = createLoginThrottle(), trustedOrigins = [] as readonly string[] } = {}) {
+export function createAdminApp({ secureCookie = process.env.NODE_ENV === 'production', throttle = createLoginThrottle(), trustedOrigins = [] as readonly string[], mailer = createResendMailer() } = {}) {
   const requireAdmin = async (c: Context<Env>, next: Next) => {
     const admin = await resolveAdminSession(getCookie(c, SESSION_COOKIE));
     if (!admin) return c.json({ error: 'Autenticação necessária.' }, 401);
@@ -46,7 +48,14 @@ export function createAdminApp({ secureCookie = process.env.NODE_ENV === 'produc
     })
     .onError((error, c) => {
       if (error instanceof AdminError) return c.json({ error: error.message }, error.status);
-      console.error('[clinicare-admin] erro inesperado', error);
+      // Nunca o erro inteiro: o erro de consulta do Drizzle traz os parâmetros da query (e-mails, hashes).
+      const cause = error.cause as { code?: unknown; message?: unknown } | undefined;
+      console.error('[clinicare-admin] erro inesperado', {
+        route: `${c.req.method} ${c.req.path}`,
+        name: error.name,
+        ...(typeof cause?.code === 'string' ? { code: cause.code } : {}),
+        message: (typeof cause?.message === 'string' ? cause.message : error.message).split('\n', 1)[0]!.replace(/params:.*/s, '').slice(0, 300),
+      });
       return c.json({ error: 'Erro interno do painel.' }, 500);
     })
     .get('/api/health', (c) => c.json({ ok: true }))
@@ -76,8 +85,17 @@ export function createAdminApp({ secureCookie = process.env.NODE_ENV === 'produc
     .get('/api/clinics/:id', async (c) => c.json(await getClinic(c.req.param('id'))))
     .post('/api/clinics/:id/subscription', async (c) => {
       const { planId, status } = await body(c);
-      return c.json(await applyClinicSubscription({ adminId: c.get('admin').id, tenantId: c.req.param('id'), planId, status }));
+      const tenantId = c.req.param('id');
+      const { activatedPlanId } = await applyClinicSubscription({ adminId: c.get('admin').id, tenantId, planId, status });
+      // O aviso sai logo depois de a mudança estar gravada, antes de qualquer outra leitura; o resultado vai junto para o operador saber se chegou.
+      const planEmail = activatedPlanId ? await notifyPlanActive(mailer, { tenantId, planId: activatedPlanId }) : null;
+      return c.json({ ...await getClinic(tenantId), planEmail });
     })
+    .post('/api/clinics', async (c) => {
+      const { clinicName, administratorName, email } = await body(c);
+      return c.json(await createClinic({ adminId: c.get('admin').id, clinicName, administratorName, email }), 201);
+    })
+    .post('/api/clinics/:id/administrators/password-reset', async (c) => c.json(await resetClinicAdministratorPassword({ adminId: c.get('admin').id, tenantId: c.req.param('id'), userId: (await body(c)).userId })))
     .post('/api/clinics/:id/active', async (c) => c.json(await setClinicActive({ adminId: c.get('admin').id, tenantId: c.req.param('id'), active: (await body(c)).active })))
     .get('/api/requests', async (c) => {
       const status = c.req.query('status');
@@ -86,7 +104,9 @@ export function createAdminApp({ secureCookie = process.env.NODE_ENV === 'produc
     })
     .post('/api/requests/:id/resolve', async (c) => {
       const { decision, note } = await body(c);
-      return c.json(await resolvePlanRequest({ adminId: c.get('admin').id, requestId: c.req.param('id'), decision, note }));
+      const { activatedPlanId, ...resolved } = await resolvePlanRequest({ adminId: c.get('admin').id, requestId: c.req.param('id'), decision, note });
+      const planEmail = activatedPlanId ? await notifyPlanActive(mailer, { tenantId: resolved.tenantId, planId: activatedPlanId }) : null;
+      return c.json({ ...resolved, planEmail });
     })
     .get('/api/plans', async (c) => c.json(await listPlanCatalog()))
     .put('/api/plans/:id', async (c) => c.json(await updatePlanCatalog(c.get('admin').id, c.req.param('id'), await body(c))))

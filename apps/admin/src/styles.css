@@ -31,6 +31,15 @@ small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px;
 .hint { color: var(--muted); font-size: 13px; margin-top: 12px; }
 .error { color: var(--danger); font-size: 14px; margin: 10px 0; }
 .success { color: var(--green); font-size: 14px; margin: 10px 0; }
+.notice { font-size: 14px; margin: 10px 0; padding: 10px 14px; border-radius: 9px; }
+.notice.warn { background: var(--warn-bg); color: var(--warn-ink); }
+.credential { margin-top: 16px; padding: 16px; border: 1px solid #cfe3d9; border-radius: 12px; background: #f3f9f5; font-size: 14px; display: grid; gap: 8px; justify-items: start; }
+.credential-secret { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.credential code { font: 600 16px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); user-select: all; word-break: break-all; }
+.credential .hint { margin-top: 0; }
+.admin-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.form-grid { margin-top: 4px; }
+.form-grid label { margin-top: 10px; }
 .center-note { padding: 80px 16px; text-align: center; color: var(--muted); }
 
 .brand { display: inline-flex; align-items: center; gap: 9px; font: 800 20px 'Manrope Variable', Manrope, sans-serif; letter-spacing: -0.05em; }
@@ -108,6 +117,8 @@ tbody tr:hover { background: #fafcfa; }
 
 .action-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
 .action-row.tight { margin-top: 0; }
+.page-head .action-row { align-items: center; }
+.page-head .search { flex: 1 1 220px; }
 .inline-field { margin: 0; flex: 1; min-width: 150px; }
 
 .plain-list, .request-list, .timeline { list-style: none; margin: 0; padding: 0; }

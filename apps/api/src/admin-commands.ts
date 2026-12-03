@@ -7,6 +7,7 @@ import {
   authSessions,
   userTenantMemberships,
 } from '@clinicare/db';
+import { hashPassword, verifyPassword } from 'better-auth/crypto';
 import { getAuth } from './auth';
 
 export type ProvisionClinicInput = {
@@ -16,6 +17,10 @@ export type ProvisionClinicInput = {
   email: string;
   password: string;
 };
+
+/** Mesmo hash de senha do Better Auth (padrão scrypt), para quem cria ou redefine a credencial fora dele. */
+export const hashClinicPassword = (password: string) => hashPassword(password);
+export const verifyClinicPassword = (hash: string, password: string) => verifyPassword({ hash, password });
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 const requireText = (value: unknown, label: string) => {

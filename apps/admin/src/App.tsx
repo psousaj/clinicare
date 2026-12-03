@@ -1,8 +1,9 @@
-import { Activity, ArrowLeft, Building2, Inbox, Layers, LogOut, Search } from 'lucide-react';
+import { Activity, ArrowLeft, Building2, Copy, Inbox, KeyRound, Layers, LogOut, Plus, Search } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
   type Admin, api, ApiError, type CatalogPlan, type ClinicDetail, type ClinicSummary, commercialStatus,
-  formatDateTime, formatPrice, type PlanId, planNames, type PlanRequest, type SubscriptionStatus,
+  formatDateTime, formatPrice, type PlanEmail, planEmailMessages, type PlanId, planNames, type PlanRequest, type SubscriptionStatus,
+  type CreatedClinic, type TemporaryCredential,
 } from './api';
 import { parsePriceToCents } from './price';
 
@@ -134,19 +135,64 @@ function PageState({ loading, error, children }: { loading: boolean; error: stri
   return <>{loading && <p className="muted" role="status">Carregando…</p>}{error && <p className="error" role="alert">{error}</p>}{children}</>;
 }
 
+/** Aviso do e-mail de plano ativo: o plano já vale mesmo quando o aviso não saiu. */
+function PlanEmailNotice({ outcome }: { outcome: PlanEmail }) {
+  if (!outcome) return null;
+  const message = planEmailMessages[outcome];
+  return <p className={message.ok ? 'success' : 'notice warn'} role="status">{message.text}</p>;
+}
+
+/** Senha provisória: aparece uma única vez, para o operador repassar à clínica. */
+function CredentialBox({ credential, onClose }: { credential: TemporaryCredential; onClose: () => void }) {
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'manual'>('idle');
+  const box = useRef<HTMLDivElement>(null);
+  // O foco vai para a caixa quando ela aparece, para o leitor de tela anunciar a senha nova.
+  useEffect(() => { box.current?.focus(); }, [credential.temporaryPassword]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(credential.temporaryPassword);
+      setCopied('copied');
+    } catch {
+      // Sem HTTPS (túnel simples) o navegador não libera a área de transferência.
+      setCopied('manual');
+    }
+  };
+  return (
+    <div className="credential" role="group" aria-label={`Senha provisória de ${credential.administrator.name}`} tabIndex={-1} ref={box}>
+      <strong>Senha provisória de {credential.administrator.name}</strong>
+      <p>Acesso: {credential.administrator.email}</p>
+      <div className="credential-secret"><code>{credential.temporaryPassword}</code><button className="button" type="button" onClick={copy}><Copy size={15} /> {copied === 'copied' ? 'Copiada' : 'Copiar'}</button></div>
+      {copied === 'manual' && <p className="error" role="alert">Não foi possível copiar automaticamente: selecione a senha e copie manualmente.</p>}
+      <p className="hint">Anote agora: ela não será mostrada de novo. No primeiro acesso a clínica é convidada a trocar a senha.</p>
+      <button className="button ghost" type="button" onClick={onClose}>Já anotei</button>
+    </div>
+  );
+}
+
 const PlanBadge = ({ plan }: { plan: PlanId }) => <span className={`badge plan-${plan}`}>{planNames[plan]}</span>;
 
 function Clinics({ onUnauthorized }: { onUnauthorized: () => void }) {
   const clinics = useResource<ClinicSummary[]>('/api/clinics', onUnauthorized);
   const [search, setSearch] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [created, setCreated] = useState<(CreatedClinic) | null>(null);
   const term = search.trim().toLowerCase();
   const visible = (clinics.data ?? []).filter((clinic) => !term || clinic.name.toLowerCase().includes(term) || clinic.administrators.some((admin) => admin.email.toLowerCase().includes(term)));
   return (
     <section>
       <div className="page-head">
         <div><h1>Clínicas</h1><p className="muted">{clinics.data ? `${clinics.data.length} cadastradas` : ' '}</p></div>
-        <label className="search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por clínica ou e-mail" aria-label="Buscar clínica" /></label>
+        <div className="action-row tight">
+          <label className="search"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por clínica ou e-mail" aria-label="Buscar clínica" /></label>
+          <button className="button primary" type="button" onClick={() => { setCreating(true); setCreated(null); }}><Plus size={16} /> Nova clínica</button>
+        </div>
       </div>
+      {creating && <NewClinic onUnauthorized={onUnauthorized} onCancel={() => setCreating(false)} onCreated={(result) => { setCreating(false); setCreated(result); void clinics.reload(); }} />}
+      {created && <div className="card">
+        <h2>Clínica criada</h2>
+        <p><a className="row-link" href={`#/clinicas/${created.clinic.id}`}>{created.clinic.name}</a> começa no Free. O administrador confirma o e-mail no primeiro acesso.</p>
+        <CredentialBox credential={created} onClose={() => setCreated(null)} />
+      </div>}
       <PageState loading={clinics.loading} error={clinics.error}>
         {clinics.data && <div className="card table-card">
           <table>
@@ -167,6 +213,33 @@ function Clinics({ onUnauthorized }: { onUnauthorized: () => void }) {
         </div>}
       </PageState>
     </section>
+  );
+}
+
+function NewClinic({ onUnauthorized, onCancel, onCreated }: { onUnauthorized: () => void; onCancel: () => void; onCreated: (result: CreatedClinic) => void }) {
+  const action = useAction(onUnauthorized);
+  const [clinicName, setClinicName] = useState('');
+  const [administratorName, setAdministratorName] = useState('');
+  const [email, setEmail] = useState('');
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void action.run(() => api<CreatedClinic>('/api/clinics', { method: 'POST', body: { clinicName, administratorName, email } }), onCreated);
+  };
+  return (
+    <form className="card" onSubmit={submit} aria-label="Nova clínica">
+      <h2>Nova clínica</h2>
+      <p className="muted">Cria a clínica no Free com o primeiro administrador. A senha provisória aparece ao salvar.</p>
+      <div className="grid-3 form-grid">
+        <label>Nome da clínica<input required minLength={2} maxLength={200} value={clinicName} onChange={(event) => setClinicName(event.target.value)} /></label>
+        <label>Nome do administrador<input required maxLength={200} autoComplete="off" value={administratorName} onChange={(event) => setAdministratorName(event.target.value)} /></label>
+        <label>E-mail do administrador<input required type="email" maxLength={320} autoComplete="off" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+      </div>
+      {action.error && <p className="error" role="alert">{action.error}</p>}
+      <div className="action-row">
+        <button className="button primary" type="submit" disabled={action.pending}>{action.pending ? 'Criando…' : 'Criar clínica'}</button>
+        <button className="button" type="button" disabled={action.pending} onClick={onCancel}>Cancelar</button>
+      </div>
+    </form>
   );
 }
 
@@ -194,22 +267,40 @@ function Clinic({ id, onUnauthorized }: { id: string; onUnauthorized: () => void
   const clinic = useResource<ClinicDetail>(`/api/clinics/${id}`, onUnauthorized);
   const action = useAction(onUnauthorized);
   const [planChoice, setPlanChoice] = useState<'standard' | 'pro'>('standard');
+  const [planEmail, setPlanEmail] = useState<PlanEmail>(null);
+  const [credential, setCredential] = useState<TemporaryCredential | null>(null);
   const data = clinic.data;
   const subscription = data?.subscription ?? null;
   const hasPaidLink = !!subscription && subscription.status !== 'inactive';
 
   const change = (planId: PlanId, status: SubscriptionStatus, confirmation?: string) => {
     if (confirmation && !window.confirm(confirmation)) return;
-    void action.run(() => api<ClinicDetail>(`/api/clinics/${id}/subscription`, { method: 'POST', body: { planId, status } }), clinic.setData);
+    setPlanEmail(null);
+    void action.run(() => api<ClinicDetail & { planEmail: PlanEmail }>(`/api/clinics/${id}/subscription`, { method: 'POST', body: { planId, status } }), ({ planEmail: outcome, ...detail }) => {
+      clinic.setData(detail);
+      setPlanEmail(outcome);
+    });
+  };
+  const resetPassword = (administrator: ClinicDetail['administrators'][number]) => {
+    if (!window.confirm(`Redefinir a senha de ${administrator.name}? As sessões abertas dessa pessoa caem na hora e a senha atual deixa de valer.`)) return;
+    setCredential(null);
+    setPlanEmail(null);
+    void action.run(() => api<TemporaryCredential>(`/api/clinics/${id}/administrators/password-reset`, { method: 'POST', body: { userId: administrator.id } }), setCredential);
   };
   const setActive = (active: boolean) => {
     const question = active ? 'Liberar o acesso desta clínica novamente?' : 'Bloquear a clínica? As sessões abertas caem na hora; os dados são preservados.';
     if (!window.confirm(question)) return;
+    setPlanEmail(null);
     void action.run(() => api<ClinicDetail>(`/api/clinics/${id}/active`, { method: 'POST', body: { active } }), clinic.setData);
   };
   const resolve = (request: PlanRequest, decision: 'approve' | 'reject') => {
     const body = confirmResolution(request, decision);
-    if (body) void action.run(() => api(`/api/requests/${request.id}/resolve`, { method: 'POST', body }), () => void clinic.reload());
+    if (!body) return;
+    setPlanEmail(null);
+    void action.run(() => api<{ planEmail: PlanEmail }>(`/api/requests/${request.id}/resolve`, { method: 'POST', body }), ({ planEmail: outcome }) => {
+      setPlanEmail(outcome);
+      void clinic.reload();
+    });
   };
 
   return (
@@ -222,6 +313,7 @@ function Clinic({ id, onUnauthorized }: { id: string; onUnauthorized: () => void
             {!data.active && <span className="badge danger">Clínica bloqueada</span>}
           </div>
           {action.error && <p className="error" role="alert">{action.error}</p>}
+          <PlanEmailNotice outcome={planEmail} />
           <div className="grid-2">
             <article className="card">
               <h2>Assinatura</h2>
@@ -256,9 +348,15 @@ function Clinic({ id, onUnauthorized }: { id: string; onUnauthorized: () => void
               </dl>
               <h3>Administradores</h3>
               <ul className="plain-list">
-                {data.administrators.map((admin) => <li key={admin.email}><strong>{admin.name}</strong><small>{admin.email}{admin.emailVerified ? '' : ' · e-mail não confirmado'}</small></li>)}
+                {data.administrators.map((admin) => (
+                  <li key={admin.id} className="admin-row">
+                    <div><strong>{admin.name}</strong><small>{admin.email}{admin.emailVerified ? '' : ' · e-mail não confirmado'}</small></div>
+                    <button className="button" type="button" disabled={action.pending} onClick={() => resetPassword(admin)} aria-label={`Redefinir senha de ${admin.name}`}><KeyRound size={15} /> Redefinir senha</button>
+                  </li>
+                ))}
                 {data.administrators.length === 0 && <li className="muted">Nenhum administrador vinculado.</li>}
               </ul>
+              {credential && <CredentialBox credential={credential} onClose={() => setCredential(null)} />}
               <div className="action-row">
                 <button className={`button ${data.active ? 'danger' : ''}`} type="button" disabled={action.pending} onClick={() => setActive(!data.active)}>{data.active ? 'Bloquear clínica' : 'Desbloquear clínica'}</button>
               </div>
@@ -324,9 +422,15 @@ function Requests({ onUnauthorized }: { onUnauthorized: () => void }) {
   const [filter, setFilter] = useState<'pending' | 'all'>('pending');
   const requests = useResource<PlanRequest[]>(filter === 'pending' ? '/api/requests?status=pending' : '/api/requests', onUnauthorized);
   const action = useAction(onUnauthorized);
+  const [planEmail, setPlanEmail] = useState<PlanEmail>(null);
   const resolve = (request: PlanRequest, decision: 'approve' | 'reject') => {
     const body = confirmResolution(request, decision);
-    if (body) void action.run(() => api(`/api/requests/${request.id}/resolve`, { method: 'POST', body }), () => void requests.reload());
+    if (!body) return;
+    setPlanEmail(null);
+    void action.run(() => api<{ planEmail: PlanEmail }>(`/api/requests/${request.id}/resolve`, { method: 'POST', body }), ({ planEmail: outcome }) => {
+      setPlanEmail(outcome);
+      void requests.reload();
+    });
   };
   return (
     <section>
@@ -338,6 +442,7 @@ function Requests({ onUnauthorized }: { onUnauthorized: () => void }) {
         </div>
       </div>
       {action.error && <p className="error" role="alert">{action.error}</p>}
+      <PlanEmailNotice outcome={planEmail} />
       <PageState loading={requests.loading} error={requests.error}>
         {requests.data && <div className="card"><RequestList requests={requests.data} pending={action.pending} onResolve={resolve} showClinic /></div>}
       </PageState>

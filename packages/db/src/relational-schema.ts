@@ -105,7 +105,7 @@ export const platformAdminAuditLog = pgTable('platform_admin_audit_log', {
   occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 }, (t) => [
   index('platform_admin_audit_log_time_idx').on(t.occurredAt),
-  check('platform_admin_audit_log_action_valid', sql`${t.action} in ('clinic.block', 'clinic.unblock', 'plan.catalog_update')`),
+  check('platform_admin_audit_log_action_valid', sql`${t.action} in ('clinic.block', 'clinic.unblock', 'plan.catalog_update', 'clinic.create', 'clinic.password_reset')`),
 ]);
 
 // Solicitação de plano feita pela clínica. Registrar a solicitação nunca altera o acesso:

@@ -4,6 +4,8 @@ import { resolveAdminConfig } from './config';
 import { createLoginThrottle } from './login-throttle';
 import { parseOptions } from './manage';
 import { parsePriceToCents } from '../src/price';
+import { generateTemporaryPassword } from './clinic-accounts';
+import { createResendMailer, renderPlanActiveEmail } from './plan-email';
 
 const request = (headers: Record<string, string>) => new Request('http://127.0.0.1:3100/api/session', { method: 'POST', headers });
 
@@ -104,5 +106,30 @@ describe('platform-admin CLI options', () => {
     expect(() => parseOptions(['--email'])).toThrow('Informe um valor');
     expect(() => parseOptions(['solto'])).toThrow('Argumento inesperado');
     expect(() => parseOptions(['--password', 'segredo-na-linha'])).toThrow('não é aceita como argumento');
+  });
+});
+
+describe('plan-active email', () => {
+  it('names the plan and the clinic, escapes what the clinic typed and links to the app', () => {
+    const message = renderPlanActiveEmail({ name: 'Ana <b>Souza</b>', clinicName: 'Clínica <script>', planId: 'pro', url: 'https://app.example.test/' });
+    expect(message.subject).toBe('Seu plano Pró está ativo — Clínicare');
+    expect(message.html).toContain('Clínica &lt;script&gt;');
+    expect(message.html).not.toContain('<script>');
+    expect(message.html).toContain('href="https://app.example.test/"');
+    expect(message.text).toContain('Olá, Ana. O plano Pró da clínica Clínica <script> já está ativo');
+    expect(renderPlanActiveEmail({ name: '', clinicName: 'C', planId: 'standard', url: null }).html).not.toContain('<a ');
+  });
+
+  it('reports itself as not configured instead of failing when the provider keys are absent', async () => {
+    expect(await createResendMailer({})({ to: 'a@example.test', subject: 's', html: 'h', text: 't' })).toBe(false);
+    expect(await createResendMailer({ RESEND_API_KEY: 'key' })({ to: 'a@example.test', subject: 's', html: 'h', text: 't' })).toBe(false);
+  });
+});
+
+describe('temporary clinic passwords', () => {
+  it('are long, URL-safe and never repeat', () => {
+    const passwords = new Set(Array.from({ length: 50 }, generateTemporaryPassword));
+    expect(passwords.size).toBe(50);
+    for (const password of passwords) expect(password).toMatch(/^[A-Za-z0-9_-]{20}$/);
   });
 });
