@@ -22,20 +22,20 @@ export function StandaloneAnamnesisPanel({ patientId, applied }: { patientId: st
   return (
     <section className="panel grid gap-3" aria-label="Anamneses de atendimentos avulsos">
       <div className="panel-header"><div><div className="section-kicker">ATENDIMENTO AVULSO</div><h2>Anamneses</h2></div></div>
-      <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-        <label className="grid gap-1 text-sm">Procedimento
-          <select className="h-10 rounded-md border border-input bg-background px-3" value={procedureId} onChange={(event) => { setProcedureId(event.target.value); setAnamnesisId(''); }}>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label className="grid min-w-0 gap-1 text-sm">Procedimento
+          <select className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3" value={procedureId} onChange={(event) => { setProcedureId(event.target.value); setAnamnesisId(''); }}>
             <option value="">Escolha um procedimento</option>
             {(procedures.data ?? []).map((procedure) => <option key={procedure.id} value={procedure.id}>{procedure.name}</option>)}
           </select>
         </label>
-        <label className="grid gap-1 text-sm">Formulário
-          <select className="h-10 rounded-md border border-input bg-background px-3" value={anamnesisId} onChange={(event) => setAnamnesisId(event.target.value)} disabled={!procedureId}>
+        <label className="grid min-w-0 gap-1 text-sm">Formulário
+          <select className="h-10 w-full min-w-0 rounded-md border border-input bg-background px-3" value={anamnesisId} onChange={(event) => setAnamnesisId(event.target.value)} disabled={!procedureId}>
             <option value="">Escolha uma anamnese vinculada</option>
             {linkedForms.map((form) => <option key={form.id} value={form.id}>{form.title}</option>)}
           </select>
         </label>
-        <Button className="self-end" disabled={!procedureId || !anamnesisId || create.isPending} onClick={() => create.mutate({ patientId, procedureId, anamnesisId })}>Aplicar anamnese</Button>
+        <Button className="sm:col-span-2 sm:justify-self-start" disabled={!procedureId || !anamnesisId || create.isPending} onClick={() => create.mutate({ patientId, procedureId, anamnesisId })}>Aplicar anamnese</Button>
       </div>
       {applied.map((form) => (
         <div className="procedure-row" key={form.id}>

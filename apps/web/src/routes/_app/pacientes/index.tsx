@@ -26,7 +26,7 @@ function Patients() {
       </label>
       <QueryError query={patients} />
       {(patients.data ?? []).filter((patient) => matchesPatient(patient, q)).map((patient) => (
-        <div key={patient.id} className="flex items-center gap-2">
+        <div key={patient.id} className="flex items-center gap-2 border-b border-border last:border-b-0 [&>.patient-row]:min-w-0 [&>.patient-row]:flex-1 [&>.patient-row]:border-b-0">
           <PatientRow patient={patient} />
           <Button variant="ghost" size="sm" asChild aria-label={`Editar ${patient.fullName}`}><Link to="/pacientes/$patientId" params={{ patientId: patient.id }}><Pencil /></Link></Button>
           <Button variant="ghost" size="sm" className="text-destructive" disabled={remove.isPending} onClick={() => { if (window.confirm('Excluir este paciente?')) remove.mutate(patient.id); }} aria-label={`Excluir ${patient.fullName}`}><Trash2 /></Button>
