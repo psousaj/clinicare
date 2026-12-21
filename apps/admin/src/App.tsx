@@ -258,7 +258,7 @@ function useAction(onUnauthorized: () => void) {
       setPending(false);
     }
   };
-  return { pending, error, run };
+  return { pending, error, run, clearError: () => setError(null) };
 }
 
 const statusNames: Record<SubscriptionStatus, string> = { active: 'ativo', paused: 'pausado', inactive: 'cancelado' };
@@ -390,6 +390,13 @@ function featureOrigin(feature: ClinicFeature) {
   return feature.inPlan ? 'Do plano' : 'Fora do plano';
 }
 
+/** Linha de detalhe da exceção: o que ela fazia, o motivo e o prazo (ou quando venceu). */
+function overrideDetail(override: NonNullable<ClinicFeature['override']>) {
+  const what = override.expired ? (override.mode === 'grant' ? 'Liberação vencida' : 'Bloqueio vencido') : null;
+  const deadline = override.expiresAt ? `${override.expired ? 'venceu em' : 'até'} ${formatDateTime(override.expiresAt)}` : null;
+  return [what, `“${override.reason}”`, deadline].filter(Boolean).join(' · ');
+}
+
 /** Funcionalidades efetivas da clínica: o que vem do plano e as exceções comerciais (liberar ou bloquear), cada uma com motivo e expiração opcional. */
 function ClinicFeatures({ id, onUnauthorized }: { id: string; onUnauthorized: () => void }) {
   const features = useResource<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements`, onUnauthorized);
@@ -397,58 +404,92 @@ function ClinicFeatures({ id, onUnauthorized }: { id: string; onUnauthorized: ()
   const [editing, setEditing] = useState<{ featureId: string; mode: 'grant' | 'revoke' } | null>(null);
   const [reason, setReason] = useState('');
   const [expiresOn, setExpiresOn] = useState('');
-  const start = (featureId: string, mode: 'grant' | 'revoke') => { setEditing({ featureId, mode }); setReason(''); setExpiresOn(''); };
-  const done = (result: { features: ClinicFeature[] }) => { features.setData(result); setEditing(null); };
-  const submit = (event: FormEvent) => {
+  const [reasonError, setReasonError] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
+  const reasonInput = useRef<HTMLInputElement>(null);
+  const rows = useRef(new Map<string, HTMLTableRowElement>());
+  // Depois de salvar, cancelar ou herdar, o foco volta para a linha da funcionalidade (o botão clicado pode ter sumido).
+  const [returnFocus, setReturnFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!returnFocus || editing) return;
+    rows.current.get(returnFocus)?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    setReturnFocus(null);
+  }, [returnFocus, editing, features.data, action.pending]);
+  const start = (featureId: string, mode: 'grant' | 'revoke') => { setEditing({ featureId, mode }); setReason(''); setExpiresOn(''); setReasonError(false); setSaved(null); action.clearError(); };
+  const close = (featureId: string) => { setEditing(null); setReturnFocus(featureId); action.clearError(); };
+  const done = (feature: ClinicFeature, message: string) => (result: { features: ClinicFeature[] }) => {
+    features.setData(result);
+    setSaved(`${feature.name}: ${message}`);
+    close(feature.id);
+  };
+  const submit = (feature: ClinicFeature) => (event: FormEvent) => {
     event.preventDefault();
     if (!editing) return;
+    if (!reason.trim()) {
+      setReasonError(true);
+      reasonInput.current?.focus();
+      return;
+    }
+    setSaved(null);
     // A data vale até o fim do dia escolhido, no fuso de quem opera o painel.
     const expiresAt = expiresOn ? new Date(`${expiresOn}T23:59:59`).toISOString() : null;
-    void action.run(() => api<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements/${encodeURIComponent(editing.featureId)}`, { method: 'PUT', body: { mode: editing.mode, reason, expiresAt } }), done);
+    const message = editing.mode === 'grant' ? 'liberada para esta clínica.' : 'bloqueada para esta clínica.';
+    void action.run(() => api<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements/${encodeURIComponent(editing.featureId)}`, { method: 'PUT', body: { mode: editing.mode, reason, expiresAt } }), done(feature, message));
   };
   const inherit = (feature: ClinicFeature) => {
     if (!window.confirm(`Voltar a seguir o plano em "${feature.name}"? A exceção desta clínica é removida.`)) return;
-    void action.run(() => api<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements/${encodeURIComponent(feature.id)}`, { method: 'DELETE' }), done);
+    setSaved(null);
+    void action.run(() => api<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements/${encodeURIComponent(feature.id)}`, { method: 'DELETE' }), done(feature, 'voltou a seguir o plano.'));
   };
   return (
     <article className="card">
       <h2>Funcionalidades</h2>
       <p className="muted">O que a clínica pode usar agora: as funcionalidades do plano, mais as exceções comerciais abaixo. Bloquear vence o plano; exceção vencida deixa de valer.</p>
-      {action.error && <p className="error" role="alert">{action.error}</p>}
+      {action.error && !editing && <p className="error" role="alert">{action.error}</p>}
+      {saved && <p className="success" role="status">{saved}</p>}
       <PageState loading={features.loading} error={features.error}>
         {features.data && <div className="table-card">
-          <table>
-            <thead><tr><th>Funcionalidade</th><th>Origem</th><th>Situação</th><th>Ações</th></tr></thead>
+          <table className="feature-table">
+            <thead><tr><th scope="col">Funcionalidade</th><th scope="col">Origem</th><th scope="col">Situação</th><th scope="col">Ações</th></tr></thead>
             <tbody>
               {features.data.features.map((feature) => {
                 const override = feature.override;
                 const live = override && !override.expired ? override : null;
+                const reasonErrorId = `${feature.id}-reason-error`;
                 return [
-                  <tr key={feature.id}>
+                  <tr key={feature.id} ref={(row) => { if (row) rows.current.set(feature.id, row); else rows.current.delete(feature.id); }}>
                     <td><strong>{feature.name}</strong><small>{feature.description}</small></td>
-                    <td>
-                      <span className={`badge ${live ? 'warn' : ''}`}>{featureOrigin(feature)}</span>
-                      {override && <small>“{override.reason}”{override.expiresAt ? ` · ${override.expired ? 'expirou em' : 'até'} ${formatDateTime(override.expiresAt)}` : ''}</small>}
+                    <td data-label="Origem">
+                      <span className="badge-row">
+                        <span className={`badge ${live ? (live.mode === 'grant' ? 'warn' : 'danger') : ''}`}>{featureOrigin(feature)}</span>
+                        {override?.expired && <span className="badge expired">Exceção vencida</span>}
+                      </span>
+                      {override && <small>{overrideDetail(override)}</small>}
                     </td>
-                    <td>{feature.effective ? <span className="badge ok">Ativa</span> : <span className="badge">Inativa</span>}</td>
+                    <td data-label="Situação">{feature.effective ? <span className="badge ok">Ativa</span> : <span className="badge">Inativa</span>}</td>
                     <td>
-                      <div className="action-row tight">
+                      <div className="action-row tight feature-actions">
                         {override && <button className="button" type="button" disabled={action.pending} onClick={() => inherit(feature)} aria-label={`Herdar do plano: ${feature.name}`}>Herdar do plano</button>}
-                        {!(live?.mode === 'grant') && <button className="button" type="button" disabled={action.pending} onClick={() => start(feature.id, 'grant')} aria-label={`Liberar ${feature.name}`}>Liberar</button>}
-                        {!(live?.mode === 'revoke') && <button className="button danger" type="button" disabled={action.pending} onClick={() => start(feature.id, 'revoke')} aria-label={`Bloquear ${feature.name}`}>Bloquear</button>}
+                        {!(live?.mode === 'grant') && <button className="button" type="button" disabled={action.pending} onClick={() => start(feature.id, 'grant')} aria-label={`Liberar ${feature.name}`} aria-expanded={editing?.featureId === feature.id && editing.mode === 'grant'}>Liberar</button>}
+                        {!(live?.mode === 'revoke') && <button className="button danger" type="button" disabled={action.pending} onClick={() => start(feature.id, 'revoke')} aria-label={`Bloquear ${feature.name}`} aria-expanded={editing?.featureId === feature.id && editing.mode === 'revoke'}>Bloquear</button>}
                       </div>
                     </td>
                   </tr>,
-                  editing?.featureId === feature.id && <tr key={`${feature.id}-form`}>
+                  editing?.featureId === feature.id && <tr key={`${feature.id}-form`} className="feature-form-row">
                     <td colSpan={4}>
-                      <form onSubmit={submit} aria-label={`${editing.mode === 'grant' ? 'Liberar' : 'Bloquear'} ${feature.name}`}>
+                      <form onSubmit={submit(feature)} noValidate aria-label={`${editing.mode === 'grant' ? 'Liberar' : 'Bloquear'} ${feature.name}`}>
                         <div className="grid-2 form-grid">
-                          <label>Motivo (obrigatório, fica no histórico)<input required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} autoFocus /></label>
+                          <label>Motivo (obrigatório, fica no histórico)
+                            <input ref={reasonInput} required maxLength={500} value={reason} autoFocus aria-invalid={reasonError} aria-describedby={reasonError ? reasonErrorId : undefined}
+                              onChange={(event) => { setReason(event.target.value); if (event.target.value.trim()) setReasonError(false); }} />
+                          </label>
                           <label>Expira em (opcional, até o fim do dia)<input type="date" value={expiresOn} min={localDateInputValue(new Date())} onChange={(event) => setExpiresOn(event.target.value)} /></label>
                         </div>
+                        {reasonError && <p className="error" role="alert" id={reasonErrorId}>Informe o motivo da exceção.</p>}
+                        {action.error && <p className="error" role="alert">{action.error}</p>}
                         <div className="action-row">
-                          <button className={`button ${editing.mode === 'grant' ? 'primary' : 'danger'}`} type="submit" disabled={action.pending || !reason.trim()}>{action.pending ? 'Salvando…' : editing.mode === 'grant' ? 'Liberar para esta clínica' : 'Bloquear para esta clínica'}</button>
-                          <button className="button" type="button" disabled={action.pending} onClick={() => setEditing(null)}>Cancelar</button>
+                          <button className={`button ${editing.mode === 'grant' ? 'primary' : 'danger'}`} type="submit" disabled={action.pending}>{action.pending ? 'Salvando…' : editing.mode === 'grant' ? 'Liberar para esta clínica' : 'Bloquear para esta clínica'}</button>
+                          <button className="button" type="button" disabled={action.pending} onClick={() => close(feature.id)}>Cancelar</button>
                         </div>
                       </form>
                     </td>
@@ -615,29 +656,40 @@ function PlanMatrix({ plans, features, onSaved, onUnauthorized }: { plans: Catal
   return (
     <article className="card matrix">
       <h2>Funcionalidades por plano</h2>
-      <p className="muted">Um plano superior inclui tudo do inferior, e o Free não perde o que já oferece. Para liberar algo a uma única clínica, use as exceções na página da clínica.</p>
-      {action.error && <p className="error" role="alert">{action.error}</p>}
-      {saved && <p className="success" role="status">Funcionalidades do plano {planNames[saved]} salvas.</p>}
+      <p className="muted" id="matrix-rule">Um plano superior inclui tudo do inferior, e o Free não perde o que já oferece. Para liberar algo a uma única clínica, use as exceções na página da clínica.</p>
       <div className="table-card">
         <table>
-          <thead><tr><th>Funcionalidade</th>{plans.map((plan) => <th key={plan.id} scope="col">{plan.name}</th>)}</tr></thead>
+          <thead><tr><th scope="col">Funcionalidade</th>{plans.map((plan) => <th key={plan.id} scope="col" className="matrix-cell">{plan.name}</th>)}</tr></thead>
           <tbody>
             {features.map((feature) => (
               <tr key={feature.id}>
                 <th scope="row" className="feature-name"><span>{feature.name}</span><small>{feature.description}</small></th>
                 {plans.map((plan) => {
                   const locked = plan.id === 'free' && plan.capabilities.includes(feature.id);
-                  return <td key={plan.id} className="matrix-cell"><input type="checkbox" aria-label={`${feature.name} no ${plan.name}`} checked={current(plan).includes(feature.id)} disabled={action.pending || locked} onChange={(event) => toggle(plan, feature.id, event.target.checked)} /></td>;
+                  const checked = current(plan).includes(feature.id);
+                  // Célula alterada e ainda não salva fica marcada, para o operador ver o rascunho antes de salvar.
+                  const dirty = checked !== plan.capabilities.includes(feature.id);
+                  return <td key={plan.id} className={`matrix-cell${dirty ? ' dirty' : ''}`} data-label={plan.name}>
+                    <input type="checkbox" aria-label={`${feature.name} no ${plan.name}`} checked={checked} disabled={action.pending || locked}
+                      aria-describedby={locked ? 'matrix-rule' : undefined} title={locked ? 'O Free não perde o que já oferece.' : undefined}
+                      onChange={(event) => toggle(plan, feature.id, event.target.checked)} />
+                  </td>;
                 })}
               </tr>
             ))}
           </tbody>
           <tfoot><tr><td />{plans.map((plan) => {
             const { added, removed } = changes(plan);
-            return <td key={plan.id} className="matrix-cell"><button className="button primary" type="button" disabled={action.pending || (!added.length && !removed.length)} onClick={() => save(plan)} aria-label={`Salvar funcionalidades do ${plan.name}`}>Salvar</button></td>;
+            return <td key={plan.id} className="matrix-cell" data-label={plan.name}><button className="button primary" type="button" disabled={action.pending || (!added.length && !removed.length)} onClick={() => save(plan)} aria-label={`Salvar funcionalidades do ${plan.name}`}>Salvar</button></td>;
           })}</tr></tfoot>
         </table>
       </div>
+      {/* O resultado aparece junto dos botões de salvar: a matriz é longa e o topo do cartão fica fora da tela. */}
+      {action.error && <p className="error" role="alert">{action.error}</p>}
+      {saved && <p className="success" role="status">Funcionalidades do plano {planNames[saved]} salvas.</p>}
+      {plans.some((plan) => { const { added, removed } = changes(plan); return added.length + removed.length > 0; }) && <div className="action-row">
+        <button className="button" type="button" disabled={action.pending} onClick={() => { setDrafts({}); action.clearError(); }}>Descartar alterações</button>
+      </div>}
     </article>
   );
 }
