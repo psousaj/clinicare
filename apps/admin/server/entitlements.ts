@@ -2,11 +2,11 @@ import { and, eq } from 'drizzle-orm';
 import { clinicEntitlements, getDatabase, platformAdminAuditLog, saasFeatures, saasPlanFeatures, saasPlans, tenants } from '@clinicare/db';
 import { listEntitlements } from '@clinicare/api/src/entitlements';
 import { effectiveSaasPlan, getClinicSaasPlan, loadPlanFeatures, SAAS_PLAN_ORDER, type SaasPlanId, validateSaasPlanCapabilities } from '@clinicare/api/src/saas-plans';
+import { cumulativeViolationMessage, freeLossMessage, unknownFeaturesMessage } from '../src/plan-matrix';
 import { AdminError, isPlanId, isUuid, latestSubscriptions, listPlanCatalog, lockClinic } from './clinics';
 
 // O painel só mexe em plano, funcionalidade e exceção comercial: nada de dado clínico passa por aqui.
 
-const planLabels: Record<SaasPlanId, string> = { free: 'Free', standard: 'Standard', pro: 'Pró' };
 const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
 
 /** O catálogo de funcionalidades é fixo (migration): o painel lista, nunca cria. */
@@ -27,11 +27,33 @@ export async function planImpact(planId: string) {
 }
 
 /** Traduz a recusa da regra cumulativa (`standard must include X from free.`) para o operador. */
-function describeCumulativeViolation(error: unknown, names: Map<string, string>) {
+function describeCumulativeViolation(error: unknown, names: ReadonlyMap<string, string>) {
   const match = error instanceof Error ? /^(\w+) must include (.+) from (\w+)\.$/.exec(error.message) : null;
-  if (!match) return 'A matriz de funcionalidades é inválida.';
-  const [, plan, feature, lower] = match as unknown as [string, SaasPlanId, string, SaasPlanId];
-  return `${planLabels[plan]} precisa incluir "${names.get(feature) ?? feature}", que já faz parte do ${planLabels[lower]}: um plano superior inclui tudo do inferior.`;
+  const [, plan, feature, lower] = match ?? [];
+  if (!isPlanId(plan) || !feature || !isPlanId(lower)) return 'A matriz de funcionalidades é inválida.';
+  return cumulativeViolationMessage({ plan, feature, lower }, names);
+}
+
+/**
+ * Valida o pedido de troca das funcionalidades de um plano contra o catálogo e a matriz gravada: ids conhecidos, o Free
+ * sem perder o que oferece e o invariante cumulativo da API. Função pura; o painel reproduz a mesma regra em
+ * `planFeaturesViolation` para avisar antes de enviar. Devolve a lista anterior e se algo muda.
+ */
+export function checkPlanFeatures(planId: SaasPlanId, requested: readonly string[], current: ReadonlyMap<string, readonly string[]>, names: ReadonlyMap<string, string>) {
+  const unknown = requested.filter((feature) => !names.has(feature));
+  if (unknown.length) throw new AdminError(unknownFeaturesMessage(unknown));
+  const before = sorted(current.get(planId) ?? []);
+  if (before.length === requested.length && before.every((feature, index) => feature === requested[index])) return { before, changed: false };
+  if (planId === 'free') {
+    const lost = before.filter((feature) => !requested.includes(feature));
+    if (lost.length) throw new AdminError(freeLossMessage(lost, names));
+  }
+  try {
+    validateSaasPlanCapabilities(SAAS_PLAN_ORDER.map((id) => ({ id, capabilities: id === planId ? requested : current.get(id) ?? [] })));
+  } catch (error) {
+    throw new AdminError(describeCumulativeViolation(error, names));
+  }
+  return { before, changed: true };
 }
 
 /**
@@ -45,22 +67,11 @@ export async function updatePlanFeatures(adminId: string, planId: string, input:
   await getDatabase().transaction(async (tx) => {
     const catalog = await tx.select({ id: saasFeatures.id, name: saasFeatures.name }).from(saasFeatures);
     const names = new Map(catalog.map((feature) => [feature.id, feature.name]));
-    const unknown = requested.filter((feature) => !names.has(feature));
-    if (unknown.length) throw new AdminError(`Funcionalidade fora do catálogo: ${unknown.join(', ')}.`);
     // Os três planos são lidos sob trava: a regra cumulativa compara um plano com os outros.
     await tx.select({ id: saasPlans.id }).from(saasPlans).orderBy(saasPlans.id).for('update');
     const current = await loadPlanFeatures(tx);
-    const before = sorted(current.get(planId) ?? []);
-    if (before.length === requested.length && before.every((feature, index) => feature === requested[index])) return;
-    if (planId === 'free') {
-      const lost = before.filter((feature) => !requested.includes(feature));
-      if (lost.length) throw new AdminError(`O Free não pode perder funcionalidades que já oferece: ${lost.map((feature) => names.get(feature) ?? feature).join(', ')}.`);
-    }
-    try {
-      validateSaasPlanCapabilities(SAAS_PLAN_ORDER.map((id) => ({ id, capabilities: id === planId ? requested : current.get(id) ?? [] })));
-    } catch (error) {
-      throw new AdminError(describeCumulativeViolation(error, names));
-    }
+    const { before, changed } = checkPlanFeatures(planId, requested, current, names);
+    if (!changed) return;
     const removed = before.filter((feature) => !requested.includes(feature));
     const added = requested.filter((feature) => !before.includes(feature));
     for (const featureId of removed) await tx.delete(saasPlanFeatures).where(and(eq(saasPlanFeatures.planId, planId), eq(saasPlanFeatures.featureId, featureId)));

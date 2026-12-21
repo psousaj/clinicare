@@ -6,7 +6,9 @@ import { parseOptions } from './manage';
 import { parsePriceToCents } from '../src/price';
 import { generateTemporaryPassword } from './clinic-accounts';
 import { createResendMailer, renderPlanActiveEmail } from './plan-email';
-import { parseEntitlementInput } from './entitlements';
+import { checkPlanFeatures, parseEntitlementInput } from './entitlements';
+import { type PlanMatrix, PLAN_ORDER, planFeaturesViolation, planToSaveFirst } from '../src/plan-matrix';
+import { clinicFeatureActions } from '../src/clinic-feature-actions';
 
 const request = (headers: Record<string, string>) => new Request('http://127.0.0.1:3100/api/session', { method: 'POST', headers });
 
@@ -154,5 +156,69 @@ describe('clinic entitlement input', () => {
     expect(bad({ mode: 'grant', reason: 'x', expiresAt: 123 })).toThrow('inválida');
     expect(bad({ mode: 'grant', reason: 'x', expiresAt: '2026-12-21T12:00:00Z' })).toThrow('futuro');
     expect(bad({ mode: 'grant', reason: 'x', expiresAt: '2026-01-01T00:00:00Z' })).toThrow('futuro');
+  });
+});
+
+describe('plan matrix validation in the panel', () => {
+  const names = new Map([['a', 'Agenda'], ['b', 'Bônus'], ['c', 'Contratos']]);
+  const saved: PlanMatrix = { free: ['a'], standard: ['a', 'b'], pro: ['a', 'b', 'c'] };
+
+  it('repeats the API messages for the cumulative rule, the Free loss and unknown ids', () => {
+    expect(planFeaturesViolation('standard', ['b'], saved, names)).toBe('Standard precisa incluir "Agenda", que já faz parte do Free: um plano superior inclui tudo do inferior.');
+    expect(planFeaturesViolation('pro', ['a', 'c'], saved, names)).toBe('Pró precisa incluir "Bônus", que já faz parte do Standard: um plano superior inclui tudo do inferior.');
+    expect(planFeaturesViolation('free', [], saved, names)).toBe('O Free não pode perder funcionalidades que já oferece: Agenda.');
+    expect(planFeaturesViolation('free', ['a', 'c'], saved, names)).toBe('Standard precisa incluir "Contratos", que já faz parte do Free: um plano superior inclui tudo do inferior.');
+    expect(planFeaturesViolation('pro', ['a', 'b', 'c', 'x'], saved, names)).toBe('Funcionalidade fora do catálogo: x.');
+    expect(planFeaturesViolation('standard', ['a', 'b', 'c'], saved, names)).toBeNull();
+    expect(planFeaturesViolation('standard', ['b', 'a', 'a'], saved, names)).toBeNull();
+  });
+
+  it('agrees with the server check on every matrix of three features', () => {
+    const subsets = Array.from({ length: 8 }, (_, mask) => ['a', 'b', 'c'].filter((_, bit) => mask & (1 << bit)));
+    const server = (planId: (typeof PLAN_ORDER)[number], requested: string[], matrix: PlanMatrix) => {
+      try {
+        checkPlanFeatures(planId, [...requested].sort(), new Map(Object.entries(matrix)), names);
+        return null;
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    let compared = 0;
+    for (const free of subsets) for (const standard of subsets) for (const pro of subsets) {
+      const matrix: PlanMatrix = { free, standard, pro };
+      for (const planId of PLAN_ORDER) for (const requested of subsets) {
+        expect(planFeaturesViolation(planId, requested, matrix, names)).toBe(server(planId, requested, matrix));
+        compared += 1;
+      }
+    }
+    expect(compared).toBe(8 ** 3 * 3 * 8);
+  });
+
+  it('points to the plan whose draft must be saved first when the order is what fails', () => {
+    // Incluir "c" no Free exige o Standard com "c": o rascunho do Standard já tem, então ele vai antes.
+    const adding = { ...saved, free: ['a', 'c'], standard: ['a', 'b', 'c'] };
+    expect(planToSaveFirst('free', adding, saved, names)).toBe('standard');
+    // Retirar "b" do Pró e do Standard: o Standard vai antes.
+    const removing = { ...saved, standard: ['a'], pro: ['a', 'c'] };
+    expect(planToSaveFirst('pro', removing, saved, names)).toBe('standard');
+    // Sem rascunho que resolva, nada a sugerir.
+    expect(planToSaveFirst('standard', { ...saved, standard: ['b'] }, saved, names)).toBeNull();
+  });
+});
+
+describe('clinic feature actions', () => {
+  const override = (mode: 'grant' | 'revoke', expired = false) => ({ mode, reason: 'x', expiresAt: null, expired });
+  it('offers only what changes access today, plus inheriting when an exception is recorded', () => {
+    expect(clinicFeatureActions({ inPlan: true, override: null })).toEqual({ change: 'revoke', inherit: false });
+    expect(clinicFeatureActions({ inPlan: false, override: null })).toEqual({ change: 'grant', inherit: false });
+    expect(clinicFeatureActions({ inPlan: false, override: override('grant') })).toEqual({ change: null, inherit: true });
+    expect(clinicFeatureActions({ inPlan: true, override: override('revoke') })).toEqual({ change: null, inherit: true });
+  });
+
+  it('treats an expired or redundant exception as no exception, keeping inherit to clear the record', () => {
+    expect(clinicFeatureActions({ inPlan: false, override: override('grant', true) })).toEqual({ change: 'grant', inherit: true });
+    expect(clinicFeatureActions({ inPlan: true, override: override('revoke', true) })).toEqual({ change: 'revoke', inherit: true });
+    expect(clinicFeatureActions({ inPlan: true, override: override('grant') })).toEqual({ change: 'revoke', inherit: true });
+    expect(clinicFeatureActions({ inPlan: false, override: override('revoke') })).toEqual({ change: 'grant', inherit: true });
   });
 });

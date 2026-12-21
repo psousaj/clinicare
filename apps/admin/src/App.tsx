@@ -5,6 +5,8 @@ import {
   formatDateTime, formatPrice, type PlanEmail, planEmailMessages, type PlanId, planNames, type PlanRequest, type SubscriptionStatus,
   type CreatedClinic, type TemporaryCredential,
 } from './api';
+import { clinicFeatureActions } from './clinic-feature-actions';
+import { type PlanMatrix as PlanMatrixState, planFeaturesViolation, planToSaveFirst } from './plan-matrix';
 import { parsePriceToCents } from './price';
 
 type Route = { view: 'clinics' } | { view: 'clinic'; id: string } | { view: 'requests' } | { view: 'plans' };
@@ -444,7 +446,7 @@ function ClinicFeatures({ id, onUnauthorized }: { id: string; onUnauthorized: ()
   return (
     <article className="card">
       <h2>Funcionalidades</h2>
-      <p className="muted">O que a clínica pode usar agora: as funcionalidades do plano, mais as exceções comerciais abaixo. Bloquear vence o plano; exceção vencida deixa de valer.</p>
+      <p className="muted">O que a clínica pode usar agora: as funcionalidades do plano, mais as exceções comerciais abaixo. Cada linha só oferece o que muda o acesso: Liberar o que está fora do plano, Bloquear o que o plano dá e Herdar do plano para remover a exceção. Exceção vencida deixa de valer; herdar apaga o registro.</p>
       {action.error && !editing && <p className="error" role="alert">{action.error}</p>}
       {saved && <p className="success" role="status">{saved}</p>}
       <PageState loading={features.loading} error={features.error}>
@@ -455,6 +457,7 @@ function ClinicFeatures({ id, onUnauthorized }: { id: string; onUnauthorized: ()
               {features.data.features.map((feature) => {
                 const override = feature.override;
                 const live = override && !override.expired ? override : null;
+                const actions = clinicFeatureActions(feature);
                 const reasonErrorId = `${feature.id}-reason-error`;
                 return [
                   <tr key={feature.id} ref={(row) => { if (row) rows.current.set(feature.id, row); else rows.current.delete(feature.id); }}>
@@ -469,9 +472,9 @@ function ClinicFeatures({ id, onUnauthorized }: { id: string; onUnauthorized: ()
                     <td data-label="Situação">{feature.effective ? <span className="badge ok">Ativa</span> : <span className="badge">Inativa</span>}</td>
                     <td>
                       <div className="action-row tight feature-actions">
-                        {override && <button className="button" type="button" disabled={action.pending} onClick={() => inherit(feature)} aria-label={`Herdar do plano: ${feature.name}`}>Herdar do plano</button>}
-                        {!(live?.mode === 'grant') && <button className="button" type="button" disabled={action.pending} onClick={() => start(feature.id, 'grant')} aria-label={`Liberar ${feature.name}`} aria-expanded={editing?.featureId === feature.id && editing.mode === 'grant'}>Liberar</button>}
-                        {!(live?.mode === 'revoke') && <button className="button danger" type="button" disabled={action.pending} onClick={() => start(feature.id, 'revoke')} aria-label={`Bloquear ${feature.name}`} aria-expanded={editing?.featureId === feature.id && editing.mode === 'revoke'}>Bloquear</button>}
+                        {actions.change === 'grant' && <button className="button" type="button" disabled={action.pending} onClick={() => start(feature.id, 'grant')} aria-label={`Liberar ${feature.name}`} aria-expanded={editing?.featureId === feature.id && editing.mode === 'grant'}>Liberar</button>}
+                        {actions.change === 'revoke' && <button className="button danger" type="button" disabled={action.pending} onClick={() => start(feature.id, 'revoke')} aria-label={`Bloquear ${feature.name}`} aria-expanded={editing?.featureId === feature.id && editing.mode === 'revoke'}>Bloquear</button>}
+                        {actions.inherit && <button className="button" type="button" disabled={action.pending} onClick={() => inherit(feature)} aria-label={`Herdar do plano: ${feature.name}`}>Herdar do plano</button>}
                       </div>
                     </td>
                   </tr>,
@@ -621,14 +624,22 @@ function PlanEditor({ plan, onSaved, onUnauthorized }: { plan: CatalogPlan; onSa
   );
 }
 
+/** Matriz de cada plano: o que está gravado ou, com `drafts`, o rascunho por cima. */
+function planMatrixOf(plans: CatalogPlan[], drafts: Partial<Record<PlanId, string[]>> = {}): PlanMatrixState {
+  const of = (id: PlanId) => drafts[id] ?? plans.find((plan) => plan.id === id)?.capabilities ?? [];
+  return { free: of('free'), standard: of('standard'), pro: of('pro') };
+}
+
 /**
- * Matriz de funcionalidades por plano. Um plano superior inclui tudo do inferior e o Free não perde o que já oferece;
- * a API recusa o que violar isso e a mensagem aparece aqui. Antes de gravar, o operador vê quantas clínicas serão afetadas.
+ * Matriz de funcionalidades por plano. Um plano superior inclui tudo do inferior e o Free não perde o que já oferece:
+ * o painel confere isso antes de perguntar o impacto (com a mesma regra e mensagem da API, que segue como autoridade).
+ * Antes de gravar, o operador vê quantas clínicas serão afetadas.
  */
 function PlanMatrix({ plans, features, onSaved, onUnauthorized }: { plans: CatalogPlan[]; features: Feature[]; onSaved: (plans: CatalogPlan[]) => void; onUnauthorized: () => void }) {
   const action = useAction(onUnauthorized);
   const [drafts, setDrafts] = useState<Partial<Record<PlanId, string[]>>>({});
   const [saved, setSaved] = useState<PlanId | null>(null);
+  const [invalid, setInvalid] = useState<string | null>(null);
   const current = (plan: CatalogPlan) => drafts[plan.id] ?? plan.capabilities;
   const changes = (plan: CatalogPlan) => {
     const draft = current(plan);
@@ -636,11 +647,23 @@ function PlanMatrix({ plans, features, onSaved, onUnauthorized }: { plans: Catal
   };
   const toggle = (plan: CatalogPlan, featureId: string, checked: boolean) => {
     setSaved(null);
+    setInvalid(null);
     setDrafts((all) => ({ ...all, [plan.id]: checked ? [...current(plan), featureId] : current(plan).filter((feature) => feature !== featureId) }));
   };
   const save = (plan: CatalogPlan) => {
     const { added, removed } = changes(plan);
     setSaved(null);
+    // Mesma regra da API, contra o que está gravado nos outros planos: recusa na hora, sem confirmação nem requisição.
+    const names = new Map(features.map((feature) => [feature.id, feature.name]));
+    const savedMatrix = planMatrixOf(plans);
+    const violation = planFeaturesViolation(plan.id, current(plan), savedMatrix, names);
+    if (violation) {
+      const first = planToSaveFirst(plan.id, planMatrixOf(plans, drafts), savedMatrix, names);
+      action.clearError();
+      setInvalid(first ? `${violation} Salve antes as funcionalidades do ${planNames[first]}: o rascunho dele resolve isso.` : violation);
+      return;
+    }
+    setInvalid(null);
     void action.run(async () => {
       const { clinics } = await api<{ clinics: number }>(`/api/plans/${plan.id}/impact`);
       const affected = `${clinics} ${clinics === 1 ? 'clínica' : 'clínicas'}`;
@@ -685,10 +708,10 @@ function PlanMatrix({ plans, features, onSaved, onUnauthorized }: { plans: Catal
         </table>
       </div>
       {/* O resultado aparece junto dos botões de salvar: a matriz é longa e o topo do cartão fica fora da tela. */}
-      {action.error && <p className="error" role="alert">{action.error}</p>}
+      {(invalid ?? action.error) && <p className="error" role="alert">{invalid ?? action.error}</p>}
       {saved && <p className="success" role="status">Funcionalidades do plano {planNames[saved]} salvas.</p>}
       {plans.some((plan) => { const { added, removed } = changes(plan); return added.length + removed.length > 0; }) && <div className="action-row">
-        <button className="button" type="button" disabled={action.pending} onClick={() => { setDrafts({}); action.clearError(); }}>Descartar alterações</button>
+        <button className="button" type="button" disabled={action.pending} onClick={() => { setDrafts({}); setInvalid(null); action.clearError(); }}>Descartar alterações</button>
       </div>}
     </article>
   );
