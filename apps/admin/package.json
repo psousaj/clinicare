@@ -7,6 +7,7 @@
     "dev:server": "bun --hot server/index.ts",
     "build": "tsc --noEmit && vite build && bun build server/index.ts --target=bun --sourcemap=external --outdir=dist-server && bun build server/manage.ts --target=bun --sourcemap=external --outdir=dist-server",
     "start": "NODE_ENV=production bun server/index.ts",
+    "build:manyforge": "tsc --noEmit && bun scripts/build-manyforge.ts",
     "manage": "bun server/manage.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test server",
