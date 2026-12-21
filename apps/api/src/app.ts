@@ -19,7 +19,7 @@ import { changeOwnEmail, changeOwnPassword, getAccount, getDefaultSignature, get
 import { getContractDraftEditor, listContractPlaceholders, presignContractDraft, publishContractDraft, saveContractDraft, saveContractDraftConfiguration } from './contract-authoring';
 import { generateFollowupContract, reprocessFollowupContract, retryFollowupContract } from './contract-generation';
 import { observedClientIp as resolveObservedClientIp } from './request-ip';
-import { hasEntitlement, requireEntitlement } from './entitlements';
+import { entitlementsRequestScope, hasEntitlement, requireEntitlement } from './entitlements';
 import { createSaasPlanRequest, getSaasSubscription, listSaasPlans, withdrawSaasPlanRequest } from './saas-plans';
 import { createClinicForUser, getPersonalAccountState, type ClinicOnboardingInput } from './onboarding';
 import { logApiRequest, logger } from './logger';
@@ -203,6 +203,7 @@ const requireSignatureTokenGovBrCapability = async (token: string) => {
   }
 };
 export const app = new Hono()
+  .use('/api/*', entitlementsRequestScope)
   .use('/api/*', logApiRequest)
   .use('/api/*', cors({ origin: getTrustedOrigins() }))
   .onError((error, c) => handleError(c, error))

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { MiddlewareHandler } from 'hono';
 import { eq } from 'drizzle-orm';
 import { clinicEntitlements, getDatabase, saasPlanFeatures } from '@clinicare/db';
 import { getClinicSaasPlan, type SaasFeature } from './saas-plans';
@@ -33,9 +35,51 @@ export async function listEntitlementsForPlan(tenantId: string, planId: string, 
   ) as SaasFeature[];
 }
 
-/** Funcionalidades efetivas da clínica, a partir do plano efetivo (assinatura não ativa vale Free) e das exceções vigentes. */
-export async function listEntitlements(tenantId: string, db: EntitlementsDatabase = getDatabase()): Promise<SaasFeature[]> {
+/**
+ * Escopo de uma requisição HTTP: promessas de `listEntitlements` por clínica. Vive só enquanto a requisição
+ * (e seus continuations assíncronos) existir, então nunca atravessa requisições nem clínicas. Fora de um
+ * escopo (scripts, jobs, testes) não há cache.
+ */
+const requestScope = new AsyncLocalStorage<Map<string, Promise<SaasFeature[]>>>();
+
+/** Abre o escopo de cache de entitlements; monte no início do pipeline de `/api/*`. */
+export const entitlementsRequestScope: MiddlewareHandler = (_c, next) => requestScope.run(new Map(), next);
+
+/**
+ * Descarta o resultado memoizado da clínica (ou de todas, sem argumento) na requisição corrente.
+ * Chame após qualquer mutação, dentro da mesma requisição, de assinatura, plano ou exceções.
+ * Nenhuma rota da API faz isso hoje: assinatura e exceções só mudam no painel administrativo (outro processo).
+ */
+export function invalidateEntitlements(tenantId?: string): void {
+  const cache = requestScope.getStore();
+  if (!cache) return;
+  if (tenantId === undefined) cache.clear(); else cache.delete(tenantId);
+}
+
+async function loadEntitlements(tenantId: string, db: EntitlementsDatabase): Promise<SaasFeature[]> {
   return listEntitlementsForPlan(tenantId, await getClinicSaasPlan(tenantId, db), db);
+}
+
+/**
+ * Funcionalidades efetivas da clínica, a partir do plano efetivo (assinatura não ativa vale Free) e das exceções vigentes.
+ * Dentro de uma requisição, o resultado é memoizado por clínica. Com `db` explícito (ex.: transação) nunca usa o cache.
+ */
+export async function listEntitlements(tenantId: string, db?: EntitlementsDatabase): Promise<SaasFeature[]> {
+  if (db) return loadEntitlements(tenantId, db);
+  return memoizePerRequest(tenantId, () => loadEntitlements(tenantId, getDatabase()));
+}
+
+/** Memoiza `load` no escopo da requisição corrente, por clínica; sem escopo, apenas executa `load`. Exportada para teste. */
+export function memoizePerRequest(tenantId: string, load: () => Promise<SaasFeature[]>): Promise<SaasFeature[]> {
+  const cache = requestScope.getStore();
+  if (!cache) return load();
+  const cached = cache.get(tenantId);
+  if (cached) return cached;
+  const pending = load();
+  cache.set(tenantId, pending);
+  // Promessa rejeitada não fica no cache (só se a entrada ainda for esta: pode ter sido invalidada e recomputada).
+  pending.catch(() => { if (cache.get(tenantId) === pending) cache.delete(tenantId); });
+  return pending;
 }
 
 export async function hasEntitlement(tenantId: string, feature: SaasFeature): Promise<boolean> {
