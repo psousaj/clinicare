@@ -35,6 +35,14 @@ _Avoid_: instalação, conta (quando significar a clínica), implantação (quan
 **Plano de assinatura do SaaS**:
 Oferta da plataforma para uma clínica, com preço e conjunto de funcionalidades incluídas. O plano gratuito (Free) é a base do modelo freemium; cada nível superior inclui todas as funcionalidades do anterior e acrescenta outras. Não é o plano de procedimentos oferecido pela clínica ao paciente.
 
+**Funcionalidade contratada**:
+Capacidade do produto que o plano de assinatura inclui (por exemplo, geração de contratos ou eventos), identificada por um id fixo do catálogo da plataforma. O que a clínica pode usar é o conjunto efetivo: as funcionalidades do plano efetivo, mais as exceções que liberam e menos as que bloqueiam. A matriz de cada plano é editada pelo administrador da plataforma e segue o princípio de que cada nível superior inclui o anterior. O acesso é decidido pela funcionalidade, nunca pelo nome do plano.
+_Avoid_: capacidade, recurso, permissão (quando significar o que o plano contrata; permissão é de usuário)
+
+**Exceção de funcionalidade**:
+Concessão comercial pontual, por clínica, que libera ou bloqueia uma funcionalidade contratada em relação ao que o plano efetivo daria, com motivo obrigatório e expiração opcional. Bloquear vence o plano; exceção expirada deixa de valer. Serve a bônus, testes e vendas avulsas, é definida pelo administrador da plataforma e fica na auditoria. Não altera a assinatura, o preço nem a matriz do plano.
+_Avoid_: override, flag, desconto, cortesia (quando significar a regra de acesso)
+
 **Assinatura da clínica**:
 Vínculo comercial da clínica com um plano pago, administrado manualmente pela plataforma. A **situação da assinatura** descreve esse vínculo: ativa libera o plano contratado; pausada mantém o vínculo, mas libera apenas o Free; inativa indica cancelamento e retorno ao Free. Uma clínica pode usar o Free sem nunca ter contratado plano pago. A situação não é um registro de pagamento nem altera o bloqueio administrativo do tenant.
 
@@ -475,7 +483,7 @@ Identidade única do responsável por uma clínica cliente no MVP. Cada administ
 _Avoid_: usuário compartilhado, conta da clínica (quando significar a identidade da pessoa)
 
 **Administrador da plataforma**:
-Dono e operador do SaaS, responsável pela gestão comercial das clínicas: aplica, pausa e cancela planos, decide solicitações de plano, define preço e disponibilidade do catálogo e bloqueia ou desbloqueia tenants. Tem conta própria no painel administrativo (app separado e privado, ADR 0008 e 0009), criada por comando, sem relação com as contas das clínicas. Não é um administrador de clínica, não pertence a nenhum tenant e não recebe acesso aos dados clínicos dos tenants; o painel mostra apenas dados comerciais e de conta. Pelo painel também cria clínicas com o primeiro administrador e redefine a senha de administradores de clínica; os comandos administrativos equivalentes continuam existindo.
+Dono e operador do SaaS, responsável pela gestão comercial das clínicas: aplica, pausa e cancela planos, decide solicitações de plano, define preço, disponibilidade e funcionalidades do catálogo, concede exceções de funcionalidade a clínicas e bloqueia ou desbloqueia tenants. Tem conta própria no painel administrativo (app separado e privado, ADR 0008 e 0009), criada por comando, sem relação com as contas das clínicas. Não é um administrador de clínica, não pertence a nenhum tenant e não recebe acesso aos dados clínicos dos tenants; o painel mostra apenas dados comerciais e de conta. Pelo painel também cria clínicas com o primeiro administrador e redefine a senha de administradores de clínica; os comandos administrativos equivalentes continuam existindo.
 _Avoid_: administrador, administrador da clínica (quando o contexto for a operação do SaaS)
 
 **Provisionamento de tenant**:

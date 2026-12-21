@@ -33,7 +33,7 @@ async function applyChange(tx: Transaction, change: ClinicSubscriptionChange) {
  * Trava a clínica durante a decisão: duas mudanças comerciais simultâneas na mesma clínica ficam em fila.
  * NO KEY UPDATE não disputa com as escritas da própria clínica (que só referenciam a linha por chave estrangeira).
  */
-async function lockClinic(tx: Transaction, tenantId: string) {
+export async function lockClinic(tx: Transaction, tenantId: string) {
   const [clinic] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for('no key update');
   if (!clinic) throw new AdminError('Clínica não encontrada.', 404);
   const [current] = await tx.select({ planId: clinicSubscriptions.planId, status: clinicSubscriptions.status }).from(clinicSubscriptions)
@@ -41,7 +41,7 @@ async function lockClinic(tx: Transaction, tenantId: string) {
   return current && current.status !== 'inactive' ? { planId: current.planId as SaasPlanId, status: current.status as 'active' | 'paused' } : null;
 }
 
-const isPlanId = (value: unknown): value is SaasPlanId => typeof value === 'string' && (SAAS_PLAN_ORDER as readonly string[]).includes(value);
+export const isPlanId = (value: unknown): value is SaasPlanId => typeof value === 'string' && (SAAS_PLAN_ORDER as readonly string[]).includes(value);
 export const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 function describeSubscription(row: SubscriptionRow | undefined) {
@@ -49,7 +49,7 @@ function describeSubscription(row: SubscriptionRow | undefined) {
   return { effectivePlan: effectiveSaasPlan(subscription), subscription };
 }
 
-async function latestSubscriptions(tenantIds: string[]) {
+export async function latestSubscriptions(tenantIds: string[]) {
   const latest = new Map<string, SubscriptionRow>();
   if (!tenantIds.length) return latest;
   const rows = await getDatabase().select({

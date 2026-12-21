@@ -134,6 +134,16 @@ tbody tr:hover { background: #fafcfa; }
 .segmented button { border: 0; background: transparent; padding: 8px 14px; font-weight: 600; font-size: 14px; cursor: pointer; }
 .segmented button[aria-pressed='true'] { background: var(--green); color: #fff; }
 
+/* Matriz de funcionalidades e exceções */
+td small, th small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 400; text-transform: none; letter-spacing: 0; white-space: normal; margin-top: 2px; }
+.matrix { margin-top: 16px; }
+.matrix .table-card { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.matrix th.feature-name { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); white-space: normal; }
+.matrix-cell { text-align: center; width: 110px; }
+.matrix-cell input[type='checkbox'] { width: 18px; height: 18px; accent-color: var(--green); }
+.matrix tfoot td { border-top: 1px solid var(--line); border-bottom: 0; }
+.matrix tfoot .button { margin-top: 0; }
+
 @media (max-width: 720px) {
   .topbar { padding: 10px 16px; gap: 10px; }
   .topbar nav { order: 3; flex-basis: 100%; overflow-x: auto; }

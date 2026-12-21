@@ -6,6 +6,7 @@ import { parseOptions } from './manage';
 import { parsePriceToCents } from '../src/price';
 import { generateTemporaryPassword } from './clinic-accounts';
 import { createResendMailer, renderPlanActiveEmail } from './plan-email';
+import { parseEntitlementInput } from './entitlements';
 
 const request = (headers: Record<string, string>) => new Request('http://127.0.0.1:3100/api/session', { method: 'POST', headers });
 
@@ -131,5 +132,27 @@ describe('temporary clinic passwords', () => {
     const passwords = new Set(Array.from({ length: 50 }, generateTemporaryPassword));
     expect(passwords.size).toBe(50);
     for (const password of passwords) expect(password).toMatch(/^[A-Za-z0-9_-]{20}$/);
+  });
+});
+
+describe('clinic entitlement input', () => {
+  const now = new Date('2026-12-21T12:00:00Z');
+  it('accepts grant and revoke with a trimmed reason and an optional future expiry', () => {
+    expect(parseEntitlementInput({ mode: 'grant', reason: '  bônus de teste ' }, now)).toEqual({ mode: 'grant', reason: 'bônus de teste', expiresAt: null });
+    expect(parseEntitlementInput({ mode: 'revoke', reason: 'x', expiresAt: null }, now).expiresAt).toBeNull();
+    expect(parseEntitlementInput({ mode: 'grant', reason: 'x', expiresAt: '2026-12-22T00:00:00Z' }, now).expiresAt?.toISOString()).toBe('2026-12-22T00:00:00.000Z');
+  });
+
+  it('rejects an unknown mode, a blank reason and an invalid or past expiry', () => {
+    const bad = (input: Record<string, unknown>) => () => parseEntitlementInput(input as never, now);
+    expect(bad({ mode: 'inherit', reason: 'x' })).toThrow('liberar ou bloquear');
+    expect(bad({ reason: 'x' })).toThrow('liberar ou bloquear');
+    expect(bad({ mode: 'grant', reason: '   ' })).toThrow('motivo');
+    expect(bad({ mode: 'grant', reason: 1 })).toThrow('motivo');
+    expect(bad({ mode: 'grant', reason: 'x'.repeat(501) })).toThrow('500');
+    expect(bad({ mode: 'grant', reason: 'x', expiresAt: 'amanhã' })).toThrow('inválida');
+    expect(bad({ mode: 'grant', reason: 'x', expiresAt: 123 })).toThrow('inválida');
+    expect(bad({ mode: 'grant', reason: 'x', expiresAt: '2026-12-21T12:00:00Z' })).toThrow('futuro');
+    expect(bad({ mode: 'grant', reason: 'x', expiresAt: '2026-01-01T00:00:00Z' })).toThrow('futuro');
   });
 });

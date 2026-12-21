@@ -1,7 +1,7 @@
 import { Activity, ArrowLeft, Building2, Copy, Inbox, KeyRound, Layers, LogOut, Plus, Search } from 'lucide-react';
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import {
-  type Admin, api, ApiError, type CatalogPlan, type ClinicDetail, type ClinicSummary, commercialStatus,
+  type Admin, api, ApiError, type CatalogPlan, type ClinicDetail, type ClinicFeature, type ClinicSummary, commercialStatus, type Feature,
   formatDateTime, formatPrice, type PlanEmail, planEmailMessages, type PlanId, planNames, type PlanRequest, type SubscriptionStatus,
   type CreatedClinic, type TemporaryCredential,
 } from './api';
@@ -362,6 +362,7 @@ function Clinic({ id, onUnauthorized }: { id: string; onUnauthorized: () => void
               </div>
             </article>
           </div>
+          <ClinicFeatures key={data.effectivePlan} id={id} onUnauthorized={onUnauthorized} />
           <article className="card">
             <h2>Solicitações de plano</h2>
             <RequestList requests={data.requests} pending={action.pending} onResolve={resolve} showClinic={false} />
@@ -380,6 +381,85 @@ function Clinic({ id, onUnauthorized }: { id: string; onUnauthorized: () => void
         </>}
       </PageState>
     </section>
+  );
+}
+
+function featureOrigin(feature: ClinicFeature) {
+  const override = feature.override && !feature.override.expired ? feature.override : null;
+  if (override) return override.mode === 'grant' ? 'Liberada por exceção' : 'Bloqueada por exceção';
+  return feature.inPlan ? 'Do plano' : 'Fora do plano';
+}
+
+/** Funcionalidades efetivas da clínica: o que vem do plano e as exceções comerciais (liberar ou bloquear), cada uma com motivo e expiração opcional. */
+function ClinicFeatures({ id, onUnauthorized }: { id: string; onUnauthorized: () => void }) {
+  const features = useResource<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements`, onUnauthorized);
+  const action = useAction(onUnauthorized);
+  const [editing, setEditing] = useState<{ featureId: string; mode: 'grant' | 'revoke' } | null>(null);
+  const [reason, setReason] = useState('');
+  const [expiresOn, setExpiresOn] = useState('');
+  const start = (featureId: string, mode: 'grant' | 'revoke') => { setEditing({ featureId, mode }); setReason(''); setExpiresOn(''); };
+  const done = (result: { features: ClinicFeature[] }) => { features.setData(result); setEditing(null); };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!editing) return;
+    // A data vale até o fim do dia escolhido, no fuso de quem opera o painel.
+    const expiresAt = expiresOn ? new Date(`${expiresOn}T23:59:59`).toISOString() : null;
+    void action.run(() => api<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements/${encodeURIComponent(editing.featureId)}`, { method: 'PUT', body: { mode: editing.mode, reason, expiresAt } }), done);
+  };
+  const inherit = (feature: ClinicFeature) => {
+    if (!window.confirm(`Voltar a seguir o plano em "${feature.name}"? A exceção desta clínica é removida.`)) return;
+    void action.run(() => api<{ features: ClinicFeature[] }>(`/api/clinics/${id}/entitlements/${encodeURIComponent(feature.id)}`, { method: 'DELETE' }), done);
+  };
+  return (
+    <article className="card">
+      <h2>Funcionalidades</h2>
+      <p className="muted">O que a clínica pode usar agora: as funcionalidades do plano, mais as exceções comerciais abaixo. Bloquear vence o plano; exceção vencida deixa de valer.</p>
+      {action.error && <p className="error" role="alert">{action.error}</p>}
+      <PageState loading={features.loading} error={features.error}>
+        {features.data && <div className="table-card">
+          <table>
+            <thead><tr><th>Funcionalidade</th><th>Origem</th><th>Situação</th><th>Ações</th></tr></thead>
+            <tbody>
+              {features.data.features.map((feature) => {
+                const override = feature.override;
+                const live = override && !override.expired ? override : null;
+                return [
+                  <tr key={feature.id}>
+                    <td><strong>{feature.name}</strong><small>{feature.description}</small></td>
+                    <td>
+                      <span className={`badge ${live ? 'warn' : ''}`}>{featureOrigin(feature)}</span>
+                      {override && <small>“{override.reason}”{override.expiresAt ? ` · ${override.expired ? 'expirou em' : 'até'} ${formatDateTime(override.expiresAt)}` : ''}</small>}
+                    </td>
+                    <td>{feature.effective ? <span className="badge ok">Ativa</span> : <span className="badge">Inativa</span>}</td>
+                    <td>
+                      <div className="action-row tight">
+                        {override && <button className="button" type="button" disabled={action.pending} onClick={() => inherit(feature)} aria-label={`Herdar do plano: ${feature.name}`}>Herdar do plano</button>}
+                        {!(live?.mode === 'grant') && <button className="button" type="button" disabled={action.pending} onClick={() => start(feature.id, 'grant')} aria-label={`Liberar ${feature.name}`}>Liberar</button>}
+                        {!(live?.mode === 'revoke') && <button className="button danger" type="button" disabled={action.pending} onClick={() => start(feature.id, 'revoke')} aria-label={`Bloquear ${feature.name}`}>Bloquear</button>}
+                      </div>
+                    </td>
+                  </tr>,
+                  editing?.featureId === feature.id && <tr key={`${feature.id}-form`}>
+                    <td colSpan={4}>
+                      <form onSubmit={submit} aria-label={`${editing.mode === 'grant' ? 'Liberar' : 'Bloquear'} ${feature.name}`}>
+                        <div className="grid-2 form-grid">
+                          <label>Motivo (obrigatório, fica no histórico)<input required maxLength={500} value={reason} onChange={(event) => setReason(event.target.value)} autoFocus /></label>
+                          <label>Expira em (opcional, até o fim do dia)<input type="date" value={expiresOn} min={localDateInputValue(new Date())} onChange={(event) => setExpiresOn(event.target.value)} /></label>
+                        </div>
+                        <div className="action-row">
+                          <button className={`button ${editing.mode === 'grant' ? 'primary' : 'danger'}`} type="submit" disabled={action.pending || !reason.trim()}>{action.pending ? 'Salvando…' : editing.mode === 'grant' ? 'Liberar para esta clínica' : 'Bloquear para esta clínica'}</button>
+                          <button className="button" type="button" disabled={action.pending} onClick={() => setEditing(null)}>Cancelar</button>
+                        </div>
+                      </form>
+                    </td>
+                  </tr>,
+                ];
+              })}
+            </tbody>
+          </table>
+        </div>}
+      </PageState>
+    </article>
   );
 }
 
@@ -452,11 +532,13 @@ function Requests({ onUnauthorized }: { onUnauthorized: () => void }) {
 
 function Plans({ onUnauthorized }: { onUnauthorized: () => void }) {
   const plans = useResource<CatalogPlan[]>('/api/plans', onUnauthorized);
+  const features = useResource<Feature[]>('/api/features', onUnauthorized);
   return (
     <section>
-      <div className="page-head"><div><h1>Planos</h1><p className="muted">Preço, periodicidade e disponibilidade exibidos às clínicas. As funcionalidades de cada plano são fixas.</p></div></div>
-      <PageState loading={plans.loading} error={plans.error}>
+      <div className="page-head"><div><h1>Planos</h1><p className="muted">Preço, periodicidade, disponibilidade e funcionalidades de cada plano. Cada mudança é registrada com o autor.</p></div></div>
+      <PageState loading={plans.loading || features.loading} error={plans.error ?? features.error}>
         <div className="grid-3">{(plans.data ?? []).map((plan) => <PlanEditor key={plan.id} plan={plan} onSaved={plans.setData} onUnauthorized={onUnauthorized} />)}</div>
+        {plans.data && features.data && <PlanMatrix plans={plans.data} features={features.data} onSaved={plans.setData} onUnauthorized={onUnauthorized} />}
       </PageState>
     </section>
   );
@@ -496,4 +578,71 @@ function PlanEditor({ plan, onSaved, onUnauthorized }: { plan: CatalogPlan; onSa
       </>}
     </form>
   );
+}
+
+/**
+ * Matriz de funcionalidades por plano. Um plano superior inclui tudo do inferior e o Free não perde o que já oferece;
+ * a API recusa o que violar isso e a mensagem aparece aqui. Antes de gravar, o operador vê quantas clínicas serão afetadas.
+ */
+function PlanMatrix({ plans, features, onSaved, onUnauthorized }: { plans: CatalogPlan[]; features: Feature[]; onSaved: (plans: CatalogPlan[]) => void; onUnauthorized: () => void }) {
+  const action = useAction(onUnauthorized);
+  const [drafts, setDrafts] = useState<Partial<Record<PlanId, string[]>>>({});
+  const [saved, setSaved] = useState<PlanId | null>(null);
+  const current = (plan: CatalogPlan) => drafts[plan.id] ?? plan.capabilities;
+  const changes = (plan: CatalogPlan) => {
+    const draft = current(plan);
+    return { added: draft.filter((feature) => !plan.capabilities.includes(feature)), removed: plan.capabilities.filter((feature) => !draft.includes(feature)) };
+  };
+  const toggle = (plan: CatalogPlan, featureId: string, checked: boolean) => {
+    setSaved(null);
+    setDrafts((all) => ({ ...all, [plan.id]: checked ? [...current(plan), featureId] : current(plan).filter((feature) => feature !== featureId) }));
+  };
+  const save = (plan: CatalogPlan) => {
+    const { added, removed } = changes(plan);
+    setSaved(null);
+    void action.run(async () => {
+      const { clinics } = await api<{ clinics: number }>(`/api/plans/${plan.id}/impact`);
+      const affected = `${clinics} ${clinics === 1 ? 'clínica' : 'clínicas'}`;
+      if (!window.confirm(`Esta mudança afeta ${affected} com este plano. ${plan.name}: ${added.length} funcionalidade(s) a incluir e ${removed.length} a retirar.${plan.id === 'free' && added.length > 0 ? ' Atenção: o que for incluído no Free não poderá ser retirado depois.' : ''} As clínicas passam a ter o novo acesso na hora. Salvar?`)) return null;
+      return api<CatalogPlan[]>(`/api/plans/${plan.id}/features`, { method: 'PUT', body: { features: current(plan) } });
+    }, (next) => {
+      if (!next) return;
+      setDrafts(({ [plan.id]: _discarded, ...rest }) => rest);
+      setSaved(plan.id);
+      onSaved(next);
+    });
+  };
+  return (
+    <article className="card matrix">
+      <h2>Funcionalidades por plano</h2>
+      <p className="muted">Um plano superior inclui tudo do inferior, e o Free não perde o que já oferece. Para liberar algo a uma única clínica, use as exceções na página da clínica.</p>
+      {action.error && <p className="error" role="alert">{action.error}</p>}
+      {saved && <p className="success" role="status">Funcionalidades do plano {planNames[saved]} salvas.</p>}
+      <div className="table-card">
+        <table>
+          <thead><tr><th>Funcionalidade</th>{plans.map((plan) => <th key={plan.id} scope="col">{plan.name}</th>)}</tr></thead>
+          <tbody>
+            {features.map((feature) => (
+              <tr key={feature.id}>
+                <th scope="row" className="feature-name"><span>{feature.name}</span><small>{feature.description}</small></th>
+                {plans.map((plan) => {
+                  const locked = plan.id === 'free' && plan.capabilities.includes(feature.id);
+                  return <td key={plan.id} className="matrix-cell"><input type="checkbox" aria-label={`${feature.name} no ${plan.name}`} checked={current(plan).includes(feature.id)} disabled={action.pending || locked} onChange={(event) => toggle(plan, feature.id, event.target.checked)} /></td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr><td />{plans.map((plan) => {
+            const { added, removed } = changes(plan);
+            return <td key={plan.id} className="matrix-cell"><button className="button primary" type="button" disabled={action.pending || (!added.length && !removed.length)} onClick={() => save(plan)} aria-label={`Salvar funcionalidades do ${plan.name}`}>Salvar</button></td>;
+          })}</tr></tfoot>
+        </table>
+      </div>
+    </article>
+  );
+}
+
+function localDateInputValue(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
