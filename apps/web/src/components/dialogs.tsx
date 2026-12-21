@@ -269,7 +269,7 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
 export function NewFollowupDialog({ open, patientId, patients, combos, plans, events = [], onClose }: { open: boolean; patientId?: string; patients: Patient[]; combos: Combo[]; plans: Plan[]; events?: EventOffer[]; onClose: () => void }) {
   const create = useCreateFollowup();
   const navigate = useNavigate();
-  const { has } = useEntitlements();
+  const { has, isPending: entitlementsPending, isError: entitlementsError } = useEntitlements();
   // Combos e planos clínicos exigem a própria funcionalidade do catálogo mais `followups`; eventos exigem `events`.
   const canApplyCombos = has('followups') && has('catalog.combos');
   const canApplyPlans = has('followups') && has('catalog.clinical_plans');
@@ -289,8 +289,14 @@ export function NewFollowupDialog({ open, patientId, patients, combos, plans, ev
         if (!patientId) await navigate({ to: '/pacientes/$patientId', params: { patientId: patient } });
       }}
     >
-      {!canApplyStandardOffers && <StandardPlanNotice />}
-      {canApplyStandardOffers && !canApplyEvents && <ProPlanNotice />}
+      {/* Sem combos nem planos aplicáveis, explica as funcionalidades que faltam (inclusive por exceção); eventos têm aviso próprio. */}
+      {/* Carregando ou com erro na assinatura, um único status/alerta; os dois avisos só aparecem com a assinatura carregada. */}
+      {entitlementsPending || entitlementsError ? <StandardPlanNotice /> : (
+        <>
+          {!canApplyStandardOffers && <StandardPlanNotice feature={['followups', 'catalog.combos', 'catalog.clinical_plans']} />}
+          {!canApplyEvents && <ProPlanNotice />}
+        </>
+      )}
       <OfferFields lockedPatientId={patientId} patients={patients} combos={canApplyCombos ? combos : []} plans={canApplyPlans ? plans : []} events={canApplyEvents ? events : []} />
     </FormDialog>
   );

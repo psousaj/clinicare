@@ -13,7 +13,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { minSessionsOf, sessionsFor } from '@/lib/planOffers';
 import { anamnesesQuery, combosQuery, contractsQuery, eventsQuery, proceduresQuery, useSaveEvent } from '@/lib/queries';
-import { useEntitlements } from '@/lib/entitlements';
+import { useEntitlements, useFeatureTitle } from '@/lib/entitlements';
 import type { Anamnesis, Combo, EventOffer, Procedure } from '@/lib/schemas';
 
 export const Route = createFileRoute('/_app/eventos/novo')({ validateSearch: z.object({ eventId: z.string().optional() }), component: NewEvent });
@@ -24,6 +24,7 @@ function NewEvent() {
   const { eventId } = Route.useSearch();
   const save = useSaveEvent();
   const canManageEvents = useEntitlements().has('events');
+  const unavailableTitle = useFeatureTitle('events', 'Recurso Pró');
   const procedures = (useQuery(proceduresQuery).data ?? []).filter((procedure) => procedure.active !== false);
   const combos = (useQuery(combosQuery).data ?? []).filter((combo) => combo.active !== false);
   const contracts = (useQuery(contractsQuery).data ?? []).filter((contract) => contract.active !== false);
@@ -47,7 +48,7 @@ function NewEvent() {
   if (!canManageEvents) {
     return (
       <section className="panel">
-        <h2>Recurso Pró</h2>
+        <h2>{unavailableTitle}</h2>
         <ProPlanNotice />
       </section>
     );

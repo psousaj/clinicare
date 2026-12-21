@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label';
 import { currency } from '@/lib/format';
 import { parseForm, planForm } from '@/lib/forms';
 import { linkedContractIds, minSessionsOf, sessionsFor, suggestedPriceCents } from '@/lib/planOffers';
-import { useEntitlements } from '@/lib/entitlements';
+import { useEntitlements, useFeatureTitle } from '@/lib/entitlements';
 import { anamnesesQuery, combosQuery, contractsQuery, plansQuery, proceduresQuery, saasSubscriptionQuery, useCreatePlan, useUpdatePlan } from '@/lib/queries';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import type { Anamnesis, Combo, Procedure } from '@/lib/schemas';
@@ -32,6 +32,7 @@ function NewPlan() {
   const proceduresData = useQuery(proceduresQuery).data, combosData = useQuery(combosQuery).data, contractsData = useQuery(contractsQuery).data;
   const subscription = useQuery(saasSubscriptionQuery);
   const { has } = useEntitlements();
+  const unavailableTitle = useFeatureTitle('catalog.clinical_plans', 'Recurso Standard');
   const forms = useQuery(anamnesesQuery).data ?? [];
   const procedures = useMemo(() => proceduresData ?? [], [proceduresData]);
   const combos = useMemo(() => combosData ?? [], [combosData]);
@@ -86,7 +87,7 @@ function NewPlan() {
 
   if (subscription.isPending) return <p role="status">Verificando recursos do plano…</p>;
   if (subscription.isError) return <p role="alert">Não foi possível verificar os recursos do plano.</p>;
-  if (!has('catalog.clinical_plans')) return <section className="panel"><h2>Recurso Standard</h2><StandardPlanNotice feature="catalog.clinical_plans" /></section>;
+  if (!has('catalog.clinical_plans')) return <section className="panel"><h2>{unavailableTitle}</h2><StandardPlanNotice feature="catalog.clinical_plans" /></section>;
 
   return (
     <FormPage

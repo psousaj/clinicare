@@ -7,7 +7,7 @@ import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { eventsQuery, useSaveEvent } from '@/lib/queries';
-import { useEntitlements } from '@/lib/entitlements';
+import { useEntitlements, useFeatureTitle } from '@/lib/entitlements';
 import './events.css';
 
 export const Route = createFileRoute('/_app/eventos/')({ component: Events });
@@ -19,6 +19,7 @@ const initials = (name: string) => name.trim().split(/\s+/).filter(Boolean).filt
 
 function Events() {
   const canManageEvents = useEntitlements().has('events');
+  const unavailableTitle = useFeatureTitle('events', 'Recurso Pró');
   const events = useQuery({ ...eventsQuery, enabled: canManageEvents });
   const save = useSaveEvent();
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
@@ -27,7 +28,7 @@ function Events() {
   if (!canManageEvents) {
     return (
       <section className="panel">
-        <h2>Recurso Pró</h2>
+        <h2>{unavailableTitle}</h2>
         <ProPlanNotice />
       </section>
     );

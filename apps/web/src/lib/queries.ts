@@ -38,7 +38,9 @@ export const anamnesesQuery = list(keys.anamneses, '/api/anamneses', anamnesisSc
 export const contractsQuery = list(keys.contracts, '/api/contracts', contractSchema);
 export const combosQuery = list(keys.combos, '/api/combos', comboSchema);
 export const plansQuery = list(keys.plans, '/api/plans', planSchema);
-export const saasPlansQuery = list(keys.saasPlans, '/api/saas/plans', saasPlanSchema);
+// A matriz de planos é catálogo quase estático e nenhuma mutation a altera (pedidos de plano invalidam só a assinatura):
+// pode ficar em cache por 10 minutos.
+export const saasPlansQuery = queryOptions({ ...list(keys.saasPlans, '/api/saas/plans', saasPlanSchema), staleTime: 10 * 60 * 1000 });
 export const saasSubscriptionQuery = queryOptions({
   queryKey: keys.saasSubscription,
   queryFn: () => api('/api/saas/subscription', { schema: saasSubscriptionSchema, fallbackError: 'Não foi possível carregar a assinatura da clínica.' }),
