@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build && bun build server/index.ts --target=bun --sourcemap=external --outdir=dist-server && bun build server/manage.ts --target=bun --sourcemap=external --outdir=dist-server",
     "start": "NODE_ENV=production bun server/index.ts",
     "build:manyforge": "tsc --noEmit && bun scripts/build-manyforge.ts",
+    "build:standalone": "bun run build:manyforge",
     "manage": "bun server/manage.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test server",
