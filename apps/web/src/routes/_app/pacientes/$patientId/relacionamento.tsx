@@ -56,7 +56,7 @@ function Relationship() {
         {canSeeRelationship && <QueryError query={report} />}
         {canSeeRelationship && report.isPending && <p className="section-note">Carregando…</p>}
         {subscription.isPending && <p className="section-note" role="status">Verificando recursos do plano…</p>}
-        {subscription.isError && <p className="section-note" role="alert">Não foi possível verificar os recursos do plano.</p>}
+        {subscription.isError && subscription.data === undefined && <p className="section-note" role="alert">Não foi possível verificar os recursos do plano.</p>}
         {subscription.data && !canSeeRelationship && <p className="section-note" role="status">Os indicadores de relacionamento estão disponíveis no Pró. <Link to="/planos-saas" className="underline">Conheça os planos</Link></p>}
         {totals?.followups === 0 && <p className="section-note" role="status">Este paciente ainda não tem acompanhamentos. Inicie um acompanhamento pela ficha para acompanhar o relacionamento.</p>}
       </section>

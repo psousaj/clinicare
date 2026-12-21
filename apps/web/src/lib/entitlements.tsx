@@ -1,56 +1,85 @@
-import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
-import { saasPlansQuery, saasSubscriptionQuery } from '@/lib/queries';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, type ReactNode } from 'react';
+import { onSaasCapabilityRequired } from '@/lib/api';
+import { keys, SAAS_SUBSCRIPTION_REFETCH_MS, saasSubscriptionQuery } from '@/lib/queries';
 
-/** Matriz de planos (`capabilities` por plano), buscada só depois que a assinatura chega. Compartilha o cache de `saasPlansQuery`. */
-function useSaasPlansMatrix(enabled: boolean) {
-  return useQuery({ ...saasPlansQuery, enabled });
+// Intervalo mínimo entre invalidações disparadas por 403: um 403 repetido (ou vários ouvintes) não vira laço de refetch.
+const CAPABILITY_REFRESH_MIN_INTERVAL_MS = 5_000;
+const lastCapabilityRefresh = new WeakMap<QueryClient, number>();
+
+function refreshSubscriptionAfterCapabilityError(queryClient: QueryClient) {
+  // Já recarregando: a resposta em voo cobre este 403.
+  if (queryClient.isFetching({ queryKey: keys.saasSubscription }) > 0) return;
+  const now = Date.now();
+  const last = lastCapabilityRefresh.get(queryClient);
+  if (last !== undefined && now - last < CAPABILITY_REFRESH_MIN_INTERVAL_MS) return;
+  lastCapabilityRefresh.set(queryClient, now);
+  void queryClient.invalidateQueries({ queryKey: keys.saasSubscription });
+}
+
+/** Liga o cache da assinatura ao 403 `SAAS_CAPABILITY_REQUIRED`; desliga o ouvinte ao desmontar. */
+function useInvalidateOnCapabilityError() {
+  const queryClient = useQueryClient();
+  useEffect(() => onSaasCapabilityRequired(() => refreshSubscriptionAfterCapabilityError(queryClient)), [queryClient]);
+}
+
+/** Assinatura da clínica, invalidada assim que qualquer chamada da API responde 403 `SAAS_CAPABILITY_REQUIRED`. */
+function useSaasSubscription() {
+  useInvalidateOnCapabilityError();
+  return useQuery(saasSubscriptionQuery);
+}
+
+/**
+ * Recarrega a assinatura a cada 60 s, só com a aba visível. Use uma única vez, no layout autenticado:
+ * o intervalo fica só neste observador (cada observador com `refetchInterval` cria um timer), enquanto os demais
+ * consumidores da mesma query apenas leem o cache. O foco da janela fica na própria `saasSubscriptionQuery`.
+ */
+export function useSaasSubscriptionPolling() {
+  useQuery({ ...saasSubscriptionQuery, refetchInterval: SAAS_SUBSCRIPTION_REFETCH_MS, refetchIntervalInBackground: false });
 }
 
 /**
  * Funcionalidades liberadas à clínica (plano efetivo + exceções comerciais), vindas de `/api/saas/subscription`.
- * Enquanto a assinatura carrega ou falha, `has` nega o acesso.
+ * Sem dado válido (carregando ou falha na primeira carga), `has` nega o acesso. Uma recarga que falha mantém o
+ * último dado válido: a clínica não perde recursos (nem desmonta formulários) por uma falha passageira do polling.
  */
 export function useEntitlements() {
-  const subscription = useQuery(saasSubscriptionQuery);
+  const subscription = useSaasSubscription();
   const granted = subscription.data?.entitlements ?? [];
-  // Aquece a matriz de planos (cache compartilhado com `useFeatureNotice`) para o aviso de recurso ausente já nascer com a explicação certa.
-  useSaasPlansMatrix(subscription.isSuccess);
   return {
-    has: (feature: string) => !subscription.isPending && !subscription.isError && granted.includes(feature),
+    has: (feature: string) => subscription.data !== undefined && granted.includes(feature),
     isPending: subscription.isPending,
-    isError: subscription.isError,
+    // Só é erro sem dado válido; falha de recarga com dado em cache não conta.
+    isError: subscription.isError && subscription.data === undefined,
   };
 }
 
 /**
  * Motivo da (in)disponibilidade de uma funcionalidade:
- * - `loading`/`error`: a assinatura ainda carrega ou falhou;
+ * - `loading`/`error`: a assinatura ainda carrega ou falhou na primeira carga;
  * - `available`: a clínica tem tudo;
  * - `plan`: o plano efetivo não a inclui (vale o upsell);
  * - `exception`: o plano a inclui, mas a clínica perdeu por exceção (contratar plano não resolve);
- * - `unknown`: falta, mas a matriz de planos não permite saber o motivo (carregando ou com erro).
+ * - `unknown`: falta, mas a API (versão anterior) não informou `planFeatures`: sem como saber o motivo, nada de upsell.
+ * `loading`/`error` só valem sem dado válido: uma recarga que falha mantém o último estado.
  */
 export type FeatureReason = 'loading' | 'error' | 'available' | 'plan' | 'exception' | 'unknown';
 
 /**
- * Explica a ausência de `features` (todas exigidas). Distingue exceção da clínica de plano que não inclui,
- * comparando as funcionalidades faltantes com as `capabilities` do plano efetivo em `/api/saas/plans`.
- * A matriz de planos é aquecida por `useEntitlements`, para o aviso não piscar o texto genérico.
+ * Explica a ausência de `features` (todas exigidas). Distingue exceção da clínica de plano que não inclui
+ * comparando as funcionalidades faltantes com `planFeatures` (plano efetivo, sem exceções) da própria assinatura,
+ * então o motivo acompanha a assinatura ao vivo e não depende da matriz de planos em cache.
  */
 export function useFeatureNotice(features: readonly string[]): { reason: FeatureReason } {
-  const subscription = useQuery(saasSubscriptionQuery);
-  const granted = subscription.data?.entitlements ?? [];
-  const missing = subscription.isSuccess ? features.filter((feature) => !granted.includes(feature)) : [];
-  const plans = useSaasPlansMatrix(subscription.isSuccess);
-  if (subscription.isPending) return { reason: 'loading' };
-  if (subscription.isError) return { reason: 'error' };
+  const subscription = useSaasSubscription();
+  if (subscription.data === undefined) return { reason: subscription.isError ? 'error' : 'loading' };
+  const { entitlements, planFeatures } = subscription.data;
+  const missing = features.filter((feature) => !entitlements.includes(feature));
   if (missing.length === 0) return { reason: 'available' };
-  if (!plans.isSuccess) return { reason: 'unknown' };
-  const plan = plans.data.find((candidate) => candidate.id === subscription.data.effectivePlan);
+  if (planFeatures === undefined) return { reason: 'unknown' };
   // Motivo misto: se ao menos uma funcionalidade faltante não está no plano efetivo, vale o upsell (`plan`);
   // `exception` só quando o plano incluiria todas as que faltam.
-  return { reason: missing.every((feature) => plan?.capabilities.includes(feature)) ? 'exception' : 'plan' };
+  return { reason: missing.every((feature) => planFeatures.includes(feature)) ? 'exception' : 'plan' };
 }
 
 /** Título do painel de recurso ausente: mantém o do plano (ex.: "Recurso Pró") só quando é o plano que não o inclui. */

@@ -1,6 +1,6 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { clinicSubscriptions, getDatabase, platformAdmins, saasPlanFeatures, saasPlanRequests, saasPlans, saasSubscriptionEvents } from '@clinicare/db';
-import { listEntitlementsForPlan } from './entitlements';
+import { describeEntitlementsForPlan } from './entitlements';
 
 export const SAAS_PLAN_ORDER = ['free', 'standard', 'pro'] as const;
 export type SaasPlanId = (typeof SAAS_PLAN_ORDER)[number];
@@ -99,12 +99,15 @@ export async function getSaasSubscription(tenantId: string) {
   }).from(saasPlanRequests)
     .where(and(eq(saasPlanRequests.tenantId, tenantId), eq(saasPlanRequests.status, 'pending')));
   const effectivePlan = effectiveSaasPlan(subscription as { planId: SaasPlanId; status: 'active' | 'paused' | 'inactive' } | null);
+  const { planFeatures, entitlements } = await describeEntitlementsForPlan(tenantId, effectivePlan, db);
   return {
     effectivePlan,
     subscription,
     pendingRequest: pendingRequest ?? null,
     // Funcionalidades efetivas: plano efetivo + exceções vigentes da clínica. É o que o front usa para liberar recursos.
-    entitlements: await listEntitlementsForPlan(tenantId, effectivePlan, db) as string[],
+    entitlements: entitlements as string[],
+    // Funcionalidades do plano efetivo, sem exceções: o front compara com `entitlements` para saber se a falta é do plano ou de exceção.
+    planFeatures: planFeatures as string[],
   };
 }
 

@@ -86,7 +86,7 @@ function NewPlan() {
     : contract.kind === 'combo' ? combos.find((combo) => combo.id === contract.comboId)?.name : undefined;
 
   if (subscription.isPending) return <p role="status">Verificando recursos do plano…</p>;
-  if (subscription.isError) return <p role="alert">Não foi possível verificar os recursos do plano.</p>;
+  if (subscription.isError && subscription.data === undefined) return <p role="alert">Não foi possível verificar os recursos do plano.</p>;
   if (!has('catalog.clinical_plans')) return <section className="panel"><h2>{unavailableTitle}</h2><StandardPlanNotice feature="catalog.clinical_plans" /></section>;
 
   return (

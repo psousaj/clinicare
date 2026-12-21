@@ -21,18 +21,30 @@ export function computeEntitlements(planFeatures: readonly string[], overrides: 
   return [...features].sort();
 }
 
-/** Funcionalidades efetivas de uma clínica cujo plano efetivo já foi resolvido. */
-export async function listEntitlementsForPlan(tenantId: string, planId: string, db: EntitlementsDatabase = getDatabase()): Promise<SaasFeature[]> {
+/**
+ * Funcionalidades de uma clínica cujo plano efetivo já foi resolvido, com e sem as exceções vigentes:
+ * `planFeatures` é só o plano (ordenado); `entitlements` é o plano ∪ `grant` − `revoke`. Uma única leitura de cada tabela.
+ */
+export async function describeEntitlementsForPlan(tenantId: string, planId: string, db: EntitlementsDatabase = getDatabase()): Promise<{ planFeatures: SaasFeature[]; entitlements: SaasFeature[] }> {
   const [planRows, overrideRows] = await Promise.all([
     db.select({ featureId: saasPlanFeatures.featureId }).from(saasPlanFeatures).where(eq(saasPlanFeatures.planId, planId)),
     db.select({ featureId: clinicEntitlements.featureId, mode: clinicEntitlements.mode, expiresAt: clinicEntitlements.expiresAt })
       .from(clinicEntitlements).where(eq(clinicEntitlements.tenantId, tenantId)),
   ]);
-  return computeEntitlements(
-    planRows.map((row) => row.featureId),
-    overrideRows.map((row) => ({ featureId: row.featureId, mode: row.mode as 'grant' | 'revoke', expiresAt: row.expiresAt })),
-    new Date(),
-  ) as SaasFeature[];
+  const planFeatures = planRows.map((row) => row.featureId);
+  return {
+    planFeatures: [...new Set(planFeatures)].sort() as SaasFeature[],
+    entitlements: computeEntitlements(
+      planFeatures,
+      overrideRows.map((row) => ({ featureId: row.featureId, mode: row.mode as 'grant' | 'revoke', expiresAt: row.expiresAt })),
+      new Date(),
+    ) as SaasFeature[],
+  };
+}
+
+/** Funcionalidades efetivas de uma clínica cujo plano efetivo já foi resolvido. */
+export async function listEntitlementsForPlan(tenantId: string, planId: string, db: EntitlementsDatabase = getDatabase()): Promise<SaasFeature[]> {
+  return (await describeEntitlementsForPlan(tenantId, planId, db)).entitlements;
 }
 
 /**

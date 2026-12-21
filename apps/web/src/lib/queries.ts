@@ -41,9 +41,14 @@ export const plansQuery = list(keys.plans, '/api/plans', planSchema);
 // A matriz de planos é catálogo quase estático e nenhuma mutation a altera (pedidos de plano invalidam só a assinatura):
 // pode ficar em cache por 10 minutos.
 export const saasPlansQuery = queryOptions({ ...list(keys.saasPlans, '/api/saas/plans', saasPlanSchema), staleTime: 10 * 60 * 1000 });
+// Plano e exceções da clínica mudam no painel administrativo, fora desta aba: a assinatura recarrega ao focar a janela
+// (o padrão do cliente desliga isso) e, no layout autenticado, a cada minuto (`useSaasSubscriptionPolling`, um único
+// observador com timer). Um 403 `SAAS_CAPABILITY_REQUIRED` a invalida na hora.
+export const SAAS_SUBSCRIPTION_REFETCH_MS = 60_000;
 export const saasSubscriptionQuery = queryOptions({
   queryKey: keys.saasSubscription,
   queryFn: () => api('/api/saas/subscription', { schema: saasSubscriptionSchema, fallbackError: 'Não foi possível carregar a assinatura da clínica.' }),
+  refetchOnWindowFocus: true,
 });
 export const eventsQuery = list(keys.events, '/api/events', eventSchema);
 export const followupsQuery = list(keys.followups, '/api/followups', followupSchema);

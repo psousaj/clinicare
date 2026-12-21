@@ -6,7 +6,8 @@ export function ProPlanNotice() {
   if (reason === 'loading') return <p role="status" className="text-sm text-muted-foreground">Verificando recursos do plano…</p>;
   if (reason === 'error') return <p role="alert" className="text-sm text-destructive">Não foi possível verificar os recursos do plano.</p>;
   if (reason === 'available') return null;
-  if (reason !== 'plan') return <p role="note" className="rounded-lg border border-border bg-muted p-3 text-sm">{reason === 'exception' ? FEATURE_UNAVAILABLE_TEXT : FEATURE_UNKNOWN_TEXT}</p>;
+  if (reason === 'exception') return <p role="note" className="rounded-lg border border-border bg-muted p-3 text-sm">{FEATURE_UNAVAILABLE_TEXT}</p>;
+  if (reason === 'unknown') return <p role="note" className="rounded-lg border border-border bg-muted p-3 text-sm">{FEATURE_UNKNOWN_TEXT}</p>;
   return (
     <p role="note" className="rounded-lg border border-border bg-muted p-3 text-sm">
       Eventos, Procedimentos do evento e inscrições estão disponíveis no Pró.{' '}

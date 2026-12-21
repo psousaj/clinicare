@@ -14,10 +14,12 @@ const pro = [...standard, 'events', 'patient.relationship_indicators', 'signatur
 
 export const planEntitlements = { free, standard, pro } as const;
 
+// `entitlements` são as funcionalidades efetivas (plano + exceções); `planFeatures` são sempre as do plano efetivo.
 export function subscriptionFor(plan: keyof typeof planEntitlements, entitlements: readonly string[] = planEntitlements[plan]) {
   return {
     effectivePlan: plan,
     entitlements: [...entitlements].sort(),
+    planFeatures: [...planEntitlements[plan]].sort(),
     subscription: plan === 'free' ? null : { planId: plan, status: 'active', startedAt: '2026-01-01T00:00:00Z', endedAt: null },
   };
 }

@@ -269,6 +269,9 @@ export const saasPlanSchema = z.looseObject({
 export const saasSubscriptionSchema = z.looseObject({
   effectivePlan: z.enum(['free', 'standard', 'pro']),
   entitlements: z.array(z.string()).default([]),
+  // Funcionalidades do plano efetivo, sem exceções da clínica: separa "o plano não inclui" de "a clínica perdeu por exceção".
+  // Opcional: a API anterior não a enviava; ausente, o front não afirma o motivo (nem faz upsell).
+  planFeatures: z.array(z.string()).optional(),
   subscription: z.looseObject({
     planId: z.string(), status: z.enum(['active', 'paused', 'inactive']),
     startedAt: z.string(), endedAt: z.string().nullable(),

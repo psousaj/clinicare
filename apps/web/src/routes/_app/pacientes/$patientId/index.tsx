@@ -77,7 +77,7 @@ function PatientDetail() {
             <Button variant="outline" onClick={() => setDialog('edit')} disabled={!patient}><Pencil /> Editar paciente</Button>
             {subscription.isPending
               ? <span role="status" className="text-sm text-muted-foreground">Verificando recursos do plano…</span>
-              : subscription.isError
+              : subscription.isError && subscription.data === undefined
                 ? <span role="alert" className="text-sm text-destructive">Não foi possível verificar os recursos do plano.</span>
                 : canSeeRelationshipIndicators
               ? <Button variant="outline" asChild><Link to="/pacientes/$patientId/relacionamento" params={{ patientId }}><ChartNoAxesCombined /> Relacionamento</Link></Button>

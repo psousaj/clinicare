@@ -72,21 +72,30 @@ integration('Entitlements by feature with PostgreSQL', () => {
 
   it('exposes entitlements in GET /api/saas/subscription', async () => {
     await clearOverrides();
-    const freeBody = await (await app.request('/api/saas/subscription', { headers: free.headers() })).json() as { effectivePlan: string; entitlements: string[] };
+    const freeBody = await (await app.request('/api/saas/subscription', { headers: free.headers() })).json() as { effectivePlan: string; entitlements: string[]; planFeatures: string[] };
     expect(freeBody.effectivePlan).toBe('free');
     expect(freeBody.entitlements).toEqual([...FREE_0037].sort());
-    const standardBody = await (await app.request('/api/saas/subscription', { headers: standardA.headers() })).json() as { effectivePlan: string; entitlements: string[] };
+    const standardBody = await (await app.request('/api/saas/subscription', { headers: standardA.headers() })).json() as { effectivePlan: string; entitlements: string[]; planFeatures: string[] };
     expect(standardBody.entitlements).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
     expect(standardBody.entitlements).toContain('contracts.editor');
     expect(freeBody.entitlements).not.toContain('contracts.editor');
+    // Sem exceções, `planFeatures` (plano efetivo, ordenado) coincide com `entitlements`.
+    expect(freeBody.planFeatures).toEqual([...FREE_0037].sort());
+    expect(standardBody.planFeatures).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
 
     await setOverride(free.tenantId, 'events', 'grant');
     await setOverride(standardA.tenantId, 'contracts.editor', 'revoke');
-    const grantedFree = await (await app.request('/api/saas/subscription', { headers: free.headers() })).json() as { entitlements: string[] };
+    const grantedFree = await (await app.request('/api/saas/subscription', { headers: free.headers() })).json() as { entitlements: string[]; planFeatures: string[] };
     expect(grantedFree.entitlements).toContain('events');
-    const revokedStandard = await (await app.request('/api/saas/subscription', { headers: standardA.headers() })).json() as { entitlements: string[] };
+    // `grant` libera por exceção: a funcionalidade não pertence ao plano efetivo.
+    expect(grantedFree.planFeatures).not.toContain('events');
+    expect(grantedFree.planFeatures).toEqual([...FREE_0037].sort());
+    const revokedStandard = await (await app.request('/api/saas/subscription', { headers: standardA.headers() })).json() as { entitlements: string[]; planFeatures: string[] };
     expect(revokedStandard.entitlements).not.toContain('contracts.editor');
     expect(revokedStandard.entitlements).toContain('contracts.generation');
+    // `revoke` retira por exceção: a funcionalidade continua no plano efetivo.
+    expect(revokedStandard.planFeatures).toContain('contracts.editor');
+    expect(revokedStandard.planFeatures).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
     await clearOverrides();
   });
 

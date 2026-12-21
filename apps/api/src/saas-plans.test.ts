@@ -102,6 +102,11 @@ integration('SaaS subscription persistence', () => {
         effectivePlan: 'free',
         subscription: { planId: 'standard', status: 'inactive' },
       });
+      // Assinatura inativa vale Free: `planFeatures` é a matriz do Free, sem as funcionalidades pagas.
+      const inactive = await getSaasSubscription(tenantId);
+      expect(inactive.planFeatures).toContain('patients.crud');
+      expect(inactive.planFeatures).not.toContain('catalog.combos');
+      expect(inactive.planFeatures).toEqual([...inactive.planFeatures].sort());
 
       expect(() => validateSaasPlanCapabilities([
         { id: 'free', capabilities: ['patients.read'] },

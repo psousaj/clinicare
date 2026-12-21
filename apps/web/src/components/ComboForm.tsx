@@ -46,7 +46,7 @@ export function ComboFormPage({ combo }: { combo?: Combo }) {
   const available = procedures.filter((procedure) => procedure.active !== false || procedure.id in selected);
   const chosen = Object.keys(selected).map((id) => procedures.find((procedure) => procedure.id === id)).filter((procedure): procedure is Procedure => !!procedure);
   if (subscription.isPending) return <p role="status">Verificando recursos do plano…</p>;
-  if (subscription.isError) return <p role="alert">Não foi possível verificar os recursos do plano.</p>;
+  if (subscription.isError && subscription.data === undefined) return <p role="alert">Não foi possível verificar os recursos do plano.</p>;
   if (!has('catalog.combos')) return <section className="panel"><h2>{unavailableTitle}</h2><StandardPlanNotice feature="catalog.combos" /></section>;
   return (
     <FormPage

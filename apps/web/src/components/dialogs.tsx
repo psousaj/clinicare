@@ -289,11 +289,17 @@ export function NewFollowupDialog({ open, patientId, patients, combos, plans, ev
         if (!patientId) await navigate({ to: '/pacientes/$patientId', params: { patientId: patient } });
       }}
     >
-      {/* Sem combos nem planos aplicáveis, explica as funcionalidades que faltam (inclusive por exceção); eventos têm aviso próprio. */}
-      {/* Carregando ou com erro na assinatura, um único status/alerta; os dois avisos só aparecem com a assinatura carregada. */}
+      {/* Sem combos nem planos aplicáveis, explica as funcionalidades que faltam (inclusive por exceção); com só um dos dois, avisa só da parte que falta; eventos têm aviso próprio. */}
+      {/* Carregando ou com erro na assinatura, um único status/alerta; os demais avisos só aparecem com a assinatura carregada. */}
       {entitlementsPending || entitlementsError ? <StandardPlanNotice /> : (
         <>
           {!canApplyStandardOffers && <StandardPlanNotice feature={['followups', 'catalog.combos', 'catalog.clinical_plans']} />}
+          {canApplyStandardOffers && !canApplyCombos && (
+            <StandardPlanNotice feature={['followups', 'catalog.combos']} upsell="Combos estão disponíveis no Standard." unavailable="Combos não estão disponíveis para esta clínica." />
+          )}
+          {canApplyStandardOffers && !canApplyPlans && (
+            <StandardPlanNotice feature={['followups', 'catalog.clinical_plans']} upsell="Planos clínicos estão disponíveis no Standard." unavailable="Planos clínicos não estão disponíveis para esta clínica." />
+          )}
           {!canApplyEvents && <ProPlanNotice />}
         </>
       )}

@@ -10,8 +10,8 @@ import { useFeatureTitle } from '@/lib/entitlements';
 import { ProPlanNotice } from './ProPlanNotice';
 import { StandardPlanNotice } from './StandardPlanNotice';
 
-const exceptionText = 'Este recurso não está disponível para esta clínica. Fale com o suporte.';
 const unknownText = 'Este recurso não está disponível no momento.';
+const exceptionText = 'Este recurso não está disponível para esta clínica. Fale com o suporte.';
 const upsellStandard = /Combos, planos clínicos e acompanhamentos estão disponíveis no Standard/;
 const upsellPro = /Eventos, Procedimentos do evento e inscrições estão disponíveis no Pró/;
 
@@ -88,11 +88,32 @@ describe('avisos de plano', () => {
     expect(await screen.findByText(upsellPro)).toBeInTheDocument();
   });
 
-  it('sem a matriz de planos (erro) usa o texto neutro, sem upsell nem pedido de suporte', async () => {
+  it('o motivo vem de planFeatures: exceção é explicada mesmo sem a matriz de planos (erro)', async () => {
     stubApi({ subscription: () => withoutCatalog, plans: () => { throw new Error('falha'); } });
     renderWithRouter(<StandardPlanNotice feature="catalog.combos" />);
-    expect(await screen.findByRole('note')).toHaveTextContent(unknownText);
+    expect(await screen.findByRole('note')).toHaveTextContent(exceptionText);
     expect(screen.queryByText(upsellStandard)).not.toBeInTheDocument();
+  });
+
+  it('resposta sem planFeatures usa texto neutro, sem upsell e sem mandar falar com o suporte, e o título é "Recurso indisponível"', async () => {
+    const { planFeatures: _omitted, ...legacy } = subscriptionFor('free');
+    stubApi({ subscription: () => legacy, plans: () => plans });
+    renderWithRouter(<><StandardPlanNotice feature="catalog.combos" /><ProPlanNotice /><PanelTitle feature="events" planTitle="Recurso Pró" /></>);
+    expect(await screen.findByRole('heading', { name: 'Recurso indisponível' })).toBeInTheDocument();
+    expect(screen.getAllByRole('note')).toHaveLength(2);
+    for (const note of screen.getAllByRole('note')) expect(note).toHaveTextContent(unknownText);
+    expect(screen.queryByText(upsellStandard)).not.toBeInTheDocument();
+    expect(screen.queryByText(upsellPro)).not.toBeInTheDocument();
+    expect(screen.queryByText(exceptionText)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Conheça os planos' })).not.toBeInTheDocument();
+  });
+
+  it('o motivo não depende da matriz de planos nem a busca: nenhuma requisição a /api/saas/plans', async () => {
+    stubApi({ subscription: () => withoutCatalog, plans: () => new Promise(() => undefined) });
+    renderWithRouter(<StandardPlanNotice feature="catalog.combos" />);
+    expect(await screen.findByRole('note')).toHaveTextContent(exceptionText);
+    const urls = (fetch as unknown as { mock: { calls: [string][] } }).mock.calls.map(([url]) => url);
+    expect(urls).not.toContain('/api/saas/plans');
   });
 
   it('durante o carregamento da assinatura mostra verificação e nunca libera nem faz upsell', async () => {
@@ -100,13 +121,6 @@ describe('avisos de plano', () => {
     renderWithRouter(<StandardPlanNotice feature="catalog.combos" />);
     expect(await screen.findByRole('status')).toHaveTextContent('Verificando recursos do plano…');
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
-  });
-
-  it('durante o carregamento da matriz de planos mostra o texto neutro', async () => {
-    stubApi({ subscription: () => withoutCatalog, plans: () => new Promise(() => undefined) });
-    renderWithRouter(<StandardPlanNotice feature="catalog.combos" />);
-    expect(await screen.findByRole('note')).toHaveTextContent(unknownText);
-    expect(screen.queryByText(upsellStandard)).not.toBeInTheDocument();
   });
 
   it('Standard padrão não mostra aviso de combos e planos', async () => {
@@ -125,10 +139,10 @@ describe('avisos de plano', () => {
     renderWithRouter(<PanelTitle feature="events" planTitle="Recurso Pró" />);
     expect(await screen.findByRole('heading', { name: 'Recurso Pró' })).toBeInTheDocument();
     cleanup();
+    // Mesmo com a matriz de planos falhando, o plano efetivo da própria assinatura decide: Standard não inclui eventos.
     stubApi({ subscription: () => subscriptionFor('standard'), plans: () => { throw new Error('falha'); } });
     renderWithRouter(<PanelTitle feature="events" planTitle="Recurso Pró" />);
-    expect(await screen.findByRole('heading', { name: 'Recurso indisponível' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Recurso Pró' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Recurso Pró' })).toBeInTheDocument();
   });
 
   it('motivo misto: se parte do que falta não está no plano, mantém o upsell em vez da exceção', async () => {
@@ -152,6 +166,45 @@ describe('avisos de plano', () => {
     expect(await screen.findAllByText('Não foi possível verificar os recursos do plano.')).toHaveLength(1);
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
     expect(screen.queryByText('Verificando recursos do plano…')).not.toBeInTheDocument();
+  });
+
+  it('NewFollowupDialog com só os combos indisponíveis por exceção avisa de combos e mantém planos e eventos sem aviso', async () => {
+    stubApi({ subscription: () => subscriptionFor('pro', planEntitlements.pro.filter((feature) => feature !== 'catalog.combos')), plans: () => plans });
+    renderWithRouter(dialog);
+    expect(await screen.findByText('Combos não estão disponíveis para esta clínica.')).toBeInTheDocument();
+    expect(screen.getAllByRole('note')).toHaveLength(1);
+    expect(screen.queryByText(/Planos clínicos não estão disponíveis/)).not.toBeInTheDocument();
+    expect(screen.queryByText(upsellStandard)).not.toBeInTheDocument();
+    expect(screen.queryByText(exceptionText)).not.toBeInTheDocument();
+  });
+
+  it('NewFollowupDialog com só os planos clínicos indisponíveis por exceção avisa de planos e não de combos', async () => {
+    stubApi({ subscription: () => subscriptionFor('pro', planEntitlements.pro.filter((feature) => feature !== 'catalog.clinical_plans')), plans: () => plans });
+    renderWithRouter(dialog);
+    expect(await screen.findByText('Planos clínicos não estão disponíveis para esta clínica.')).toBeInTheDocument();
+    expect(screen.getAllByRole('note')).toHaveLength(1);
+    expect(screen.queryByText(/Combos não estão disponíveis/)).not.toBeInTheDocument();
+    expect(screen.queryByText(exceptionText)).not.toBeInTheDocument();
+  });
+
+  it('NewFollowupDialog com só combos por exceção, num plano sem eventos, mostra o aviso parcial e o upsell do Pró', async () => {
+    stubApi({ subscription: () => subscriptionFor('standard', planEntitlements.standard.filter((feature) => feature !== 'catalog.combos')), plans: () => plans });
+    renderWithRouter(dialog);
+    expect(await screen.findByText('Combos não estão disponíveis para esta clínica.')).toBeInTheDocument();
+    expect(await screen.findByText(upsellPro)).toBeInTheDocument();
+    expect(screen.getAllByRole('note')).toHaveLength(2);
+  });
+
+  it('NewFollowupDialog com um catálogo parcial não mostra avisos durante o carregamento nem no erro', async () => {
+    stubApi({ subscription: () => new Promise(() => undefined), plans: () => plans });
+    renderWithRouter(dialog);
+    expect(await screen.findAllByText('Verificando recursos do plano…')).toHaveLength(1);
+    expect(screen.queryByText(/não estão disponíveis para esta clínica/)).not.toBeInTheDocument();
+    cleanup();
+    stubApi({ subscription: () => { throw new Error('falha'); }, plans: () => plans });
+    renderWithRouter(dialog);
+    expect(await screen.findAllByText('Não foi possível verificar os recursos do plano.')).toHaveLength(1);
+    expect(screen.queryByText(/não estão disponíveis para esta clínica/)).not.toBeInTheDocument();
   });
 
   it('NewFollowupDialog no Free mostra os dois upsells (Standard e Pró)', async () => {

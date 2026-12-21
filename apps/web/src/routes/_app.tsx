@@ -5,7 +5,7 @@ import { QuickActions } from '@/components/QuickActions';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEntitlements } from '@/lib/entitlements';
+import { useEntitlements, useSaasSubscriptionPolling } from '@/lib/entitlements';
 import { accountQuery, professionalProfileQuery, saasSubscriptionQuery, useUpdateInitialPasswordChoice } from '@/lib/queries';
 
 const navigation = [
@@ -117,6 +117,7 @@ function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const account = useQuery(accountQuery);
   const { has } = useEntitlements();
+  useSaasSubscriptionPolling();
   const initialPasswordChoice = useUpdateInitialPasswordChoice();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });

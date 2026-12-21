@@ -57,7 +57,7 @@ export function SaasPlansPage() {
   const request = useRequestSaasPlan();
   const withdraw = useWithdrawSaasPlanRequest();
   if (plans.isPending || subscription.isPending) return <p role="status">Carregando planos…</p>;
-  if (plans.isError || subscription.isError) return <p role="alert">Não foi possível carregar os planos.</p>;
+  if (plans.isError || subscription.data === undefined) return <p role="alert">Não foi possível carregar os planos.</p>;
 
   const { effectivePlan, subscription: current, pendingRequest } = subscription.data;
   const hasPaidLink = !!current && current.status !== 'inactive';
