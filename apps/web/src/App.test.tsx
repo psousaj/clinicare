@@ -4,9 +4,11 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { paragraph, testDocx } from './components/contract-editor/test-docx';
+import { CONTRACT_VARIABLES } from './components/contract-editor/variables';
 import { sha256Hex } from './lib/sha256';
 import { createAppRouter, createQueryClient } from './router';
-import { subscriptionFor } from './test-subscription';
+import { planEntitlements, subscriptionFor } from './test-subscription';
 
 // O editor Eigenpal real não roda no jsdom: o componente lazy vira um stub que expõe a mesma API.
 const docxEditor = vi.hoisted(() => ({
@@ -604,6 +606,171 @@ describe('Contract edit and versions', () => {
     expect(leave()).toBe(false);
     docxEditor.api.hasUnsavedChanges.mockReturnValue(true);
     expect(leave()).toBe(true);
+  });
+
+  it('asks before following an in-app link with unsaved editor changes and stays when cancelled', async () => {
+    routes['GET /api/contracts'] = () => [contract()];
+    docxEditor.api.hasUnsavedChanges.mockReturnValue(true);
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const user = userEvent.setup();
+    const router = renderAt('/contratos/c1');
+    await waitFor(() => expect(screen.getByRole('button', { name: /nome do paciente/i })).toBeEnabled());
+    await user.click(screen.getByRole('link', { name: 'Cancelar' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith('Há alterações não salvas no editor. Sair mesmo assim?'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(router.state.location.pathname).toBe('/contratos/c1');
+    expect(screen.getByRole('heading', { name: 'Editor visual' })).toBeInTheDocument();
+    expect(screen.getByTestId('docx-editor')).toBeInTheDocument();
+
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole('link', { name: 'Cancelar' }));
+    expect(await screen.findByRole('heading', { name: 'Contratos', level: 2 })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/contratos');
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows an in-app link without asking when the editor has no unsaved changes', async () => {
+    routes['GET /api/contracts'] = () => [contract()];
+    const confirm = vi.spyOn(window, 'confirm');
+    const user = userEvent.setup();
+    const router = renderAt('/contratos/c1');
+    await waitFor(() => expect(screen.getByRole('button', { name: /nome do paciente/i })).toBeEnabled());
+    await user.click(screen.getByRole('link', { name: 'Cancelar' }));
+    expect(await screen.findByRole('heading', { name: 'Contratos', level: 2 })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/contratos');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  function editorSaveRoutes() {
+    routes['GET /api/contracts'] = () => [contract()];
+    routes['GET /api/contracts/placeholders'] = () => CONTRACT_VARIABLES.map((variable) => variable.key);
+    routes['POST /api/contracts/c1/draft/presign'] = () => ({ objectKey: 'typed-docx', uploadUrl: 'https://storage.example/typed-upload' });
+    routes['PUT https://storage.example/typed-upload'] = () => ({});
+    routes['PUT /api/contracts/c1/draft'] = () => ({});
+  }
+  const draftPut = () => calls.find((call) => call.url === '/api/contracts/c1/draft' && call.method === 'PUT');
+
+  it('enables a known variable typed by hand in the document and saves the draft with it', async () => {
+    editorSaveRoutes();
+    docxEditor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('Nome: {patient.name}. CPF: {patient.', 'cpf}') + paragraph('{#plan.procedures}☒ {.}{/plan.procedures}') }, { deflate: true }));
+    const user = userEvent.setup();
+    renderAt('/contratos/c1');
+    const variable = await screen.findByRole('button', { name: /nome do paciente/i });
+    await waitFor(() => expect(variable).toBeEnabled());
+    await user.click(variable);
+    expect(screen.getByRole('checkbox', { name: '{patient.cpf}' })).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    await waitFor(() => expect(draftPut()?.body).toMatchObject({
+      allowedPlaceholders: ['patient.name', 'patient.cpf', 'plan.procedures'],
+      contexts: { patient: { enabled: true, required: false }, plan: { enabled: true, required: false }, clinic: { enabled: false, required: false } },
+    }));
+    expect(await screen.findByText('Variáveis habilitadas neste contrato: CPF do paciente {patient.cpf}, Procedimentos do plano {plan.procedures}.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: '{patient.cpf}' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '{plan.procedures}' })).toBeChecked();
+    expect(screen.getByRole('button', { name: /cpf do paciente, já permitida/i })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(docxEditor.api.markSaved).toHaveBeenCalled());
+  });
+
+  it('blocks saving a document with unknown typed variables, focuses the summary and lists the valid ones', async () => {
+    editorSaveRoutes();
+    docxEditor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{paciente.nome} e {patient.cpf}'), 'word/footer1.xml': '<w:ftr><w:t>{clinica}</w:t></w:ftr>' }));
+    const user = userEvent.setup();
+    renderAt('/contratos/c1');
+    await waitFor(() => expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    const summary = await screen.findByRole('alert');
+    expect(summary).toHaveTextContent('Rascunho não salvo: estas variáveis não existem no sistema.');
+    await waitFor(() => expect(summary).toHaveFocus());
+    // Só o resumo é anunciado; as listas ficam no grupo nomeado por ele.
+    expect(within(summary).queryByRole('list')).not.toBeInTheDocument();
+    const group = screen.getByRole('group', { name: 'Rascunho não salvo: estas variáveis não existem no sistema.' });
+    expect(within(within(group).getByRole('list', { name: 'Variáveis inválidas' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['{paciente.nome}', '{clinica}']);
+    expect(within(within(group).getByRole('list', { name: 'Variáveis válidas' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(CONTRACT_VARIABLES.map((variable) => `{${variable.key}}`));
+    expect(calls.some((call) => call.url === '/api/contracts/c1/draft/presign')).toBe(false);
+    expect(draftPut()).toBeUndefined();
+    expect(docxEditor.api.markSaved).not.toHaveBeenCalled();
+    // A variável conhecida não é habilitada enquanto o salvamento está bloqueado.
+    expect(screen.getByRole('checkbox', { name: '{patient.cpf}' })).not.toBeChecked();
+
+    docxEditor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{patient.name}') }));
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    await waitFor(() => expect(draftPut()?.body).toMatchObject({ allowedPlaceholders: ['patient.name'] }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('only shows the enabled-variable notice after the API accepts the draft', async () => {
+    editorSaveRoutes();
+    routes['PUT /api/contracts/c1/draft'] = () => ({ status: 400, body: { error: 'Draft recusado pela API.' } });
+    docxEditor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{patient.cpf}') }));
+    const user = userEvent.setup();
+    renderAt('/contratos/c1');
+    await waitFor(() => expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    // O pedido já sai com a variável habilitada...
+    await waitFor(() => expect(draftPut()?.body).toMatchObject({ allowedPlaceholders: ['patient.cpf'] }));
+    expect(await screen.findByText('Draft recusado pela API.')).toBeInTheDocument();
+    // ...mas sem a confirmação da API não há aviso de que foi habilitada. Texto exato: toasts de testes
+    // anteriores podem continuar na tela (o estado do Sonner é global).
+    expect(screen.queryByText('Variável habilitada neste contrato: CPF do paciente {patient.cpf}.')).not.toBeInTheDocument();
+    expect(docxEditor.api.markSaved).not.toHaveBeenCalled();
+
+    routes['PUT /api/contracts/c1/draft'] = () => ({});
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    await waitFor(() => expect(docxEditor.api.markSaved).toHaveBeenCalled());
+    // Na segunda vez a variável já estava permitida: o pedido sai com ela, sem novo aviso.
+    expect(screen.queryByText('Variável habilitada neste contrato: CPF do paciente {patient.cpf}.')).not.toBeInTheDocument();
+  });
+
+  it('does not check typed variables without contracts.generation, where the API ignores them', async () => {
+    editorSaveRoutes();
+    routes['GET /api/saas/subscription'] = () => subscriptionFor('pro', planEntitlements.pro.filter((key) => key !== 'contracts.generation'));
+    docxEditor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{paciente.nome} e {patient.cpf}') }));
+    const user = userEvent.setup();
+    renderAt('/contratos/c1');
+    await waitFor(() => expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    await waitFor(() => expect(draftPut()?.body).toMatchObject({ allowedPlaceholders: [] }));
+    await waitFor(() => expect(docxEditor.api.markSaved).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Variável habilitada neste contrato: CPF do paciente {patient.cpf}.')).not.toBeInTheDocument();
+  });
+
+  it('saves the draft and leaves validation to the API when the editor DOCX cannot be read', async () => {
+    editorSaveRoutes();
+    docxEditor.api.save.mockResolvedValue(new TextEncoder().encode('{paciente.nome} não é um DOCX').buffer);
+    const user = userEvent.setup();
+    renderAt('/contratos/c1');
+    await waitFor(() => expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    await waitFor(() => expect(draftPut()?.body).toMatchObject({ allowedPlaceholders: [] }));
+    expect(calls.some((call) => call.method === 'PUT' && call.url === 'https://storage.example/typed-upload')).toBe(true);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(docxEditor.api.markSaved).toHaveBeenCalled());
+  });
+
+  it('clears the unknown-variable alert when saving again and when another DOCX reopens the editor', async () => {
+    const original = new File(['docx original H0'], 'original.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+    const { state, user, h0 } = await renderWithDraft(original);
+    const unknownDocx = await testDocx({ 'word/document.xml': paragraph('{paciente.nome}') });
+    const blocked = async () => {
+      docxEditor.api.save.mockResolvedValue(unknownDocx);
+      await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+      expect(await screen.findByRole('alert')).toHaveTextContent('Rascunho não salvo: esta variável não existe no sistema.');
+    };
+
+    await blocked();
+    docxEditor.api.save.mockRejectedValue(new Error('Falha ao gerar o DOCX.'));
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    expect(await screen.findByText('Falha ao gerar o DOCX.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await blocked();
+    await user.upload(screen.getByLabelText('Arquivo .docx'), new File(['outro docx'], 'outro.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+    await user.click(screen.getByRole('button', { name: /salvar docx/i }));
+    await waitFor(() => expect(state.draftHash).not.toBe(h0));
+    await waitFor(() => expect(docxEditor.mounts).toBe(2));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('opens the saved draft bytes in the editor', async () => {

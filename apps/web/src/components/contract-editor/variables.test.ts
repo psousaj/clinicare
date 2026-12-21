@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONTRACT_VARIABLES, enableVariable, variableSnippet, type ContextConfiguration } from './variables';
+import { CONTRACT_VARIABLES, checkTemplateVariables, enableVariable, extractTemplateVariables, templateXmlText, variableSnippet, type ContextConfiguration } from './variables';
 
 const off = { enabled: false, required: false };
 const contexts = (overrides: ContextConfiguration = {}): ContextConfiguration => ({
@@ -50,5 +50,30 @@ describe('contract editor variables', () => {
   it('ignores unknown keys', () => {
     const state = { contexts: contexts(), allowed: [] };
     expect(enableVariable(state, 'patient.address')).toBe(state);
+  });
+});
+
+describe('typed template variables', () => {
+  it('normalizes tags like the API: loop markers, inner spaces, split runs and duplicates', () => {
+    const xml = [
+      '<w:p><w:r><w:t>Paciente: {patient.name}, CPF { patient.cpf }</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>{#plan.procedures}☒ {.}{/plan.procedures}</w:t></w:r><w:r><w:t>{^plan.procedures}nenhum{/plan.procedures}</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>{clinic.</w:t></w:r><w:r><w:t>name} e {patient.name}</w:t></w:r></w:p>',
+    ].join('');
+    expect(extractTemplateVariables(xml)).toEqual(['patient.name', 'patient.cpf', 'plan.procedures', 'clinic.name']);
+  });
+
+  it('decodes XML entities and ignores what the API does not read as a tag', () => {
+    expect(extractTemplateVariables('<w:t>R$ {valor} &amp; {paciente.nome}</w:t><w:t>{ } {1abc} {com espaço} {.}</w:t>')).toEqual(['valor', 'paciente.nome']);
+    expect(templateXmlText('<w:t>a &lt;b&gt; &quot;c&quot; &#x27;d&#x27;</w:t>\n<w:t>  e</w:t>')).toBe('a <b> "c" \'d\' e');
+    expect(extractTemplateVariables('<w:t>Sem variáveis.</w:t>')).toEqual([]);
+  });
+
+  it('separates known variables still to enable from unknown tags', () => {
+    expect(checkTemplateVariables(['patient.name', 'patient.cpf', 'paciente.nome', 'plan.procedures'], ['patient.name'])).toEqual({
+      toEnable: ['patient.cpf', 'plan.procedures'],
+      unknown: ['paciente.nome'],
+    });
+    expect(checkTemplateVariables(['patient.name'], ['patient.name'])).toEqual({ toEnable: [], unknown: [] });
   });
 });

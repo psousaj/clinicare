@@ -33,3 +33,34 @@ export function enableVariable(state: VariableConfiguration, key: string): Varia
     allowed: state.allowed.includes(key) ? state.allowed : [...state.allowed, key],
   };
 }
+
+/** Texto visível de um XML do DOCX, como `xmlText` da API: sem as tags (une o placeholder partido em vários runs). */
+export function templateXmlText(xml: string): string {
+  return xml.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
+}
+
+/**
+ * Variáveis entre chaves do documento, normalizadas e sem repetição, na ordem em que aparecem. Espelha
+ * `extractTags` e a normalização de `validateDocxPlaceholders` da API: `{#plan.procedures}`, `{^…}` e
+ * `{/plan.procedures}` viram `plan.procedures`, e `{.}` (item do laço) não é variável.
+ */
+export function extractTemplateVariables(xml: string): string[] {
+  const keys = new Set<string>();
+  for (const match of templateXmlText(xml).matchAll(/{\s*([#^/]?)\s*([a-zA-Z][a-zA-Z0-9_.]*)\s*}/g)) keys.add(match[2]!);
+  return [...keys];
+}
+
+export type TemplateVariableCheck = {
+  /** Variáveis conhecidas que o documento usa e ainda não estão permitidas. */
+  toEnable: string[];
+  /** Tags que não são variáveis do sistema: a API recusa o DOCX com elas. */
+  unknown: string[];
+};
+
+export function checkTemplateVariables(keys: string[], allowed: string[]): TemplateVariableCheck {
+  const known = new Set(CONTRACT_VARIABLES.map((variable) => variable.key));
+  return {
+    toEnable: keys.filter((key) => known.has(key) && !allowed.includes(key)),
+    unknown: keys.filter((key) => !known.has(key)),
+  };
+}

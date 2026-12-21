@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useBlocker } from '@tanstack/react-router';
 import { ArrowLeft, Check, FileUp, RotateCw, Save, Upload } from 'lucide-react';
-import { Component, lazy, Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
 import type { ContractDocxEditorApi } from '@/components/contract-editor/ContractDocxEditor';
-import { CONTRACT_VARIABLES, enableVariable, variableSnippet } from '@/components/contract-editor/variables';
+import { readDocxTemplateXml } from '@/components/contract-editor/docx-text';
+import { CONTRACT_VARIABLES, checkTemplateVariables, enableVariable, extractTemplateVariables, variableSnippet } from '@/components/contract-editor/variables';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -19,6 +20,8 @@ import { sha256Hex } from '@/lib/sha256';
 const ContractDocxEditor = lazy(() => import('@/components/contract-editor/ContractDocxEditor'));
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DISCARD_EDITOR_CHANGES = 'Importar outro arquivo descarta as alterações não salvas no editor. Continuar?';
+const LEAVE_EDITOR_CHANGES = 'Há alterações não salvas no editor. Sair mesmo assim?';
+const variableLabel = (key: string) => CONTRACT_VARIABLES.find((variable) => variable.key === key)?.label ?? key;
 
 export type ContractMetadata = { title: string; kind: Contract['kind']; procedureId: string | null; comboId: string | null; active?: boolean };
 
@@ -177,6 +180,15 @@ function ContractDraftPanel({ contract }: { contract: Contract }) {
     return () => window.removeEventListener('beforeunload', handler);
   }, [canEdit]);
 
+  // Navegação dentro do app (links, voltar/avançar) com edições não salvas: confirma antes de sair. O aviso
+  // de recarregar/fechar a aba é só o `beforeunload` acima (`enableBeforeUnload: false`), sem aviso em dobro.
+  // Mudar só a busca ou o hash mantém esta página e o editor montados, então não pergunta.
+  const confirmLeave = useCallback(({ current, next }: { current: { pathname: string }; next: { pathname: string } }) => {
+    if (current.pathname === next.pathname || !editorRef.current?.hasUnsavedChanges()) return false;
+    return !window.confirm(LEAVE_EDITOR_CHANGES);
+  }, []);
+  useBlocker({ shouldBlockFn: confirmLeave, enableBeforeUnload: false, disabled: !canEdit });
+
   function importDocx() {
     if (!file) return;
     // Salvar um DOCX importado reabre o editor com ele: confirma antes de descartar as edições.
@@ -191,6 +203,26 @@ function ContractDraftPanel({ contract }: { contract: Contract }) {
     setAllowed(next.allowed);
   };
 
+  // Salva o DOCX do editor habilitando antes as variáveis conhecidas que foram digitadas à mão no documento.
+  // A configuração muda já, porque o pedido precisa dela; o aviso só sai quando a API aceita o rascunho.
+  function saveFromEditor(file: File, typedVariables: string[], callbacks: { onError: () => void }) {
+    const next = typedVariables.reduce(enableVariable, { contexts, allowed });
+    if (typedVariables.length) {
+      setContexts(next.contexts);
+      setAllowed(next.allowed);
+    }
+    saveDraft.mutate(
+      { id: contract.id, file, contexts: next.contexts, allowedPlaceholders: next.allowed, requiredPlaceholders: required },
+      {
+        onSuccess: () => {
+          editorRef.current?.markSaved();
+          if (typedVariables.length) toast.info(`${typedVariables.length === 1 ? 'Variável habilitada' : 'Variáveis habilitadas'} neste contrato: ${typedVariables.map((key) => `${variableLabel(key)} {${key}}`).join(', ')}.`);
+        },
+        onError: callbacks.onError,
+      },
+    );
+  }
+
   return (
     <>
     {canEdit && (
@@ -199,12 +231,10 @@ function ContractDraftPanel({ contract }: { contract: Contract }) {
         allowed={allowed}
         saving={saveDraft.isPending}
         canSave={!canGenerate || placeholders.length > 0}
+        checkVariables={canGenerate}
         onVariableInserted={markVariable}
         editorRef={editorRef}
-        onSave={(file, callbacks) => saveDraft.mutate(
-          { id: contract.id, file, contexts, allowedPlaceholders: allowed, requiredPlaceholders: required },
-          { onSuccess: () => editorRef.current?.markSaved(), onError: callbacks.onError },
-        )}
+        onSave={saveFromEditor}
       />
     )}
     <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -313,20 +343,34 @@ type VisualEditorProps = {
   allowed: string[];
   saving: boolean;
   canSave: boolean;
+  /**
+   * Confere as variáveis digitadas antes de salvar. Só com `contracts.generation`: sem ele a API não valida
+   * as variáveis nem guarda a configuração, então não há o que bloquear nem habilitar.
+   */
+  checkVariables: boolean;
   onVariableInserted: (key: string) => void;
-  onSave: (file: File, callbacks: { onError: () => void }) => void;
+  /** `typedVariables`: variáveis conhecidas que o documento usa e ainda não estão permitidas. */
+  onSave: (file: File, typedVariables: string[], callbacks: { onError: () => void }) => void;
   /** Recebe o editor montado (ou null) para o painel consultar alterações não salvas. */
   editorRef: RefObject<ContractDocxEditorApi | null>;
 };
 
 // Editor DOCX no navegador + painel "Variáveis". Salvar serializa o documento e reutiliza o upload do draft.
-function ContractVisualEditor({ contract, allowed, saving, canSave, onVariableInserted, onSave, editorRef }: VisualEditorProps) {
+function ContractVisualEditor({ contract, allowed, saving, canSave, checkVariables, onVariableInserted, onSave, editorRef }: VisualEditorProps) {
   const [editorApi, setEditorApi] = useState<ContractDocxEditorApi | null>(null);
   useEffect(() => {
     editorRef.current = editorApi;
     return () => { editorRef.current = null; };
   }, [editorApi, editorRef]);
   const [serializing, setSerializing] = useState(false);
+  // Tags digitadas que não são variáveis do sistema: bloqueiam o salvamento até serem corrigidas.
+  const [unknownTags, setUnknownTags] = useState<string[]>([]);
+  const unknownSummaryId = useId();
+  const unknownSummaryRef = useRef<HTMLParagraphElement>(null);
+  // Leva o foco ao aviso a cada salvamento bloqueado (cada bloqueio é uma lista nova).
+  useEffect(() => {
+    if (unknownTags.length) unknownSummaryRef.current?.focus();
+  }, [unknownTags]);
   // `sourceHash` é o draft que abriu o editor e `shownHash`, o DOCX que ele exibe agora (o aberto ou o último
   // salvo por ele). `pendingHash` é o salvamento em andamento. Se o draft do servidor for o exibido ou o pendente,
   // o editor não recarrega (mantém cursor e histórico); qualquer outro hash (DOCX importado, inclusive o mesmo
@@ -346,6 +390,8 @@ function ContractVisualEditor({ contract, allowed, saving, canSave, onVariableIn
     setShownHash(latestHash);
     setGeneration((value) => value + 1);
     setEditorApi(null);
+    // Outro documento aberto: o aviso sobre variáveis do anterior não vale mais.
+    setUnknownTags([]);
   }
   const source = useQuery(contractDraftDocxQuery(contract.id, sourceHash));
   const ready = editorApi !== null && source.isSuccess;
@@ -361,13 +407,22 @@ function ContractVisualEditor({ contract, allowed, saving, canSave, onVariableIn
   async function save() {
     if (!editorApi) return;
     setSerializing(true);
+    setUnknownTags([]);
     try {
       const bytes = await editorApi.save();
       if (!bytes) throw new Error('O editor ainda está abrindo o documento. Tente de novo em instantes.');
+      // Variáveis digitadas à mão: lidas das mesmas partes do DOCX que a API valida. Se o DOCX não puder
+      // ser lido aqui (`null`), a validação da API ao salvar continua valendo.
+      const xml = checkVariables ? await readDocxTemplateXml(bytes) : null;
+      const typed = xml === null ? { toEnable: [], unknown: [] } : checkTemplateVariables(extractTemplateVariables(xml), allowed);
+      if (typed.unknown.length) {
+        setUnknownTags(typed.unknown);
+        return;
+      }
       const file = new File([bytes], `${contract.title.trim() || 'contrato'}.docx`, { type: DOCX_TYPE });
       const hash = await sha256Hex(file);
       setPendingHash(hash);
-      onSave(file, { onError: () => setPendingHash(null) });
+      onSave(file, typed.toEnable, { onError: () => setPendingHash(null) });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Não foi possível gerar o DOCX do editor.');
     } finally {
@@ -391,6 +446,22 @@ function ContractVisualEditor({ contract, allowed, saving, canSave, onVariableIn
           <Save /> {saving || serializing ? 'Salvando rascunho…' : 'Salvar rascunho'}
         </Button>
       </div>
+      {unknownTags.length > 0 && (
+        <div role="group" aria-labelledby={unknownSummaryId} className="grid gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          <p id={unknownSummaryId} ref={unknownSummaryRef} role="alert" tabIndex={-1} className="m-0 rounded-sm font-medium text-destructive outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            Rascunho não salvo: {unknownTags.length === 1 ? 'esta variável não existe' : 'estas variáveis não existem'} no sistema.
+          </p>
+          <ul role="list" className="m-0 flex flex-wrap gap-1.5 p-0" aria-label="Variáveis inválidas">
+            {unknownTags.map((tag) => <li key={tag} className="list-none"><code className="inline-block max-w-full rounded border border-destructive/30 bg-background px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]">{`{${tag}}`}</code></li>)}
+          </ul>
+          <p className="m-0 text-muted-foreground">
+            Corrija ou apague no documento e salve de novo. Use uma das variáveis válidas, de preferência pelo painel Variáveis:
+          </p>
+          <ul role="list" className="m-0 flex flex-wrap gap-1.5 p-0" aria-label="Variáveis válidas">
+            {CONTRACT_VARIABLES.map((variable) => <li key={variable.key} className="list-none"><code className="rounded border border-border bg-background px-1.5 py-0.5 text-xs text-[var(--deep)]">{`{${variable.key}}`}</code></li>)}
+          </ul>
+        </div>
+      )}
       <div className="contract-editor-layout">
         <div className="contract-editor-frame" onKeyDown={blockImplicitSubmit}>
           {source.isError ? (
