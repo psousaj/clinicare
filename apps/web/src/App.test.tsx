@@ -14,7 +14,8 @@ import { planEntitlements, subscriptionFor } from './test-subscription';
 const docxEditor = vi.hoisted(() => ({
   api: {
     insert: vi.fn((_text: string) => true),
-    save: vi.fn(async (): Promise<ArrayBuffer | null> => new ArrayBuffer(8)),
+    // `editorDocx` só é lido na chamada, depois que o `beforeEach` o montou.
+    save: vi.fn(async (): Promise<ArrayBuffer | null> => editorDocx),
     hasUnsavedChanges: vi.fn(() => false),
     markSaved: vi.fn(),
   },
@@ -39,11 +40,14 @@ type Handler = (init: RequestInit | undefined) => unknown;
 const marina = { _id: 'p1', fullName: 'Marina Alves', phone: '11999990000', email: null, notes: null, createdAt: '2026-09-29T10:00:00Z' };
 let routes: Record<string, Handler>;
 let calls: { url: string; method: string; body: unknown }[];
+// DOCX válido e sem variáveis que o editor stub devolve em `save()` por padrão.
+let editorDocx: ArrayBuffer;
 
-beforeEach(() => {
+beforeEach(async () => {
   calls = [];
+  editorDocx = await testDocx({ 'word/document.xml': paragraph('Contrato sem variáveis.') });
   docxEditor.api.insert.mockReset().mockReturnValue(true);
-  docxEditor.api.save.mockReset().mockResolvedValue(new ArrayBuffer(8));
+  docxEditor.api.save.mockReset().mockResolvedValue(editorDocx);
   docxEditor.api.hasUnsavedChanges.mockReset().mockReturnValue(false);
   docxEditor.api.markSaved.mockReset();
   docxEditor.sources = [];
@@ -503,7 +507,7 @@ describe('Contract edit and versions', () => {
   it('keeps the editor mounted after its own save and reopens it when the original DOCX is imported again', async () => {
     const original = new File(['docx original H0'], 'original.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
     const { state, user, h0 } = await renderWithDraft(original);
-    const h1 = await sha256Hex(new File([new ArrayBuffer(8)], 'editor.docx'));
+    const h1 = await sha256Hex(new File([editorDocx], 'editor.docx'));
     expect(h1).not.toBe(h0);
 
     await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
@@ -554,7 +558,7 @@ describe('Contract edit and versions', () => {
     await waitFor(() => expect(calls.find((call) => call.url === '/api/contracts/c1/draft' && call.method === 'PUT')?.body).toMatchObject({
       objectKey: 'editor-docx',
       contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      size: 8,
+      size: editorDocx.byteLength,
       allowedPlaceholders: ['patient.name'],
       contexts: { patient: { enabled: true, required: false } },
     }));
@@ -736,27 +740,98 @@ describe('Contract edit and versions', () => {
     expect(screen.queryByText('Variável habilitada neste contrato: CPF do paciente {patient.cpf}.')).not.toBeInTheDocument();
   });
 
-  it('saves the draft and leaves validation to the API when the editor DOCX cannot be read', async () => {
+  const unreadableMessage = 'Não foi possível verificar o documento gerado pelo editor. Tente salvar de novo; se persistir, baixe a versão do editor e importe-a pelo campo Arquivo .docx.';
+  const unreadableDocx = () => new TextEncoder().encode('{paciente.nome} não é um DOCX').buffer;
+
+  it('blocks saving and focuses the alert when the editor DOCX cannot be read to check variables', async () => {
     editorSaveRoutes();
-    docxEditor.api.save.mockResolvedValue(new TextEncoder().encode('{paciente.nome} não é um DOCX').buffer);
+    docxEditor.api.save.mockResolvedValue(unreadableDocx());
+    const user = userEvent.setup();
+    renderAt('/contratos/c1');
+    await waitFor(() => expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    const summary = await screen.findByRole('alert');
+    expect(summary).toHaveTextContent(unreadableMessage);
+    await waitFor(() => expect(summary).toHaveFocus());
+    expect(calls.some((call) => call.url === '/api/contracts/c1/draft/presign')).toBe(false);
+    expect(calls.some((call) => call.url === 'https://storage.example/typed-upload')).toBe(false);
+    expect(draftPut()).toBeUndefined();
+    expect(docxEditor.api.markSaved).not.toHaveBeenCalled();
+    // Nada ficou pendente: o botão volta a salvar e o próximo DOCX legível sai e é confirmado normalmente.
+    expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled();
+    docxEditor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{patient.name}') }));
+    await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+    await waitFor(() => expect(draftPut()?.body).toMatchObject({ allowedPlaceholders: ['patient.name'] }));
+    await waitFor(() => expect(docxEditor.api.markSaved).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('downloads exactly the bytes the editor generated from the unreadable-DOCX alert', async () => {
+    editorSaveRoutes();
+    const generated = unreadableDocx();
+    docxEditor.api.save.mockResolvedValue(generated);
+    // jsdom não implementa object URLs nem download: os dois são simulados e registrados.
+    const created: Blob[] = [];
+    const revoked: string[] = [];
+    const urlDescriptors = { create: Object.getOwnPropertyDescriptor(URL, 'createObjectURL'), revoke: Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL') };
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: (blob: Blob) => { created.push(blob); return 'blob:editor-docx'; } });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: (url: string) => { revoked.push(url); } });
+    const clicked: { href: string; download: string; attached: boolean }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ href: this.href, download: this.download, attached: this.isConnected });
+    });
+    try {
+      const user = userEvent.setup();
+      renderAt('/contratos/c1');
+      await waitFor(() => expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
+      const summary = await screen.findByRole('alert');
+      await waitFor(() => expect(summary).toHaveFocus());
+      const group = screen.getByRole('group', { name: unreadableMessage });
+      await user.click(within(group).getByRole('button', { name: 'Baixar versão do editor' }));
+
+      expect(clicked).toEqual([{ href: 'blob:editor-docx', download: 'Contrato padrão.docx', attached: true }]);
+      expect(created).toHaveLength(1);
+      expect(created[0].type).toBe('application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      expect(new Uint8Array(await created[0].arrayBuffer())).toEqual(new Uint8Array(generated));
+      await waitFor(() => expect(revoked).toEqual(['blob:editor-docx']));
+      expect(document.querySelector('a[href="blob:editor-docx"]')).toBeNull();
+      // Baixar não salva nada nem tira o aviso da tela.
+      expect(draftPut()).toBeUndefined();
+      expect(screen.getByRole('alert')).toHaveTextContent(unreadableMessage);
+    } finally {
+      for (const [key, descriptor] of [['createObjectURL', urlDescriptors.create], ['revokeObjectURL', urlDescriptors.revoke]] as const) {
+        if (descriptor) Object.defineProperty(URL, key, descriptor);
+        else Reflect.deleteProperty(URL, key);
+      }
+    }
+  });
+
+  it('sends an unreadable editor DOCX without contracts.generation and leaves validation to the API', async () => {
+    editorSaveRoutes();
+    routes['GET /api/saas/subscription'] = () => subscriptionFor('pro', planEntitlements.pro.filter((key) => key !== 'contracts.generation'));
+    docxEditor.api.save.mockResolvedValue(unreadableDocx());
     const user = userEvent.setup();
     renderAt('/contratos/c1');
     await waitFor(() => expect(screen.getByRole('button', { name: /salvar rascunho/i })).toBeEnabled());
     await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
     await waitFor(() => expect(draftPut()?.body).toMatchObject({ allowedPlaceholders: [] }));
     expect(calls.some((call) => call.method === 'PUT' && call.url === 'https://storage.example/typed-upload')).toBe(true);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => expect(docxEditor.api.markSaved).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('clears the unknown-variable alert when saving again and when another DOCX reopens the editor', async () => {
+  it.each([
+    ['unknown-variable', async () => testDocx({ 'word/document.xml': paragraph('{paciente.nome}') }), 'Rascunho não salvo: esta variável não existe no sistema.'],
+    ['unreadable-DOCX', async () => unreadableDocx(), unreadableMessage],
+  ])('clears the %s alert when saving again and when another DOCX reopens the editor', async (_kind, blockingDocx, message) => {
     const original = new File(['docx original H0'], 'original.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
     const { state, user, h0 } = await renderWithDraft(original);
-    const unknownDocx = await testDocx({ 'word/document.xml': paragraph('{paciente.nome}') });
+    const blockingBytes = await blockingDocx();
     const blocked = async () => {
-      docxEditor.api.save.mockResolvedValue(unknownDocx);
+      docxEditor.api.save.mockResolvedValue(blockingBytes);
       await user.click(screen.getByRole('button', { name: /salvar rascunho/i }));
-      expect(await screen.findByRole('alert')).toHaveTextContent('Rascunho não salvo: esta variável não existe no sistema.');
+      expect(await screen.findByRole('alert')).toHaveTextContent(message);
     };
 
     await blocked();

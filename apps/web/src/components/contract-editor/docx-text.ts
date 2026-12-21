@@ -15,8 +15,8 @@ export type ReadDocxOptions = { maxUncompressedBytes?: number };
 /**
  * XML das partes com variáveis, unidas por quebra de linha. `null` quando os bytes não são um DOCX que
  * dê para ler aqui (ZIP inválido, truncado ou ZIP64, entrada cifrada, compressão diferente de deflate,
- * deflate corrompido, partes acima de `maxUncompressedBytes` ou sem `word/document.xml`): nesse caso
- * quem decide é a validação da API ao salvar.
+ * deflate corrompido, partes acima de `maxUncompressedBytes` ou sem `word/document.xml`): quem confere
+ * variáveis não deve enviar um documento que não conseguiu ler.
  */
 export async function readDocxTemplateXml(bytes: ArrayBuffer, options: ReadDocxOptions = {}): Promise<string | null> {
   let budget = options.maxUncompressedBytes ?? MAX_TEMPLATE_XML_BYTES;

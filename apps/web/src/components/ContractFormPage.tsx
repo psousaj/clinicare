@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useBlocker } from '@tanstack/react-router';
-import { ArrowLeft, Check, FileUp, RotateCw, Save, Upload } from 'lucide-react';
+import { ArrowLeft, Check, Download, FileUp, RotateCw, Save, Upload } from 'lucide-react';
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { toast } from 'sonner';
 import type { ContractDocxEditorApi } from '@/components/contract-editor/ContractDocxEditor';
@@ -355,6 +355,10 @@ type VisualEditorProps = {
   editorRef: RefObject<ContractDocxEditorApi | null>;
 };
 
+/** `bytes`: o DOCX que o editor gerou e o navegador não leu, guardado para o usuário baixá-lo. */
+type SaveBlock = { kind: 'unknown'; tags: string[] } | { kind: 'unreadable'; bytes: ArrayBuffer };
+const BLOCK_SUMMARY_CLASS = 'm-0 rounded-sm font-medium text-destructive outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50';
+
 // Editor DOCX no navegador + painel "Variáveis". Salvar serializa o documento e reutiliza o upload do draft.
 function ContractVisualEditor({ contract, allowed, saving, canSave, checkVariables, onVariableInserted, onSave, editorRef }: VisualEditorProps) {
   const [editorApi, setEditorApi] = useState<ContractDocxEditorApi | null>(null);
@@ -363,14 +367,15 @@ function ContractVisualEditor({ contract, allowed, saving, canSave, checkVariabl
     return () => { editorRef.current = null; };
   }, [editorApi, editorRef]);
   const [serializing, setSerializing] = useState(false);
-  // Tags digitadas que não são variáveis do sistema: bloqueiam o salvamento até serem corrigidas.
-  const [unknownTags, setUnknownTags] = useState<string[]>([]);
-  const unknownSummaryId = useId();
-  const unknownSummaryRef = useRef<HTMLParagraphElement>(null);
-  // Leva o foco ao aviso a cada salvamento bloqueado (cada bloqueio é uma lista nova).
+  // Salvamento bloqueado antes do envio: tags digitadas que não são variáveis do sistema, ou DOCX do editor
+  // que o navegador não conseguiu ler para conferi-las.
+  const [blocked, setBlocked] = useState<SaveBlock | null>(null);
+  const blockSummaryId = useId();
+  const blockSummaryRef = useRef<HTMLParagraphElement>(null);
+  // Leva o foco ao aviso a cada salvamento bloqueado (cada bloqueio é um objeto novo).
   useEffect(() => {
-    if (unknownTags.length) unknownSummaryRef.current?.focus();
-  }, [unknownTags]);
+    if (blocked) blockSummaryRef.current?.focus();
+  }, [blocked]);
   // `sourceHash` é o draft que abriu o editor e `shownHash`, o DOCX que ele exibe agora (o aberto ou o último
   // salvo por ele). `pendingHash` é o salvamento em andamento. Se o draft do servidor for o exibido ou o pendente,
   // o editor não recarrega (mantém cursor e histórico); qualquer outro hash (DOCX importado, inclusive o mesmo
@@ -390,11 +395,12 @@ function ContractVisualEditor({ contract, allowed, saving, canSave, checkVariabl
     setShownHash(latestHash);
     setGeneration((value) => value + 1);
     setEditorApi(null);
-    // Outro documento aberto: o aviso sobre variáveis do anterior não vale mais.
-    setUnknownTags([]);
+    // Outro documento aberto: o aviso de bloqueio do anterior não vale mais.
+    setBlocked(null);
   }
   const source = useQuery(contractDraftDocxQuery(contract.id, sourceHash));
   const ready = editorApi !== null && source.isSuccess;
+  const docxFileName = `${contract.title.trim() || 'contrato'}.docx`;
 
   function insert(key: string) {
     if (!editorApi?.insert(variableSnippet(key))) {
@@ -407,27 +413,48 @@ function ContractVisualEditor({ contract, allowed, saving, canSave, checkVariabl
   async function save() {
     if (!editorApi) return;
     setSerializing(true);
-    setUnknownTags([]);
+    setBlocked(null);
     try {
       const bytes = await editorApi.save();
       if (!bytes) throw new Error('O editor ainda está abrindo o documento. Tente de novo em instantes.');
-      // Variáveis digitadas à mão: lidas das mesmas partes do DOCX que a API valida. Se o DOCX não puder
-      // ser lido aqui (`null`), a validação da API ao salvar continua valendo.
-      const xml = checkVariables ? await readDocxTemplateXml(bytes) : null;
-      const typed = xml === null ? { toEnable: [], unknown: [] } : checkTemplateVariables(extractTemplateVariables(xml), allowed);
-      if (typed.unknown.length) {
-        setUnknownTags(typed.unknown);
-        return;
+      // Variáveis digitadas à mão: lidas das mesmas partes do DOCX que a API valida. Sem `checkVariables`
+      // nada é lido e a API valida o arquivo; com ele, um DOCX que o navegador não lê não é enviado.
+      let toEnable: string[] = [];
+      if (checkVariables) {
+        const xml = await readDocxTemplateXml(bytes);
+        if (xml === null) {
+          setBlocked({ kind: 'unreadable', bytes });
+          return;
+        }
+        const typed = checkTemplateVariables(extractTemplateVariables(xml), allowed);
+        if (typed.unknown.length) {
+          setBlocked({ kind: 'unknown', tags: typed.unknown });
+          return;
+        }
+        toEnable = typed.toEnable;
       }
-      const file = new File([bytes], `${contract.title.trim() || 'contrato'}.docx`, { type: DOCX_TYPE });
+      const file = new File([bytes], docxFileName, { type: DOCX_TYPE });
       const hash = await sha256Hex(file);
       setPendingHash(hash);
-      onSave(file, typed.toEnable, { onError: () => setPendingHash(null) });
+      onSave(file, toEnable, { onError: () => setPendingHash(null) });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Não foi possível gerar o DOCX do editor.');
     } finally {
       setSerializing(false);
     }
+  }
+
+  // Baixa os bytes exatos que o editor acabou de gerar, para importá-los de volta pelo campo Arquivo .docx.
+  function downloadEditorDocx(bytes: ArrayBuffer) {
+    const url = URL.createObjectURL(new Blob([bytes], { type: DOCX_TYPE }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = docxFileName;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    // Libera o object URL depois que o navegador já iniciou o download.
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   // O editor fica dentro do formulário de metadados: Enter num campo da barra do editor não pode submetê-lo.
@@ -446,13 +473,23 @@ function ContractVisualEditor({ contract, allowed, saving, canSave, checkVariabl
           <Save /> {saving || serializing ? 'Salvando rascunho…' : 'Salvar rascunho'}
         </Button>
       </div>
-      {unknownTags.length > 0 && (
-        <div role="group" aria-labelledby={unknownSummaryId} className="grid gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
-          <p id={unknownSummaryId} ref={unknownSummaryRef} role="alert" tabIndex={-1} className="m-0 rounded-sm font-medium text-destructive outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-            Rascunho não salvo: {unknownTags.length === 1 ? 'esta variável não existe' : 'estas variáveis não existem'} no sistema.
+      {blocked?.kind === 'unreadable' && (
+        <div role="group" aria-labelledby={blockSummaryId} className="grid justify-items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          <p id={blockSummaryId} ref={blockSummaryRef} role="alert" tabIndex={-1} className={BLOCK_SUMMARY_CLASS}>
+            Não foi possível verificar o documento gerado pelo editor. Tente salvar de novo; se persistir, baixe a versão do editor e importe-a pelo campo Arquivo .docx.
+          </p>
+          <Button type="button" variant="outline" size="sm" onClick={() => downloadEditorDocx(blocked.bytes)}>
+            <Download aria-hidden="true" /> Baixar versão do editor
+          </Button>
+        </div>
+      )}
+      {blocked?.kind === 'unknown' && (
+        <div role="group" aria-labelledby={blockSummaryId} className="grid gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm">
+          <p id={blockSummaryId} ref={blockSummaryRef} role="alert" tabIndex={-1} className={BLOCK_SUMMARY_CLASS}>
+            Rascunho não salvo: {blocked.tags.length === 1 ? 'esta variável não existe' : 'estas variáveis não existem'} no sistema.
           </p>
           <ul role="list" className="m-0 flex flex-wrap gap-1.5 p-0" aria-label="Variáveis inválidas">
-            {unknownTags.map((tag) => <li key={tag} className="list-none"><code className="inline-block max-w-full rounded border border-destructive/30 bg-background px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]">{`{${tag}}`}</code></li>)}
+            {blocked.tags.map((tag) => <li key={tag} className="list-none"><code className="inline-block max-w-full rounded border border-destructive/30 bg-background px-1.5 py-0.5 text-xs [overflow-wrap:anywhere]">{`{${tag}}`}</code></li>)}
           </ul>
           <p className="m-0 text-muted-foreground">
             Corrija ou apague no documento e salve de novo. Use uma das variáveis válidas, de preferência pelo painel Variáveis:
