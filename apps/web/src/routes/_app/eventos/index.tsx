@@ -6,7 +6,8 @@ import { ProPlanNotice } from '@/components/ProPlanNotice';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
-import { eventsQuery, saasSubscriptionQuery, useSaveEvent } from '@/lib/queries';
+import { eventsQuery, useSaveEvent } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
 import './events.css';
 
 export const Route = createFileRoute('/_app/eventos/')({ component: Events });
@@ -17,8 +18,7 @@ const civil = (value: string) => value.split('-').reverse().join('/');
 const initials = (name: string) => name.trim().split(/\s+/).filter(Boolean).filter((_, index, parts) => index === 0 || index === parts.length - 1).map((part) => part.charAt(0)).join('').toLocaleUpperCase('pt-BR');
 
 function Events() {
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canManageEvents = subscription.data?.effectivePlan === 'pro';
+  const canManageEvents = useEntitlements().has('events');
   const events = useQuery({ ...eventsQuery, enabled: canManageEvents });
   const save = useSaveEvent();
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);

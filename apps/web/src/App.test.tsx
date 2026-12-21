@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter, createQueryClient } from './router';
+import { subscriptionFor } from './test-subscription';
 
 type Handler = (init: RequestInit | undefined) => unknown;
 const marina = { _id: 'p1', fullName: 'Marina Alves', phone: '11999990000', email: null, notes: null, createdAt: '2026-09-29T10:00:00Z' };
@@ -16,7 +17,7 @@ beforeEach(() => {
   routes = {
     'GET /api/auth/get-session': () => ({ user: { id: 'u1', tenantId: 't1' } }),
     'GET /api/account/state': () => ({ kind: 'clinic' }),
-    'GET /api/saas/subscription': () => ({ effectivePlan: 'pro', subscription: { planId: 'pro', status: 'active', startedAt: '2026-01-01T00:00:00Z', endedAt: null } }),
+    'GET /api/saas/subscription': () => (subscriptionFor('pro')),
     'GET /api/patients': () => [marina],
   };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -66,7 +67,7 @@ describe('Clinic dashboard', () => {
   });
 
   it('does not request or show document tasks on Free', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/signature-pending'] = () => [{ participantId: 'premium', role: 'patient', status: 'pending', followupId: 'f1', contractId: 'c1', title: 'Contrato', blocking: true, patient: { id: 'p1', fullName: 'Marina Alves' } }];
     renderAt('/');
     expect(await screen.findByRole('heading', { name: 'Próximas sessões' })).toBeInTheDocument();
@@ -106,7 +107,7 @@ describe('Clinic dashboard', () => {
 
 describe('SaaS capabilities', () => {
   it('keeps Free catalog history visible while hiding Standard plan writes', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/plans'] = () => [{ id: 'historic-plan', name: 'Plano histórico', items: [], contractIds: [], priceCents: 1000 }];
     renderAt('/planos');
     expect(await screen.findByText('Plano histórico')).toBeInTheDocument();
@@ -364,7 +365,7 @@ describe('Contract edit and versions', () => {
   });
 
   it('lets Free import and retrieve a DOCX but hides configuration and publishing', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/contracts'] = () => [{ ...contract(), draftDocxHash: 'a'.repeat(64), draftDocxSize: 24 }];
     routes['POST /api/contracts/c1/draft/presign'] = () => ({ objectKey: 'free-docx', uploadUrl: 'https://storage.example/free-upload' });
     routes['PUT https://storage.example/free-upload'] = () => ({});
@@ -553,7 +554,7 @@ describe('Agenda', () => {
   });
 
   it('freezes an existing event appointment below Pró', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'standard', subscription: { planId: 'standard', status: 'active', startedAt: '2026-01-01T00:00:00Z', endedAt: null } });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('standard'));
     routes['GET /api/appointments'] = () => [appointment];
     routes['GET /api/followups'] = () => [{ ...followup, offerType: 'event', offerName: 'Evento facial' }];
     const user = userEvent.setup();
@@ -685,7 +686,7 @@ const pendingFollowup = (extra: Record<string, unknown> = {}) => ({
 
 describe('Eventos', () => {
   it('hides event navigation and management below Pró', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'standard', subscription: { planId: 'standard', status: 'active', startedAt: '2026-01-01T00:00:00Z', endedAt: null } });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('standard'));
     renderAt('/eventos');
     expect(await screen.findByRole('heading', { name: 'Recurso Pró' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Eventos' })).not.toBeInTheDocument();
@@ -938,7 +939,7 @@ describe('Acompanhamentos', () => {
   });
 
   it('keeps premium followup history visible but freezes actions on Free', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/followups'] = () => [pendingFollowup({ offerType: 'combo', status: 'active', anamneses: [], contracts: [] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
     renderAt('/pacientes/p1');
@@ -1021,7 +1022,7 @@ describe('Acompanhamentos', () => {
   });
 
   it('keeps in-clinic anamnesis available on Free while hiding public-link actions', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/followups'] = () => [pendingFollowup({ anamneses: [{ id: 'pa1', title: 'Anamnese pendente', required: true, answered: false }] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
     renderAt('/pacientes/p1');
@@ -1032,7 +1033,7 @@ describe('Acompanhamentos', () => {
   });
 
   it('keeps avulso history visible on Free without photo access or download actions', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/patients/p1/history'] = () => ({
       patient: marina,
       events: [{
@@ -1049,7 +1050,7 @@ describe('Acompanhamentos', () => {
   });
 
   it('preserves attendance notes while preventing Free edits to custom fields and photos', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/attendances/s1'] = () => ({
       _id: 's1', patientId: 'p1', procedureName: 'Peeling', performedAt: '2026-10-01T10:00:00.000Z',
       schemaSnapshot: { type: 'object', properties: { allergy: { type: 'string', title: 'Alergias' } } },
@@ -1379,7 +1380,7 @@ describe('Relacionamento do paciente', () => {
   });
 
   it('does not fetch or render relationship indicators below Pró', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'standard', subscription: { planId: 'standard', status: 'active', startedAt: '2026-01-01T00:00:00Z', endedAt: null } });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('standard'));
     routes['GET /api/patients/p1/relationship'] = () => report();
     renderAt('/pacientes/p1/relacionamento');
     expect(await screen.findByText(/indicadores de relacionamento estão disponíveis no Pró/i)).toBeInTheDocument();
@@ -1388,7 +1389,7 @@ describe('Relacionamento do paciente', () => {
   });
 
   it('routes non-Pró patient details to plan comparison rather than the protected report', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     renderAt('/pacientes/p1');
     expect(await screen.findByRole('link', { name: /relacionamento · pró/i })).toHaveAttribute('href', '/planos-saas');
     expect(calls.some((call) => call.url === '/api/patients/p1/relationship')).toBe(false);
@@ -1428,7 +1429,7 @@ describe('Relacionamento do paciente', () => {
 
 describe('Configurações', () => {
   it('hides the representative signature setting and avoids loading its data on Free', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/auth/professional-profile'] = () => null;
     renderAt('/configuracoes?tab=signature');
     expect(await screen.findByRole('heading', { name: 'Registro no conselho' })).toBeInTheDocument();
@@ -1559,7 +1560,7 @@ describe('Documentos', () => {
   });
 
   it('hides pending signature work on Free and does not query the premium queue', async () => {
-    routes['GET /api/saas/subscription'] = () => ({ effectivePlan: 'free', subscription: null });
+    routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     renderAt('/documentos');
     expect(await screen.findByRole('heading', { name: /pendências e assinaturas exigem standard/i })).toBeInTheDocument();
     expect(calls.some((call) => call.url === '/api/signature-pending')).toBe(false);

@@ -9,7 +9,8 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { currency, type Tone } from '@/lib/format';
-import { anamnesesQuery, combosQuery, proceduresQuery, saasSubscriptionQuery, useUpdateCombo, useUpdateProcedure } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
+import { anamnesesQuery, combosQuery, proceduresQuery, useUpdateCombo, useUpdateProcedure } from '@/lib/queries';
 import type { Combo } from '@/lib/schemas';
 import { cn } from '@/lib/utils';
 
@@ -46,8 +47,8 @@ function Catalog() {
     return () => media.removeEventListener?.('change', update);
   }, []);
   const navigate = useNavigate({ from: Route.fullPath });
-  const procedures = useQuery(proceduresQuery), combos = useQuery(combosQuery), anamneses = useQuery(anamnesesQuery), subscription = useQuery(saasSubscriptionQuery);
-  const canManageCombos = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const procedures = useQuery(proceduresQuery), combos = useQuery(combosQuery), anamneses = useQuery(anamnesesQuery);
+  const canManageCombos = useEntitlements().has('catalog.combos');
   const updateProcedure = useUpdateProcedure(), updateCombo = useUpdateCombo();
   const procedureList = procedures.data ?? [], comboList = combos.data ?? [];
   const setSearch = (patch: Partial<{ aba: typeof aba; q: string | undefined; status: typeof status }>) => navigate({ search: (current) => ({ ...current, ...patch }), replace: true });
@@ -105,7 +106,7 @@ function Catalog() {
           </div>
         </div>
         <QueryError query={aba === 'procedimentos' ? procedures : combos} />
-        {aba === 'combos' && !canManageCombos && <StandardPlanNotice />}
+        {aba === 'combos' && !canManageCombos && <StandardPlanNotice feature="catalog.combos" />}
         {aba === 'procedimentos' ? (
           <div className="overflow-x-auto">
             {!isMobile && <table className="w-full border-collapse text-sm">

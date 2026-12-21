@@ -9,7 +9,7 @@ import { validateFormSchema } from '@/lib/fieldKinds';
 import { toggleId } from '@/lib/utils';
 import { parseForm, procedureForm } from '@/lib/forms';
 import { anamnesesQuery, useCreateProcedure, useSaveProcedureAnamneses, useUpdateProcedure } from '@/lib/queries';
-import { saasSubscriptionQuery } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
 import { useQuery } from '@tanstack/react-query';
 import type { Procedure } from '@/lib/schemas';
 
@@ -19,8 +19,7 @@ const emptySchema: Record<string, unknown> = { type: 'object', properties: {} };
 export function ProcedureFormPage({ procedure }: { procedure?: Procedure }) {
   const create = useCreateProcedure(), update = useUpdateProcedure(), saveAnamneses = useSaveProcedureAnamneses();
   const forms = useQuery(anamnesesQuery).data ?? [];
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canConfigureSessionFields = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const canConfigureSessionFields = useEntitlements().has('patient.custom_fields');
   const [schema, setSchema] = useState<Record<string, unknown>>((procedure?.sessionSchema as Record<string, unknown> | undefined) ?? emptySchema);
   const [requireNewAnamnesis, setRequireNewAnamnesis] = useState(procedure?.requireNewAnamnesis ?? false);
   const [active, setActive] = useState(procedure?.active ?? true);

@@ -5,6 +5,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { QueryError } from '@/components/QueryState';
 import { currency, duration, monthLabel, shortDate } from '@/lib/format';
 import { patientsQuery, relationshipQuery, saasSubscriptionQuery } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
 
 export const Route = createFileRoute('/_app/pacientes/$patientId/relacionamento')({ component: Relationship });
 
@@ -33,7 +34,7 @@ function Chart({ title, note, children, empty }: { title: string; note?: string;
 function Relationship() {
   const { patientId } = Route.useParams();
   const subscription = useQuery(saasSubscriptionQuery);
-  const canSeeRelationship = subscription.data?.effectivePlan === 'pro';
+  const canSeeRelationship = useEntitlements().has('patient.relationship_indicators');
   const report = useQuery({ ...relationshipQuery(patientId), enabled: canSeeRelationship }), patients = useQuery(patientsQuery);
   const patient = patients.data?.find((candidate) => candidate.id === patientId);
   const data = report.data, totals = data?.totals;

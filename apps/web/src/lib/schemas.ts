@@ -268,6 +268,7 @@ export const saasPlanSchema = z.looseObject({
 });
 export const saasSubscriptionSchema = z.looseObject({
   effectivePlan: z.enum(['free', 'standard', 'pro']),
+  entitlements: z.array(z.string()).default([]),
   subscription: z.looseObject({
     planId: z.string(), status: z.enum(['active', 'paused', 'inactive']),
     startedAt: z.string(), endedAt: z.string().nullable(),

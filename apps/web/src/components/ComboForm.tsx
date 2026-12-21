@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { comboForm, parseForm } from '@/lib/forms';
 import { toggleId } from '@/lib/utils';
 import { currency } from '@/lib/format';
+import { useEntitlements } from '@/lib/entitlements';
 import { anamnesesQuery, proceduresQuery, saasSubscriptionQuery, useCreateCombo, useUpdateCombo } from '@/lib/queries';
 import { AnamnesisPicker } from '@/components/AnamnesisPicker';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
@@ -25,6 +26,7 @@ const day = (value?: string | null) => value?.slice(0, 10);
 export function ComboFormPage({ combo }: { combo?: Combo }) {
   const create = useCreateCombo(), update = useUpdateCombo();
   const subscription = useQuery(saasSubscriptionQuery);
+  const { has } = useEntitlements();
   const procedures = (useQuery(proceduresQuery).data ?? []);
   const forms = (useQuery(anamnesesQuery).data ?? []);
   const [promotional, setPromotional] = useState(combo?.promotionalPriceCents != null);
@@ -44,7 +46,7 @@ export function ComboFormPage({ combo }: { combo?: Combo }) {
   const chosen = Object.keys(selected).map((id) => procedures.find((procedure) => procedure.id === id)).filter((procedure): procedure is Procedure => !!procedure);
   if (subscription.isPending) return <p role="status">Verificando recursos do plano…</p>;
   if (subscription.isError) return <p role="alert">Não foi possível verificar os recursos do plano.</p>;
-  if (subscription.data.effectivePlan === 'free') return <section className="panel"><h2>Recurso Standard</h2><StandardPlanNotice /></section>;
+  if (!has('catalog.combos')) return <section className="panel"><h2>Recurso Standard</h2><StandardPlanNotice feature="catalog.combos" /></section>;
   return (
     <FormPage
       backTo="/procedimentos"

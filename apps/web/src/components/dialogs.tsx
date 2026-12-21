@@ -13,7 +13,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { appointmentForm, followupForm, parseForm, paymentForm } from '@/lib/forms';
-import { followupsQuery, saasSubscriptionQuery, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
+import { followupsQuery, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment } from '@/lib/queries';
 import type { Appointment, EventOffer, Followup, Combo, Patient, Plan, Procedure } from '@/lib/schemas';
 import { currency, offerLabel } from '@/lib/format';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
@@ -29,7 +30,7 @@ const localDate = (value: string) => { const date = new Date(value); return `${d
 const localTime = (value: string) => { const date = new Date(value); return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`; };
 
 export function AppointmentDialog({ open, selection, appointment, patientId, patients, followups, procedures, onClose }: { open: boolean; selection?: Selection | null; appointment?: Appointment | null; patientId?: string; patients: Patient[]; followups: Followup[]; procedures: Procedure[]; onClose: () => void }) {
-  const subscription = useQuery(saasSubscriptionQuery);
+  const { has } = useEntitlements();
   const followupsLookup = useQuery(followupsQuery);
   const create = useCreateAppointment(), update = useUpdateAppointment(), remove = useDeleteAppointment(), confirm = useConfirmAppointment();
   const createPayment = useCreatePayment();
@@ -42,7 +43,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
     !followupsLookup.isSuccess
     || linkedFollowupIds.some((id) => !followupsLookup.data?.some((followup) => followup.id === id))
   );
-  const appointmentFrozen = subscription.data?.effectivePlan !== 'pro' && !!appointment && (
+  const appointmentFrozen = !has('events') && !!appointment && (
     eventFollowupLookupUnresolved
     || linkedFollowupIds.some((id) => followupsLookup.data?.some((followup) => followup.id === id && followup.offerType === 'event'))
   );
@@ -128,9 +129,10 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
 
 // Monta a sessão: procedimentos avulsos e sessões dos acompanhamentos do paciente, limitados pelos minutos do horário.
 function AppointmentFields({ selection, lockedPatientId, patients, followups, procedures }: { selection?: Selection | null; lockedPatientId?: string; patients: Patient[]; followups: Followup[]; procedures: Procedure[] }) {
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canUsePremiumFollowups = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
-  const canUseEventFollowups = subscription.data?.effectivePlan === 'pro';
+  const { has } = useEntitlements();
+  // A API exige `appointments.followup_sessions` para sessões de acompanhamento e `events` para as de evento.
+  const canUsePremiumFollowups = has('appointments.followup_sessions');
+  const canUseEventFollowups = has('appointments.followup_sessions') && has('events');
   const [patientId, setPatientId] = useState(lockedPatientId ?? patients[0]?.id ?? '');
   const [patientPickerOpen, setPatientPickerOpen] = useState(false), [patientQuery, setPatientQuery] = useState('');
   const [date, setDate] = useState<string>(), [start, setStart] = useState<string>(), [end, setEnd] = useState<string>();
@@ -267,9 +269,12 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
 export function NewFollowupDialog({ open, patientId, patients, combos, plans, events = [], onClose }: { open: boolean; patientId?: string; patients: Patient[]; combos: Combo[]; plans: Plan[]; events?: EventOffer[]; onClose: () => void }) {
   const create = useCreateFollowup();
   const navigate = useNavigate();
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canApplyStandardOffers = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
-  const canApplyEvents = subscription.data?.effectivePlan === 'pro';
+  const { has } = useEntitlements();
+  // Combos e planos clínicos exigem a própria funcionalidade do catálogo mais `followups`; eventos exigem `events`.
+  const canApplyCombos = has('followups') && has('catalog.combos');
+  const canApplyPlans = has('followups') && has('catalog.clinical_plans');
+  const canApplyStandardOffers = canApplyCombos || canApplyPlans;
+  const canApplyEvents = has('events');
   return (
     <FormDialog
       open={open}
@@ -286,7 +291,7 @@ export function NewFollowupDialog({ open, patientId, patients, combos, plans, ev
     >
       {!canApplyStandardOffers && <StandardPlanNotice />}
       {canApplyStandardOffers && !canApplyEvents && <ProPlanNotice />}
-      <OfferFields lockedPatientId={patientId} patients={patients} combos={canApplyStandardOffers ? combos : []} plans={canApplyStandardOffers ? plans : []} events={canApplyEvents ? events : []} />
+      <OfferFields lockedPatientId={patientId} patients={patients} combos={canApplyCombos ? combos : []} plans={canApplyPlans ? plans : []} events={canApplyEvents ? events : []} />
     </FormDialog>
   );
 }

@@ -8,7 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { ApiError } from '@/lib/api';
-import { combosQuery, contractPlaceholdersQuery, fetchContractDraftUrl, proceduresQuery, saasSubscriptionQuery, usePresignContractVersionPdf, usePublishContractDraft, useSaveContractDraft, useSaveContractDraftConfiguration } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
+import { combosQuery, contractPlaceholdersQuery, fetchContractDraftUrl, proceduresQuery, usePresignContractVersionPdf, usePublishContractDraft, useSaveContractDraft, useSaveContractDraftConfiguration } from '@/lib/queries';
 import type { Contract } from '@/lib/schemas';
 
 export type ContractMetadata = { title: string; kind: Contract['kind']; procedureId: string | null; comboId: string | null; active?: boolean };
@@ -43,8 +44,6 @@ export function ContractFormPage({ heading, submitLabel, initial = {}, notice, a
   const [comboId, setComboId] = useState(initial.comboId ?? '');
   const procedures = useQuery(proceduresQuery).data ?? [];
   const combos = useQuery(combosQuery).data ?? [];
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canGenerate = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -136,8 +135,7 @@ export function ContractFormPage({ heading, submitLabel, initial = {}, notice, a
 
 function ContractDraftPanel({ contract }: { contract: Contract }) {
   const placeholders = useQuery(contractPlaceholdersQuery).data ?? [];
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canGenerate = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const canGenerate = useEntitlements().has('contracts.generation');
   const [file, setFile] = useState<File | null>(null);
   const [contexts, setContexts] = useState<Record<string, { enabled: boolean; required: boolean }>>(() =>
     Object.fromEntries(CONTEXTS.map((key) => [key, { ...(contract.draftContextConfiguration?.[key] ?? { enabled: false, required: false }) }])) as Record<string, { enabled: boolean; required: boolean }>,

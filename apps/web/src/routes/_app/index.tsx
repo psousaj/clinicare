@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { matchesPatient } from '@/components/PatientRow';
 import { QueryError } from '@/components/QueryState';
 import { dateTime, shortDate } from '@/lib/format';
-import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, attendancesQuery, signaturePendingQuery, saasSubscriptionQuery } from '@/lib/queries';
+import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, attendancesQuery, signaturePendingQuery } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
 
 export const Route = createFileRoute('/_app/')({ component: Overview });
 
@@ -15,8 +16,7 @@ function SignatureGroup({ title, description, items }: { title: string; descript
 }
 
 function Overview() {
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canSeeDocumentTasks = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const canSeeDocumentTasks = useEntitlements().has('dashboard.document_tasks');
   const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), appointments = useQuery(appointmentsQuery), followups = useQuery(followupsQuery), attendances = useQuery(attendancesQuery), signatures = useQuery({ ...signaturePendingQuery, enabled: canSeeDocumentTasks });
   const [query, setQuery] = useState('');
   const patientList = patients.data ?? [], appointmentList = appointments.data ?? [];

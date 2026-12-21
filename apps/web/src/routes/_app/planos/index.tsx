@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Layers, Pencil, Trash2 } from 'lucide-react';
-import { saasSubscriptionQuery, useDeletePlan } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
+import { useDeletePlan } from '@/lib/queries';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import { QueryError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
@@ -12,13 +13,12 @@ export const Route = createFileRoute('/_app/planos/')({ component: Plans });
 
 function Plans() {
   const plans = useQuery(plansQuery);
-  const subscription = useQuery(saasSubscriptionQuery);
   const remove = useDeletePlan();
-  const canManagePlans = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const canManagePlans = useEntitlements().has('catalog.clinical_plans');
   return (
     <section className="panel">
       <div className="panel-header"><h2>Planos</h2>{canManagePlans && <Button asChild><Link to="/planos/novo">＋ Novo plano</Link></Button>}</div>
-      {!canManagePlans && <StandardPlanNotice />}
+      {!canManagePlans && <StandardPlanNotice feature="catalog.clinical_plans" />}
       <QueryError query={plans} />
       {plans.isSuccess && plans.data.length === 0 && <p className="text-sm text-muted-foreground">Nenhum plano cadastrado. Um plano agrupa procedimentos e combos com contratos, duração e validade.</p>}
       {(plans.data ?? []).map((plan) => (
