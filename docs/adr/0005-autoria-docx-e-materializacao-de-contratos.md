@@ -51,3 +51,11 @@ Substitui as referências a ONLYOFFICE acima; o restante do ADR permanece válid
 - **Com R0 (ready/pending) e sem assinatura:** a linha antiga é cancelada com o R0 preservado como histórico (processo de assinatura cancelado com evento de auditoria) e uma linha substituta é criada em `generating`.
 - **Com assinatura (mesmo parcial):** o contrato aplicado permanece congelado; a correção exige substituição explícita manual.
 - **Reprocessamento manual:** o botão "Reprocessar PDF" (card do acompanhamento e aba Documentos) volta qualquer contrato aplicado sem assinatura para geração com o contexto reconstruído dos dados atuais — ex.: dado do paciente alterado depois do R0. Com R0, usa a mesma substituição com histórico preservado; com assinatura, é bloqueado (409).
+
+## Emenda — 2026-12-21 (editor DOCX embutido para planos com `contracts.editor`)
+
+Revisa, só para clínicas com a funcionalidade `contracts.editor` (Standard e Pró, ADR 0010), a frase "Não há editor DOCX embarcado no sistema" da emenda de 2026-10-07.
+
+- O painel do draft embute o editor Eigenpal (`@docx-editor.dev/react`, `core`, `fonts` e `i18n` com a barra em pt-BR, Apache-2.0). Ele roda só no navegador, num chunk carregado sob demanda, sem servidor de editor e sem pacotes Pro. Usa apenas as fontes empacotadas, sem Google Fonts nem fontes do computador (`localFonts: 'off'`).
+- Um painel de variáveis insere os placeholders no cursor e os permite na configuração do draft. "Salvar rascunho" serializa o DOCX no navegador e reutiliza o upload e o `PUT /draft` existentes, com a mesma validação de placeholders. Publicação, materialização, PDF e assinatura não mudam.
+- Sem `contracts.editor`, continua valendo a autoria no Word ou no LibreOffice, com importação e download do DOCX.

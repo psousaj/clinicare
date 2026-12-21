@@ -52,7 +52,7 @@ A matriz de planos mantém o invariante cumulativo atual: um plano superior incl
 
 ## Editor visual de contratos
 
-- Dependências em `apps/web`: `@docx-editor.dev/react`, `core` e `fonts`, todas Apache-2.0. Fontes empacotadas, sem Google Fonts nem leitura de fontes locais, para não fazer requisições a terceiros. Componente carregado sob demanda (lazy) para não pesar o bundle principal.
+- Dependências em `apps/web`: `@docx-editor.dev/react`, `core`, `fonts` e `i18n` (barra em pt-BR), todas Apache-2.0. Fontes empacotadas, sem Google Fonts nem leitura de fontes locais, para não fazer requisições a terceiros. Componente carregado sob demanda (lazy) para não pesar o bundle principal.
 - Com `contracts.editor`: o painel do draft abre o editor com o DOCX atual (bytes buscados pela URL já existente do draft) ou um documento em branco. "Salvar rascunho" serializa com `save()` e reutiliza o fluxo atual de upload e `PUT /draft` (hash, validação de placeholders e armazenamento).
 - **Painel de variáveis:** as oito variáveis do registry, agrupadas por contexto e com rótulos em português. O clique insere `{chave}` no cursor (`preventDefault` no mousedown + `exec insertText`). `plan.procedures` insere o bloco `{#plan.procedures}☒ {.}{/plan.procedures}`. Inserir uma variável a marca como permitida e habilita seu contexto como opcional; a obrigatoriedade continua sendo marcada pelo usuário.
 - Sem `contracts.editor` (Free): permanece o fluxo atual de importar e baixar DOCX, com aviso do recurso pago.

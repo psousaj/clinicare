@@ -6,7 +6,7 @@
 
 **Arquitetura:** Catálogo `saas_features` + `saas_plan_features` + `clinic_entitlements` em PostgreSQL/Drizzle. Um módulo de cálculo na API (`apps/api/src/entitlements.ts`), reutilizado pelo painel (`apps/admin`) e exposto ao front via `GET /api/saas/subscription`. O front decide com `useEntitlements()`/`<FeatureGate>`. O editor é um componente lazy em `apps/web`.
 
-**Stack:** Bun, Hono, Drizzle, PostgreSQL, React 19, TanStack Query, Vitest, `@docx-editor.dev/{react,core,fonts}@2.46.0`.
+**Stack:** Bun, Hono, Drizzle, PostgreSQL, React 19, TanStack Query, Vitest, `@docx-editor.dev/{react,core,fonts,i18n}@2.46.0`.
 
 **Spec:** `docs/superpowers/specs/2026-12-21-entitlements-e-editor-de-contratos-design.md`
 
@@ -94,7 +94,7 @@
 ### Tarefa 4: editor Eigenpal com painel de variáveis
 
 **Arquivos:**
-- Modificar: `apps/web/package.json` e `bun.lock` (`bun add --cwd apps/web @docx-editor.dev/react@2.46.0 @docx-editor.dev/core@2.46.0 @docx-editor.dev/fonts@2.46.0`).
+- Modificar: `apps/web/package.json` e `bun.lock` (`bun add --cwd apps/web @docx-editor.dev/react@2.46.0 @docx-editor.dev/core@2.46.0 @docx-editor.dev/fonts@2.46.0 @docx-editor.dev/i18n@2.46.0`).
 - Criar: `apps/web/src/components/contract-editor/ContractDocxEditor.tsx` (lazy), `apps/web/src/components/contract-editor/variables.ts` e `apps/web/src/components/contract-editor/variables.test.ts`.
 - Modificar: `apps/web/src/components/ContractFormPage.tsx` e `apps/web/src/lib/queries.ts` (aceitar `Blob`/`File` produzido pelo editor no `useSaveContractDraft`).
 
