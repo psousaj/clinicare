@@ -5,6 +5,7 @@ import { QuickActions } from '@/components/QuickActions';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEntitlements, useSaasSubscriptionPolling } from '@/lib/entitlements';
 import { accountQuery, professionalProfileQuery, saasSubscriptionQuery, useUpdateInitialPasswordChoice } from '@/lib/queries';
 
 const navigation = [
@@ -39,6 +40,7 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
   const account = useQuery(accountQuery);
   const profile = useQuery(professionalProfileQuery);
   const saas = useQuery(saasSubscriptionQuery);
+  const { has } = useEntitlements();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [signingOut, setSigningOut] = useState(false);
@@ -82,7 +84,7 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
       </div>
       <div className="nav-caption">MENU PRINCIPAL</div>
       <nav aria-label="Menu principal">
-        {navigation.filter(({ to }) => to !== '/eventos' || saas.data?.effectivePlan === 'pro').map(({ to, label, icon: Icon }) => (
+        {navigation.filter(({ to }) => to !== '/eventos' || has('events')).map(({ to, label, icon: Icon }) => (
           <Link key={to} to={to} className="nav-link" activeProps={{ className: 'active' }} activeOptions={{ exact: to === '/' }} onClick={onNavigate}>
             <Icon size={18} />
             <span>{label}</span>
@@ -114,11 +116,12 @@ function initials(name: string) {
 function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const account = useQuery(accountQuery);
-  const subscription = useQuery(saasSubscriptionQuery);
+  const { has } = useEntitlements();
+  useSaasSubscriptionPolling();
   const initialPasswordChoice = useUpdateInitialPasswordChoice();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const visibleNavigation = navigation.filter(({ to }) => to !== '/eventos' || subscription.data?.effectivePlan === 'pro');
+  const visibleNavigation = navigation.filter(({ to }) => to !== '/eventos' || has('events'));
   const current = pathname.startsWith('/configuracoes')
     ? settingsEntry
     : (visibleNavigation.find(({ to }) => (to === '/' ? pathname === '/' : pathname.startsWith(to))) ?? navigation[0]);

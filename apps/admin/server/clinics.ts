@@ -5,7 +5,7 @@ import {
 } from '@clinicare/db';
 import { deactivateTenant, reactivateTenant } from '@clinicare/api/src/admin-commands';
 import {
-  applyClinicSubscriptionChange, type ClinicSubscriptionChange, effectiveSaasPlan, SAAS_PLAN_ORDER, type SaasPlanId,
+  applyClinicSubscriptionChange, type ClinicSubscriptionChange, effectiveSaasPlan, loadPlanFeatures, SAAS_PLAN_ORDER, type SaasPlanId,
 } from '@clinicare/api/src/saas-plans';
 
 export type SubscriptionStatus = 'active' | 'paused' | 'inactive';
@@ -33,7 +33,7 @@ async function applyChange(tx: Transaction, change: ClinicSubscriptionChange) {
  * Trava a clínica durante a decisão: duas mudanças comerciais simultâneas na mesma clínica ficam em fila.
  * NO KEY UPDATE não disputa com as escritas da própria clínica (que só referenciam a linha por chave estrangeira).
  */
-async function lockClinic(tx: Transaction, tenantId: string) {
+export async function lockClinic(tx: Transaction, tenantId: string) {
   const [clinic] = await tx.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for('no key update');
   if (!clinic) throw new AdminError('Clínica não encontrada.', 404);
   const [current] = await tx.select({ planId: clinicSubscriptions.planId, status: clinicSubscriptions.status }).from(clinicSubscriptions)
@@ -41,7 +41,7 @@ async function lockClinic(tx: Transaction, tenantId: string) {
   return current && current.status !== 'inactive' ? { planId: current.planId as SaasPlanId, status: current.status as 'active' | 'paused' } : null;
 }
 
-const isPlanId = (value: unknown): value is SaasPlanId => typeof value === 'string' && (SAAS_PLAN_ORDER as readonly string[]).includes(value);
+export const isPlanId = (value: unknown): value is SaasPlanId => typeof value === 'string' && (SAAS_PLAN_ORDER as readonly string[]).includes(value);
 export const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
 function describeSubscription(row: SubscriptionRow | undefined) {
@@ -49,7 +49,7 @@ function describeSubscription(row: SubscriptionRow | undefined) {
   return { effectivePlan: effectiveSaasPlan(subscription), subscription };
 }
 
-async function latestSubscriptions(tenantIds: string[]) {
+export async function latestSubscriptions(tenantIds: string[]) {
   const latest = new Map<string, SubscriptionRow>();
   if (!tenantIds.length) return latest;
   const rows = await getDatabase().select({
@@ -195,11 +195,14 @@ export async function resolvePlanRequest(input: { adminId: string; requestId: st
   });
 }
 
+/** Catálogo comercial com as funcionalidades de cada plano, derivadas de `saas_plan_features`. */
 export async function listPlanCatalog() {
-  return getDatabase().select({
-    id: saasPlans.id, name: saasPlans.name, rank: saasPlans.rank, capabilities: saasPlans.capabilities,
+  const db = getDatabase();
+  const [plans, features] = await Promise.all([db.select({
+    id: saasPlans.id, name: saasPlans.name, rank: saasPlans.rank,
     priceCents: saasPlans.priceCents, billingInterval: saasPlans.billingInterval, available: saasPlans.available,
-  }).from(saasPlans).orderBy(saasPlans.rank);
+  }).from(saasPlans).orderBy(saasPlans.rank), loadPlanFeatures(db)]);
+  return plans.map((plan) => ({ ...plan, capabilities: features.get(plan.id) ?? [] }));
 }
 
 /** Preço e periodicidade andam juntos (ambos definidos ou ambos vazios); o Free é sempre disponível e sem preço. */

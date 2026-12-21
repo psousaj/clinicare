@@ -38,10 +38,17 @@ export const anamnesesQuery = list(keys.anamneses, '/api/anamneses', anamnesisSc
 export const contractsQuery = list(keys.contracts, '/api/contracts', contractSchema);
 export const combosQuery = list(keys.combos, '/api/combos', comboSchema);
 export const plansQuery = list(keys.plans, '/api/plans', planSchema);
-export const saasPlansQuery = list(keys.saasPlans, '/api/saas/plans', saasPlanSchema);
+// A matriz de planos é catálogo quase estático e nenhuma mutation a altera (pedidos de plano invalidam só a assinatura):
+// pode ficar em cache por 10 minutos.
+export const saasPlansQuery = queryOptions({ ...list(keys.saasPlans, '/api/saas/plans', saasPlanSchema), staleTime: 10 * 60 * 1000 });
+// Plano e exceções da clínica mudam no painel administrativo, fora desta aba: a assinatura recarrega ao focar a janela
+// (o padrão do cliente desliga isso) e, no layout autenticado, a cada minuto (`useSaasSubscriptionPolling`, um único
+// observador com timer). Um 403 `SAAS_CAPABILITY_REQUIRED` a invalida na hora.
+export const SAAS_SUBSCRIPTION_REFETCH_MS = 60_000;
 export const saasSubscriptionQuery = queryOptions({
   queryKey: keys.saasSubscription,
   queryFn: () => api('/api/saas/subscription', { schema: saasSubscriptionSchema, fallbackError: 'Não foi possível carregar a assinatura da clínica.' }),
+  refetchOnWindowFocus: true,
 });
 export const eventsQuery = list(keys.events, '/api/events', eventSchema);
 export const followupsQuery = list(keys.followups, '/api/followups', followupSchema);
@@ -181,7 +188,8 @@ export const useDeleteContract = () =>
 export const contractPlaceholdersQuery = queryOptions({ queryKey: ['contract-placeholders'] as const, queryFn: () => api('/api/contracts/placeholders', { schema: z.array(z.string()), fallbackError: 'Não foi possível carregar os placeholders.' }) });
 export const useSaveContractDraft = () =>
   useApiMutation({
-    mutationFn: async ({ id, file, contexts, allowedPlaceholders, requiredPlaceholders }: { id: string; file: File; contexts: Record<string, { enabled: boolean; required: boolean }>; allowedPlaceholders: string[]; requiredPlaceholders: string[] }) => {
+    // `file` é o .docx importado ou o `File` serializado pelo editor visual; qualquer `Blob` serve.
+    mutationFn: async ({ id, file, contexts, allowedPlaceholders, requiredPlaceholders }: { id: string; file: Blob; contexts: Record<string, { enabled: boolean; required: boolean }>; allowedPlaceholders: string[]; requiredPlaceholders: string[] }) => {
       const contentHash = await sha256Hex(file);
       const presign = await post(`/api/contracts/${id}/draft/presign`, {}, z.looseObject({ objectKey: z.string(), uploadUrl: z.string() }));
       const upload = await fetch(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, body: file });
@@ -200,6 +208,29 @@ export const useSaveContractDraftConfiguration = () =>
   });
 export const fetchContractDraftUrl = async (id: string) =>
   (await api(`/api/contracts/${id}/draft/editor`, { schema: z.looseObject({ documentUrl: z.string().url() }), fallbackError: 'Não foi possível recuperar o DOCX.' })).documentUrl;
+// Bytes do draft para o editor visual, pela mesma URL assinada do download; sem draft, documento em branco.
+export const contractDraftDocxQuery = (id: string, draftHash: string | null | undefined) =>
+  queryOptions({
+    queryKey: ['contract-draft-docx', id, draftHash ?? 'blank'] as const,
+    queryFn: async (): Promise<ArrayBuffer | 'blank'> => {
+      if (!draftHash) return 'blank';
+      const url = await fetchContractDraftUrl(id);
+      let response: Response;
+      try {
+        response = await fetch(url);
+      } catch {
+        // Falha de rede ou CORS do armazenamento: o navegador não dá detalhes.
+        throw new Error('Não foi possível baixar o DOCX salvo para abrir no editor. Verifique a conexão e tente de novo.');
+      }
+      if (!response.ok) throw new Error('O armazenamento recusou o download do DOCX salvo. Tente de novo em instantes.');
+      return response.arrayBuffer();
+    },
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    structuralSharing: false,
+  });
 export const usePublishContractDraft = () =>
   useApiMutation({ mutationFn: (id: string) => post(`/api/contracts/${id}/publish`, {}, anySchema), invalidate: [keys.contracts, keys.followups], success: 'Nova versão publicada a partir do draft.' });
 export const usePresignContractVersionPdf = () =>

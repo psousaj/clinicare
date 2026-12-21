@@ -32,6 +32,13 @@ export type TemporaryCredential = { administrator: { name: string; email: string
 export type CreatedClinic = TemporaryCredential & { clinic: { id: string; name: string } };
 export type CatalogPlan = { id: PlanId; name: string; rank: number; capabilities: string[]; priceCents: number | null; billingInterval: 'month' | 'year' | null; available: boolean };
 
+export type Feature = { id: string; name: string; description: string };
+/** Funcionalidade de uma clínica: o que o plano dá, a exceção comercial (se houver) e o resultado efetivo. */
+export type ClinicFeature = Feature & {
+  inPlan: boolean; effective: boolean;
+  override: { mode: 'grant' | 'revoke'; reason: string; expiresAt: string | null; expired: boolean } | null;
+};
+
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }

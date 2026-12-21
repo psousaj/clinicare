@@ -1,9 +1,10 @@
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { clinicSubscriptions, getDatabase, platformAdmins, saasPlanRequests, saasPlans, saasSubscriptionEvents, userTenantMemberships } from '@clinicare/db';
+import { clinicSubscriptions, getDatabase, platformAdmins, saasPlanFeatures, saasPlanRequests, saasPlans, saasSubscriptionEvents } from '@clinicare/db';
+import { describeEntitlementsForPlan } from './entitlements';
 
 export const SAAS_PLAN_ORDER = ['free', 'standard', 'pro'] as const;
 export type SaasPlanId = (typeof SAAS_PLAN_ORDER)[number];
-export type SaasCapability =
+export type SaasFeature =
   | 'dashboard.upcoming_sessions'
   | 'dashboard.recent_patients'
   | 'patients.crud'
@@ -28,7 +29,8 @@ export type SaasCapability =
   | 'finance.followups'
   | 'events'
   | 'patient.relationship_indicators'
-  | 'signatures.govbr';
+  | 'signatures.govbr'
+  | 'contracts.editor';
 
 const planRank: Record<SaasPlanId, number> = { free: 0, standard: 1, pro: 2 };
 
@@ -55,14 +57,26 @@ export function effectiveSaasPlan(input: { planId: SaasPlanId; status: 'active' 
   return input.planId;
 }
 
-export async function listSaasPlans() {
-  const rows = await getDatabase().select().from(saasPlans).orderBy(saasPlans.rank);
-  validateSaasPlanCapabilities(rows.map((row) => ({ id: row.id as SaasPlanId, capabilities: row.capabilities ?? [] })));
-  return rows.filter((row) => row.available);
+/** Funcionalidades de cada plano, lidas de `saas_plan_features` (única fonte de verdade da matriz). */
+export async function loadPlanFeatures(db: Pick<ReturnType<typeof getDatabase>, 'select'> = getDatabase()) {
+  const rows = await db.select({ planId: saasPlanFeatures.planId, featureId: saasPlanFeatures.featureId }).from(saasPlanFeatures);
+  const byPlan = new Map<string, string[]>();
+  for (const row of rows) byPlan.set(row.planId, [...(byPlan.get(row.planId) ?? []), row.featureId]);
+  for (const features of byPlan.values()) features.sort();
+  return byPlan;
 }
 
-export async function getSaasSubscription(tenantId: string) {
+export async function listSaasPlans() {
   const db = getDatabase();
+  const [rows, features] = await Promise.all([db.select().from(saasPlans).orderBy(saasPlans.rank), loadPlanFeatures(db)]);
+  const plans = rows.map((row) => ({ ...row, capabilities: features.get(row.id) ?? [] }));
+  validateSaasPlanCapabilities(plans.map((plan) => ({ id: plan.id as SaasPlanId, capabilities: plan.capabilities })));
+  return plans.filter((plan) => plan.available);
+}
+
+type SubscriptionReader = Pick<ReturnType<typeof getDatabase>, 'select'>;
+
+async function loadLatestSubscription(tenantId: string, db: SubscriptionReader) {
   const [subscription] = await db.select({
     planId: clinicSubscriptions.planId,
     status: clinicSubscriptions.status,
@@ -72,16 +86,28 @@ export async function getSaasSubscription(tenantId: string) {
     .where(eq(clinicSubscriptions.tenantId, tenantId))
     .orderBy(desc(clinicSubscriptions.createdAt))
     .limit(1);
+  return subscription ?? null;
+}
+
+export async function getSaasSubscription(tenantId: string) {
+  const db = getDatabase();
+  const subscription = await loadLatestSubscription(tenantId, db);
   const [pendingRequest] = await db.select({
     id: saasPlanRequests.id,
     requestedPlanId: saasPlanRequests.requestedPlanId,
     createdAt: saasPlanRequests.createdAt,
   }).from(saasPlanRequests)
     .where(and(eq(saasPlanRequests.tenantId, tenantId), eq(saasPlanRequests.status, 'pending')));
+  const effectivePlan = effectiveSaasPlan(subscription as { planId: SaasPlanId; status: 'active' | 'paused' | 'inactive' } | null);
+  const { planFeatures, entitlements } = await describeEntitlementsForPlan(tenantId, effectivePlan, db);
   return {
-    effectivePlan: effectiveSaasPlan(subscription as { planId: SaasPlanId; status: 'active' | 'paused' | 'inactive' } | null),
-    subscription: subscription ?? null,
+    effectivePlan,
+    subscription,
     pendingRequest: pendingRequest ?? null,
+    // Funcionalidades efetivas: plano efetivo + exceções vigentes da clínica. É o que o front usa para liberar recursos.
+    entitlements: entitlements as string[],
+    // Funcionalidades do plano efetivo, sem exceções: o front compara com `entitlements` para saber se a falta é do plano ou de exceção.
+    planFeatures: planFeatures as string[],
   };
 }
 
@@ -122,27 +148,9 @@ export async function withdrawSaasPlanRequest(tenantId: string) {
   return withdrawn;
 }
 
-export async function getClinicSaasPlan(tenantId: string) {
-  return (await getSaasSubscription(tenantId)).effectivePlan;
-}
-
-export async function requireClinicCapability(tenantId: string, capability: SaasCapability) {
-  const planId = await getClinicSaasPlan(tenantId);
-  const [plan] = await getDatabase().select({ capabilities: saasPlans.capabilities })
-    .from(saasPlans).where(eq(saasPlans.id, planId));
-  if (!plan?.capabilities?.includes(capability)) {
-    throw Object.assign(new Error(`Este recurso exige o plano Standard ou superior (${capability}).`), {
-      status: 403,
-      code: 'SAAS_CAPABILITY_REQUIRED',
-    });
-  }
-}
-
-export async function clinicHasCapability(tenantId: string, capability: SaasCapability) {
-  const planId = await getClinicSaasPlan(tenantId);
-  const [plan] = await getDatabase().select({ capabilities: saasPlans.capabilities })
-    .from(saasPlans).where(eq(saasPlans.id, planId));
-  return !!plan?.capabilities?.includes(capability);
+/** Plano efetivo da clínica (assinatura não ativa vale Free). Serve a exibição e ao fluxo comercial, não à liberação de recursos. */
+export async function getClinicSaasPlan(tenantId: string, db: SubscriptionReader = getDatabase()) {
+  return effectiveSaasPlan(await loadLatestSubscription(tenantId, db) as { planId: SaasPlanId; status: 'active' | 'paused' | 'inactive' } | null);
 }
 
 /** Só o administrador da plataforma muda a assinatura; usuário de clínica aparece como ator apenas em eventos históricos. */

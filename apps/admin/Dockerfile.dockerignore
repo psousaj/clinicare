@@ -1,0 +1,15 @@
+# Filtro do contexto para apps/admin/Dockerfile (tem precedência sobre o .dockerignore da raiz,
+# que exclui o painel da imagem comercial).
+**/node_modules
+.turbo
+**/dist
+**/dist-server
+**/dist-manyforge
+**/tsconfig.tsbuildinfo
+graphify-out
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/.astro

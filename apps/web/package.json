@@ -10,6 +10,10 @@
   },
   "dependencies": {
     "@clinicare/config": "workspace:*",
+    "@docx-editor.dev/core": "2.46.0",
+    "@docx-editor.dev/fonts": "2.46.0",
+    "@docx-editor.dev/i18n": "2.46.0",
+    "@docx-editor.dev/react": "2.46.0",
     "@fingerprintjs/fingerprintjs": "^5.2.0",
     "@fullcalendar/core": "6.1.21",
     "@fullcalendar/interaction": "^6.1.21",

@@ -5,6 +5,7 @@ import { ContractReprocessButton } from '@/components/ContractSignatureHistory';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
+import { useEntitlements } from '@/lib/entitlements';
 import { saasSubscriptionQuery, signaturePendingQuery } from '@/lib/queries';
 
 // Documentos: fila de assinaturas do lado da clínica. O representante assina
@@ -23,7 +24,7 @@ function Documents() {
 
 function DocumentsContent() {
   const subscription = useQuery(saasSubscriptionQuery);
-  const canSeeDocumentTasks = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const canSeeDocumentTasks = useEntitlements().has('dashboard.document_tasks');
   const pending = useQuery({
     ...signaturePendingQuery,
     enabled: canSeeDocumentTasks,

@@ -6,13 +6,15 @@ import { PaymentDialog } from '@/components/dialogs';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { currency } from '@/lib/format';
-import { patientsQuery, followupsQuery, saasSubscriptionQuery } from '@/lib/queries';
+import { patientsQuery, followupsQuery } from '@/lib/queries';
+import { offerFeature, useEntitlements } from '@/lib/entitlements';
 import type { Followup } from '@/lib/schemas';
 
 export const Route = createFileRoute('/_app/financeiro')({ component: Finance });
 
 function Finance() {
-  const followups = useQuery(followupsQuery), patients = useQuery(patientsQuery), subscription = useQuery(saasSubscriptionQuery);
+  const followups = useQuery(followupsQuery), patients = useQuery(patientsQuery);
+  const { has, isPending: entitlementsPending, isError: entitlementsError } = useEntitlements();
   const [paymentFollowup, setPaymentFollowup] = useState<Followup | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'paid'>('all');
   const patientList = patients.data ?? [];
@@ -40,6 +42,8 @@ function Finance() {
       <div className="grid grid-cols-1 gap-3">
         {filteredEntries.map((followup) => {
           const paid = received(followup), due = balance(followup), settled = due === 0;
+          const requiredFeature = offerFeature(followup.offerType);
+          const frozen = !entitlementsPending && !entitlementsError && requiredFeature !== null && !has(requiredFeature);
           return <article className="min-w-0 rounded-xl border border-border p-4" key={followup.id}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 items-start gap-3">
@@ -53,9 +57,9 @@ function Finance() {
               <MoneyLine label="Recebido" amount={currency(paid)} />
               <MoneyLine label="Falta receber" amount={currency(due)} emphasis={due > 0} />
             </div>
-            {due > 0 && <div className="mt-4 flex justify-end">{((followup.offerType === 'combo' || followup.offerType === 'plan') && subscription.data?.effectivePlan === 'free') || (followup.offerType === 'event' && subscription.data?.effectivePlan !== 'pro')
+            {due > 0 && <div className="mt-4 flex justify-end">{frozen
               ? <span className="text-sm text-muted-foreground">{followup.offerType === 'event' ? 'Congelado: financeiro de eventos disponível no Pró' : 'Congelado no plano Free'}</span>
-              : <button className="text-button" disabled={subscription.isPending || subscription.isError} onClick={() => setPaymentFollowup(followup)}>Registrar pagamento</button>}</div>}
+              : <button className="text-button" disabled={entitlementsPending || entitlementsError} onClick={() => setPaymentFollowup(followup)}>Registrar pagamento</button>}</div>}
           </article>;
         })}
         {followups.isSuccess && entries.length > 0 && filteredEntries.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhum registro nesta categoria.</p>}

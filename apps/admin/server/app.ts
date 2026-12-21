@@ -6,6 +6,9 @@ import {
 import {
   AdminError, applyClinicSubscription, getClinic, listClinics, listPlanCatalog, listPlanRequests, resolvePlanRequest, setClinicActive, updatePlanCatalog,
 } from './clinics';
+import {
+  getClinicEntitlements, listFeatureCatalog, planImpact, removeClinicEntitlement, setClinicEntitlement, updatePlanFeatures,
+} from './entitlements';
 import { createClinic, resetClinicAdministratorPassword } from './clinic-accounts';
 import { createLoginThrottle } from './login-throttle';
 import { createResendMailer, notifyPlanActive } from './plan-email';
@@ -110,6 +113,12 @@ export function createAdminApp({ secureCookie = process.env.NODE_ENV === 'produc
     })
     .get('/api/plans', async (c) => c.json(await listPlanCatalog()))
     .put('/api/plans/:id', async (c) => c.json(await updatePlanCatalog(c.get('admin').id, c.req.param('id'), await body(c))))
+    .get('/api/features', async (c) => c.json(await listFeatureCatalog()))
+    .get('/api/plans/:id/impact', async (c) => c.json(await planImpact(c.req.param('id'))))
+    .put('/api/plans/:id/features', async (c) => c.json(await updatePlanFeatures(c.get('admin').id, c.req.param('id'), await body(c))))
+    .get('/api/clinics/:id/entitlements', async (c) => c.json(await getClinicEntitlements(c.req.param('id'))))
+    .put('/api/clinics/:id/entitlements/:featureId', async (c) => c.json(await setClinicEntitlement({ adminId: c.get('admin').id, tenantId: c.req.param('id'), featureId: c.req.param('featureId'), body: await body(c) })))
+    .delete('/api/clinics/:id/entitlements/:featureId', async (c) => c.json(await removeClinicEntitlement({ adminId: c.get('admin').id, tenantId: c.req.param('id'), featureId: c.req.param('featureId') })))
     .all('/api/*', (c) => c.json({ error: 'Rota não encontrada.' }, 404));
   return app;
 }

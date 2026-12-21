@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { dateTime } from '@/lib/format';
 import { patientsQuery, followupsQuery, attendanceQuery, useUpdateAttendance } from '@/lib/queries';
-import { saasSubscriptionQuery } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
 import type { Attendance } from '@/lib/schemas';
 
 export const Route = createFileRoute('/_app/pacientes/$patientId/atendimentos/$attendanceId')({ component: AttendanceFollowUp });
@@ -19,15 +19,15 @@ export const Route = createFileRoute('/_app/pacientes/$patientId/atendimentos/$a
 function AttendanceFollowUp() {
   const { patientId, attendanceId } = Route.useParams();
   const attendance = useQuery(attendanceQuery(attendanceId)), patients = useQuery(patientsQuery), followups = useQuery(followupsQuery);
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canUseStandardDetails = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const { has } = useEntitlements();
+  const canUseStandardDetails = has('patient.custom_fields');
   const attendanceFollowupId = attendance.data?.followupId;
   const eventFollowup = attendanceFollowupId
     ? followups.data?.find((followup) => followup.id === attendanceFollowupId && followup.offerType === 'event')
     : undefined;
   const canMutateEventAttendance = !attendanceFollowupId
     || (followups.isSuccess && !eventFollowup)
-    || (!!eventFollowup && subscription.data?.effectivePlan === 'pro');
+    || (!!eventFollowup && has('events'));
   const patient = patients.data?.find((candidate) => candidate.id === patientId);
   return (
     <div className="grid gap-4">

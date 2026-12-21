@@ -5,6 +5,7 @@ node_modules
 !.env.example
 dist
 dist-server
+dist-manyforge
 coverage
 .DS_Store
 .turbo

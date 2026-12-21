@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
-  authAccounts, authSessions, authUsers, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanRequests, saasPlans,
-  saasSubscriptionEvents, tenants, userTenantMemberships,
+  authAccounts, authSessions, authUsers, clinicEntitlements, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanFeatures,
+  saasPlanRequests, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { verifyClinicPassword } from '@clinicare/api/src/admin-commands';
 import { getAuth } from '@clinicare/api/src/auth';
+import { listEntitlements } from '@clinicare/api/src/entitlements';
 import { createSaasPlanRequest, getSaasSubscription } from '@clinicare/api/src/saas-plans';
 import { createPlatformAdmin, setPlatformAdminActive, setPlatformAdminPassword } from './accounts';
 import { createAdminApp } from './app';
@@ -55,6 +56,7 @@ integration('platform admin panel', () => {
   };
   let adminId = '';
   let cookie = '';
+  let originalPlanFeatures: { planId: string; featureId: string }[] = [];
   let originalCatalog: { id: string; priceCents: number | null; billingInterval: string | null; available: boolean }[] = [];
 
   const call = (path: string, init: { method?: string; body?: unknown; cookie?: string | null } = {}) => app.request(path, {
@@ -70,6 +72,7 @@ integration('platform admin panel', () => {
   beforeAll(async () => {
     const db = getDatabase();
     originalCatalog = await db.select({ id: saasPlans.id, priceCents: saasPlans.priceCents, billingInterval: saasPlans.billingInterval, available: saasPlans.available }).from(saasPlans);
+    originalPlanFeatures = await db.select().from(saasPlanFeatures);
     adminId = (await createPlatformAdmin({ name: 'Integration Operator', email: ` ${email.toUpperCase()} `, password })).id;
     await db.insert(tenants).values([{ id: tenantId, name: `Admin panel clinic ${suffix}` }, { id: otherTenantId, name: `Admin panel other ${suffix}` }]);
     await db.insert(authUsers).values({ id: userId, name: 'Clinic Owner', email: `owner-${suffix}@example.test`, emailVerified: true });
@@ -84,6 +87,12 @@ integration('platform admin panel', () => {
     const db = getDatabase();
     const ids = [tenantId, otherTenantId, ...createdClinicIds];
     const createdUsers = createdClinicIds.length ? (await db.select({ userId: userTenantMemberships.userId }).from(userTenantMemberships).where(inArray(userTenantMemberships.tenantId, createdClinicIds))).map((row) => row.userId) : [];
+    await db.delete(clinicEntitlements).where(inArray(clinicEntitlements.tenantId, ids));
+    // A matriz de funcionalidades é compartilhada: volta exatamente ao que era antes da suíte.
+    await db.transaction(async (tx) => {
+      await tx.delete(saasPlanFeatures);
+      await tx.insert(saasPlanFeatures).values(originalPlanFeatures);
+    });
     for (const plan of originalCatalog) await db.update(saasPlans).set({ priceCents: plan.priceCents, billingInterval: plan.billingInterval, available: plan.available }).where(eq(saasPlans.id, plan.id));
     await db.delete(saasPlanRequests).where(inArray(saasPlanRequests.tenantId, ids));
     await db.delete(saasSubscriptionEvents).where(inArray(saasSubscriptionEvents.tenantId, ids));
@@ -107,7 +116,7 @@ integration('platform admin panel', () => {
   });
 
   it('denies every management route without a valid platform session', async () => {
-    for (const [path, method] of [['/api/clinics', 'GET'], [`/api/clinics/${tenantId}`, 'GET'], [`/api/clinics/${tenantId}/subscription`, 'POST'], [`/api/clinics/${tenantId}/active`, 'POST'], ['/api/requests', 'GET'], ['/api/plans', 'GET'], ['/api/plans/standard', 'PUT'], ['/api/clinics', 'POST'], [`/api/clinics/${tenantId}/administrators/password-reset`, 'POST']] as const) {
+    for (const [path, method] of [['/api/clinics', 'GET'], [`/api/clinics/${tenantId}`, 'GET'], [`/api/clinics/${tenantId}/subscription`, 'POST'], [`/api/clinics/${tenantId}/active`, 'POST'], ['/api/requests', 'GET'], ['/api/plans', 'GET'], ['/api/plans/standard', 'PUT'], ['/api/clinics', 'POST'], [`/api/clinics/${tenantId}/administrators/password-reset`, 'POST'], ['/api/features', 'GET'], ['/api/plans/standard/impact', 'GET'], ['/api/plans/standard/features', 'PUT'], [`/api/clinics/${tenantId}/entitlements`, 'GET'], [`/api/clinics/${tenantId}/entitlements/events`, 'PUT'], [`/api/clinics/${tenantId}/entitlements/events`, 'DELETE']] as const) {
       expect((await call(path, { method, cookie: null, body: method === 'GET' ? undefined : {} })).status).toBe(401);
       expect((await call(path, { method, cookie: 'clinicare_admin_session=forged-token', body: method === 'GET' ? undefined : {} })).status).toBe(401);
     }
@@ -341,10 +350,154 @@ integration('platform admin panel', () => {
     expect(updated.find((plan) => plan.id === 'standard')).toMatchObject({ priceCents: 14990, billingInterval: 'month', available: true });
     // Salvar de novo sem mudar nada não gera segundo registro.
     expect((await put('standard', { priceCents: 14990, billingInterval: 'month', available: true })).status).toBe(200);
-    const entries = await getDatabase().select().from(platformAdminAuditLog).where(and(eq(platformAdminAuditLog.planId, 'standard'), eq(platformAdminAuditLog.adminId, adminId)));
+    const entries = await getDatabase().select().from(platformAdminAuditLog).where(and(eq(platformAdminAuditLog.planId, 'standard'), eq(platformAdminAuditLog.adminId, adminId), eq(platformAdminAuditLog.action, 'plan.catalog_update')));
     expect(entries).toHaveLength(1);
     const [entry] = entries;
     expect(entry).toMatchObject({ action: 'plan.catalog_update', adminId, detail: { after: { priceCents: 14990, billingInterval: 'month', available: true } } });
+  });
+
+  const catalogFeatures = async (planId: string) => ((await (await call('/api/plans')).json()) as { id: string; capabilities: string[] }[]).find((plan) => plan.id === planId)!.capabilities;
+
+  it('lists the fixed feature catalog and the number of clinics a plan edit affects', async () => {
+    const features = await (await call('/api/features')).json() as { id: string; name: string; description: string }[];
+    expect(features.find((feature) => feature.id === 'contracts.editor')).toMatchObject({ name: expect.any(String), description: expect.any(String) });
+    expect(Object.keys(features[0]!).sort()).toEqual(['description', 'id', 'name']);
+
+    const impact = async (planId: string) => ((await (await call(`/api/plans/${planId}/impact`)).json()) as { clinics: number }).clinics;
+    expect((await call('/api/plans/enterprise/impact')).status).toBe(404);
+    const { created } = await createClinicByPanel('Impact target');
+    const freeBefore = await impact('free');
+    const standardBefore = await impact('standard');
+    expect((await call(`/api/clinics/${created.clinic.id}/subscription`, { method: 'POST', body: { planId: 'standard', status: 'active' } })).status).toBe(200);
+    expect(await impact('standard')).toBe(standardBefore + 1);
+    expect(await impact('free')).toBe(freeBefore - 1);
+    // Pausar devolve a clínica ao Free: o impacto segue o plano efetivo, não o vínculo.
+    await call(`/api/clinics/${created.clinic.id}/subscription`, { method: 'POST', body: { status: 'paused' } });
+    expect(await impact('standard')).toBe(standardBefore);
+    expect(await impact('free')).toBe(freeBefore);
+  });
+
+  it('edits a plan matrix with validation, audit and effect on the clinics of that plan', async () => {
+    const db = getDatabase();
+    const put = (planId: string, body: unknown) => call(`/api/plans/${planId}/features`, { method: 'PUT', body });
+    const standard = await catalogFeatures('standard');
+    const pro = await catalogFeatures('pro');
+    const free = await catalogFeatures('free');
+    const extra = pro.find((feature) => !standard.includes(feature))!;
+    const lowerOnly = free[0]!;
+
+    expect((await put('enterprise', { features: [] })).status).toBe(404);
+    expect((await put('standard', {})).status).toBe(400);
+    expect((await put('standard', { features: 'events' })).status).toBe(400);
+    expect((await put('standard', { features: [1] })).status).toBe(400);
+    const outside = await put('standard', { features: [...standard, 'not.in.catalog'] });
+    expect(outside.status).toBe(400);
+    expect(await outside.json()).toEqual({ error: 'Funcionalidade fora do catálogo: not.in.catalog.' });
+    // Regra cumulativa: Standard não pode perder o que o Free tem, nem o Pró pode perder o que o Standard tem.
+    const noLower = await put('standard', { features: standard.filter((feature) => feature !== lowerOnly) });
+    expect(noLower.status).toBe(400);
+    expect(((await noLower.json()) as { error: string }).error).toContain('um plano superior inclui tudo do inferior');
+    expect((await put('pro', { features: pro.filter((feature) => standard.includes(feature) && feature !== standard[0]) })).status).toBe(400);
+    // O Free não perde o que já oferece.
+    const freeLoss = await put('free', { features: free.slice(1) });
+    expect(freeLoss.status).toBe(400);
+    expect(((await freeLoss.json()) as { error: string }).error).toContain('O Free não pode perder');
+    expect(await catalogFeatures('standard')).toEqual(standard);
+
+    const { created } = await createClinicByPanel('Matrix target');
+    const clinicId = created.clinic.id;
+    await call(`/api/clinics/${clinicId}/subscription`, { method: 'POST', body: { planId: 'standard', status: 'active' } });
+    expect((await getSaasSubscription(clinicId)).entitlements).not.toContain(extra);
+    const auditBefore = (await db.select().from(platformAdminAuditLog).where(and(eq(platformAdminAuditLog.planId, 'standard'), eq(platformAdminAuditLog.action, 'plan.features_update')))).length;
+
+    const updated = await put('standard', { features: [...standard, extra, extra] });
+    expect(updated.status).toBe(200);
+    expect(((await updated.json()) as { id: string; capabilities: string[] }[]).find((plan) => plan.id === 'standard')!.capabilities).toEqual([...standard, extra].sort());
+    expect((await getSaasSubscription(clinicId)).entitlements).toContain(extra);
+    // Repetir a mesma matriz não grava outro registro.
+    expect((await put('standard', { features: [extra, ...standard] })).status).toBe(200);
+    const entries = (await db.select().from(platformAdminAuditLog).where(and(eq(platformAdminAuditLog.planId, 'standard'), eq(platformAdminAuditLog.action, 'plan.features_update')))).slice(auditBefore);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ adminId, tenantId: null, detail: { before: [...standard].sort(), after: [...standard, extra].sort() } });
+
+    expect((await put('standard', { features: standard })).status).toBe(200);
+    expect((await getSaasSubscription(clinicId)).entitlements).not.toContain(extra);
+  });
+
+  it('grants, revokes and removes clinic exceptions with validation, audit and tenant isolation', async () => {
+    const db = getDatabase();
+    const { created: a } = await createClinicByPanel('Exception A');
+    const { created: b } = await createClinicByPanel('Exception B');
+    const path = (clinicId: string, featureId: string) => `/api/clinics/${clinicId}/entitlements/${featureId}`;
+    type Row = { id: string; name: string; inPlan: boolean; override: { mode: string; reason: string; expiresAt: string | null; expired: boolean } | null; effective: boolean };
+    const rows = async (clinicId: string) => ((await (await call(`/api/clinics/${clinicId}/entitlements`)).json()) as { features: Row[] }).features;
+    const row = async (clinicId: string, featureId: string) => (await rows(clinicId)).find((entry) => entry.id === featureId)!;
+    const entitlementsOf = async (clinicId: string) => await listEntitlements(clinicId) as string[];
+    const free = await catalogFeatures('free');
+    const basic = free[0]!;
+    const futureDate = new Date(Date.now() + 86_400_000).toISOString();
+
+    expect(await row(a.clinic.id, 'contracts.editor')).toMatchObject({ inPlan: false, override: null, effective: false });
+    expect(await row(a.clinic.id, basic)).toMatchObject({ inPlan: true, override: null, effective: true });
+
+    // Validações: modo, motivo, expiração, funcionalidade e clínica.
+    const set = (clinicId: string, featureId: string, body: unknown) => call(path(clinicId, featureId), { method: 'PUT', body });
+    expect((await set(a.clinic.id, 'contracts.editor', { mode: 'inherit', reason: 'x' })).status).toBe(400);
+    expect((await set(a.clinic.id, 'contracts.editor', { mode: 'grant', reason: '   ' })).status).toBe(400);
+    expect((await set(a.clinic.id, 'contracts.editor', { mode: 'grant' })).status).toBe(400);
+    expect((await set(a.clinic.id, 'contracts.editor', { mode: 'grant', reason: 'x', expiresAt: new Date(Date.now() - 1000).toISOString() })).status).toBe(400);
+    expect((await set(a.clinic.id, 'contracts.editor', { mode: 'grant', reason: 'x', expiresAt: 'amanhã' })).status).toBe(400);
+    expect((await set(a.clinic.id, 'not.in.catalog', { mode: 'grant', reason: 'x' })).status).toBe(404);
+    expect((await set(crypto.randomUUID(), 'contracts.editor', { mode: 'grant', reason: 'x' })).status).toBe(404);
+    expect((await set('not-a-uuid', 'contracts.editor', { mode: 'grant', reason: 'x' })).status).toBe(404);
+    expect((await call(`/api/clinics/${crypto.randomUUID()}/entitlements`)).status).toBe(404);
+    expect(await db.select().from(clinicEntitlements).where(eq(clinicEntitlements.tenantId, a.clinic.id))).toHaveLength(0);
+
+    // Liberar: a clínica A ganha o editor sem plano; a B não muda.
+    const granted = await set(a.clinic.id, 'contracts.editor', { mode: 'grant', reason: '  bônus de lançamento ', expiresAt: futureDate });
+    expect(granted.status).toBe(200);
+    expect(((await granted.json()) as { features: Row[] }).features.find((entry) => entry.id === 'contracts.editor')).toMatchObject({
+      inPlan: false, effective: true, override: { mode: 'grant', reason: 'bônus de lançamento', expiresAt: futureDate, expired: false },
+    });
+    expect((await getSaasSubscription(a.clinic.id)).entitlements).toContain('contracts.editor');
+    expect(await entitlementsOf(a.clinic.id)).toContain('contracts.editor');
+    expect(await entitlementsOf(b.clinic.id)).not.toContain('contracts.editor');
+    expect(await row(b.clinic.id, 'contracts.editor')).toMatchObject({ override: null, effective: false });
+    const [stored] = await db.select().from(clinicEntitlements).where(eq(clinicEntitlements.tenantId, a.clinic.id));
+    expect(stored).toMatchObject({ featureId: 'contracts.editor', mode: 'grant', createdByAdminId: adminId });
+
+    // Bloquear algo do plano vence o plano; trocar o modo atualiza a mesma exceção (upsert), sem duplicar.
+    expect((await set(a.clinic.id, basic, { mode: 'revoke', reason: 'inadimplência' })).status).toBe(200);
+    expect(await row(a.clinic.id, basic)).toMatchObject({ inPlan: true, effective: false, override: { mode: 'revoke', expiresAt: null } });
+    expect(await entitlementsOf(a.clinic.id)).not.toContain(basic);
+    expect(await entitlementsOf(b.clinic.id)).toContain(basic);
+    expect((await set(a.clinic.id, 'contracts.editor', { mode: 'revoke', reason: 'revisto' })).status).toBe(200);
+    expect(await row(a.clinic.id, 'contracts.editor')).toMatchObject({ effective: false, override: { mode: 'revoke' } });
+    expect(await db.select().from(clinicEntitlements).where(and(eq(clinicEntitlements.tenantId, a.clinic.id), eq(clinicEntitlements.featureId, 'contracts.editor')))).toHaveLength(1);
+    // O mesmo estado de novo não gera auditoria.
+    expect((await set(a.clinic.id, 'contracts.editor', { mode: 'revoke', reason: 'revisto' })).status).toBe(200);
+
+    // Exceção vencida é ignorada no cálculo e aparece como expirada.
+    await db.insert(clinicEntitlements).values({ tenantId: b.clinic.id, featureId: 'events', mode: 'grant', reason: 'teste vencido', expiresAt: new Date(Date.now() - 60_000), createdByAdminId: adminId });
+    expect(await row(b.clinic.id, 'events')).toMatchObject({ effective: false, override: { mode: 'grant', expired: true } });
+    expect(await entitlementsOf(b.clinic.id)).not.toContain('events');
+
+    const audit = await db.select().from(platformAdminAuditLog).where(and(eq(platformAdminAuditLog.tenantId, a.clinic.id), eq(platformAdminAuditLog.action, 'clinic.entitlement_set'))).orderBy(platformAdminAuditLog.occurredAt);
+    expect(audit.map((entry) => entry.adminId)).toEqual([adminId, adminId, adminId]);
+    expect(audit[0]!.detail).toEqual({ featureId: 'contracts.editor', before: null, after: { mode: 'grant', reason: 'bônus de lançamento', expiresAt: futureDate } });
+    expect(audit[2]!.detail).toEqual({ featureId: 'contracts.editor', before: { mode: 'grant', reason: 'bônus de lançamento', expiresAt: futureDate }, after: { mode: 'revoke', reason: 'revisto', expiresAt: null } });
+    expect(await db.select().from(platformAdminAuditLog).where(eq(platformAdminAuditLog.tenantId, b.clinic.id))).toMatchObject([{ action: 'clinic.create' }]);
+
+    // Herdar do plano: remove a exceção e audita; remover de novo é 404.
+    const removed = await call(path(a.clinic.id, basic), { method: 'DELETE' });
+    expect(removed.status).toBe(200);
+    expect(((await removed.json()) as { features: Row[] }).features.find((entry) => entry.id === basic)).toMatchObject({ override: null, effective: true });
+    expect(await entitlementsOf(a.clinic.id)).toContain(basic);
+    expect((await call(path(a.clinic.id, basic), { method: 'DELETE' })).status).toBe(404);
+    expect((await call(path(b.clinic.id, basic), { method: 'DELETE' })).status).toBe(404);
+    expect((await call(path(crypto.randomUUID(), basic), { method: 'DELETE' })).status).toBe(404);
+    const removals = await db.select().from(platformAdminAuditLog).where(and(eq(platformAdminAuditLog.tenantId, a.clinic.id), eq(platformAdminAuditLog.action, 'clinic.entitlement_remove')));
+    expect(removals).toMatchObject([{ adminId, detail: { featureId: basic, before: { mode: 'revoke', reason: 'inadimplência', expiresAt: null }, after: null } }]);
   });
 
   it('ends the session on logout, password change and deactivation', async () => {

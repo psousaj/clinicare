@@ -10,7 +10,8 @@ import { Button } from '@/components/ui/button';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { defaultSignatureQuery, professionalProfileQuery, accountQuery, sessionQuery, saasSubscriptionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
+import { defaultSignatureQuery, professionalProfileQuery, accountQuery, sessionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/configuracoes')({
   validateSearch: z.object({
@@ -43,8 +44,7 @@ function Settings() {
     if (emailChange === 'done') return { kind: 'success', message: 'E-mail de acesso alterado. Use o novo endereço no próximo login.' };
     return null;
   });
-  const subscription = useQuery(saasSubscriptionQuery);
-  const canSign = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const canSign = useEntitlements().has('contracts.patient_signatures');
   const profile = useQuery(professionalProfileQuery);
   const session = useQuery(sessionQuery);
   const defaultSignature = useQuery({ ...defaultSignatureQuery, enabled: canSign });

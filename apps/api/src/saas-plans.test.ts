@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
-import { authUsers, clinicSubscriptions, getDatabase, payments, platformAdmins, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships } from '@clinicare/db';
-import { changeClinicSubscription, effectiveSaasPlan, getSaasSubscription, validateSaasPlanCapabilities, type SaasPlanId } from './saas-plans';
+import { authUsers, clinicSubscriptions, getDatabase, payments, platformAdmins, saasSubscriptionEvents, tenants, userTenantMemberships } from '@clinicare/db';
+import { changeClinicSubscription, effectiveSaasPlan, getSaasSubscription, listSaasPlans, validateSaasPlanCapabilities, type SaasPlanId } from './saas-plans';
 
 describe('SaaS plan resolution', () => {
   it.each([
@@ -63,7 +63,8 @@ integration('SaaS subscription persistence', () => {
       userCreated = true;
       await db.insert(userTenantMemberships).values({ userId, tenantId, role: 'admin' });
       adminId = (await db.insert(platformAdmins).values({ name: 'SaaS operator', email: `${userId}@example.test`, passwordHash: 'not-a-login' }).returning({ id: platformAdmins.id }))[0]!.id;
-      const catalog = await db.select().from(saasPlans).orderBy(saasPlans.rank);
+      // A matriz vem de saas_plan_features; listSaasPlans só devolve planos disponíveis, e os três existem no seed.
+      const catalog = await listSaasPlans();
       expect(catalog.map((plan) => plan.id)).toEqual(['free', 'standard', 'pro']);
       expect(catalog[0]?.capabilities.length).toBeGreaterThan(0);
       expect(catalog[1]?.capabilities).toEqual(expect.arrayContaining(catalog[0]!.capabilities));
@@ -101,6 +102,11 @@ integration('SaaS subscription persistence', () => {
         effectivePlan: 'free',
         subscription: { planId: 'standard', status: 'inactive' },
       });
+      // Assinatura inativa vale Free: `planFeatures` é a matriz do Free, sem as funcionalidades pagas.
+      const inactive = await getSaasSubscription(tenantId);
+      expect(inactive.planFeatures).toContain('patients.crud');
+      expect(inactive.planFeatures).not.toContain('catalog.combos');
+      expect(inactive.planFeatures).toEqual([...inactive.planFeatures].sort());
 
       expect(() => validateSaasPlanCapabilities([
         { id: 'free', capabilities: ['patients.read'] },

@@ -17,6 +17,7 @@ import { StampPreview } from '@/components/signing/StampPreview';
 import { QueryError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
+import { useEntitlements } from '@/lib/entitlements';
 import { collectFingerprint } from '@/lib/fingerprint';
 import { createIdempotencyKey } from '@/lib/idempotency';
 import {
@@ -64,12 +65,13 @@ function RepresentativeSignPage() {
 
   const queryClient = useQueryClient();
   const subscription = useQuery(saasSubscriptionQuery);
-  const canSign = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
+  const { has } = useEntitlements();
+  const canSign = has('contracts.patient_signatures');
   const history = useQuery(signatureHistoryQuery(followupContractId));
   const profile = useQuery(professionalProfileQuery);
   const defaultSignature = useQuery({ ...defaultSignatureQuery, enabled: canSign });
   const session = useQuery(sessionQuery);
-  const pending = useQuery({ ...signaturePendingQuery, enabled: canSign });
+  const pending = useQuery({ ...signaturePendingQuery, enabled: canSign && has('dashboard.document_tasks') });
   const saveDefaultSignature = useSaveDefaultSignature();
 
   const professional =

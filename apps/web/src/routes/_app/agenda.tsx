@@ -7,12 +7,14 @@ import { AppointmentDialog } from '@/components/dialogs';
 import { CalendarView } from '@/components/CalendarView';
 import { QueryError } from '@/components/QueryState';
 import { statusLabel, statusTone } from '@/lib/format';
-import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, saasSubscriptionQuery, useConfirmAppointment, useNoShowAppointment } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
+import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, useConfirmAppointment, useNoShowAppointment } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/agenda')({ component: Agenda });
 
 function Agenda() {
-  const appointments = useQuery(appointmentsQuery), patients = useQuery(patientsQuery), followups = useQuery(followupsQuery), procedures = useQuery(proceduresQuery), subscription = useQuery(saasSubscriptionQuery);
+  const appointments = useQuery(appointmentsQuery), patients = useQuery(patientsQuery), followups = useQuery(followupsQuery), procedures = useQuery(proceduresQuery);
+  const { has } = useEntitlements();
   const confirmAppointment = useConfirmAppointment(), noShowAppointment = useNoShowAppointment();
   const [selection, setSelection] = useState<{ start: string; end: string } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -39,7 +41,7 @@ function Agenda() {
           const followupLookupUnresolved = linkedFollowupIds.length > 0 && (
             !followups.isSuccess || linkedFollowupIds.some((id) => !followups.data?.some((followup) => followup.id === id))
           );
-          const eventFrozen = subscription.data?.effectivePlan !== 'pro' && (
+          const eventFrozen = !has('events') && (
             followupLookupUnresolved
             || linkedFollowupIds.some((id) => followups.data?.some((followup) => followup.id === id && followup.offerType === 'event'))
           );

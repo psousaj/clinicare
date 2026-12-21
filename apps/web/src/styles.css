@@ -1351,6 +1351,141 @@ nav {
   padding-top: 4px;
 }
 
+/* ----- Contract visual editor (Eigenpal) ----- */
+
+.contract-editor-panel {
+  display: grid;
+  gap: 14px;
+  padding: 20px 22px;
+}
+
+.contract-editor-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.contract-editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+  align-items: start;
+  gap: 14px;
+}
+
+/* O editor preenche o contêiner: a altura precisa ser limitada. */
+.contract-editor-frame {
+  min-width: 0;
+  height: min(78vh, 920px);
+  min-height: 480px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+}
+
+.contract-editor-frame > :only-child:not(.contract-editor-message) {
+  flex: 1;
+  min-height: 0;
+}
+
+.contract-editor-message {
+  margin: auto;
+  max-width: 420px;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.contract-variables {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.contract-variables h4 {
+  margin: 0;
+  font: 700 14px Manrope, sans-serif;
+}
+
+.contract-variables > p {
+  margin: -4px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.contract-variable-group {
+  display: grid;
+  gap: 6px;
+}
+
+.contract-variable-group-label {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Layout do botão via utilitários no JSX: o styles.css fica na camada `legacy`, abaixo dos utilitários. */
+.contract-variable-button.is-allowed {
+  border-color: #b8d8cb;
+  background: #f7fbf8;
+}
+
+.contract-variable-label {
+  min-width: 0;
+  font-size: 12px;
+}
+
+.contract-variable-button code {
+  grid-column: 1;
+  overflow-wrap: anywhere;
+  color: var(--deep);
+  font-size: 10px;
+}
+
+.contract-variable-button > svg {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--green);
+}
+
+@media (max-width: 960px) {
+  .contract-editor-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .contract-editor-frame {
+    height: 72vh;
+    min-height: 420px;
+  }
+
+  .contract-variables {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    align-items: start;
+  }
+
+  .contract-variables h4,
+  .contract-variables > p {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ----- Contract creation ----- */
 
 .contract-creation-panel {

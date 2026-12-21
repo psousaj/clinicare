@@ -16,7 +16,6 @@ export const saasPlans = pgTable('saas_plans', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   rank: integer('rank').notNull(),
-  capabilities: jsonb('capabilities').$type<string[]>().notNull(),
   priceCents: integer('price_cents'),
   billingInterval: text('billing_interval'),
   available: boolean('available').notNull().default(true),
@@ -29,6 +28,45 @@ export const saasPlans = pgTable('saas_plans', {
   check('saas_plans_price_valid', sql`${t.priceCents} is null or ${t.priceCents} >= 0`),
   check('saas_plans_interval_valid', sql`${t.billingInterval} is null or ${t.billingInterval} in ('month', 'year')`),
   check('saas_plans_commercial_pair_valid', sql`(${t.priceCents} is null and ${t.billingInterval} is null) or (${t.priceCents} is not null and ${t.billingInterval} is not null)`),
+]);
+
+// Catálogo fixo de funcionalidades, definido por migration: o painel edita a matriz dos planos
+// e as exceções por clínica, mas não cria funcionalidades.
+export const saasFeatures = pgTable('saas_features', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  check('saas_features_id_not_empty', sql`length(trim(${t.id})) > 0`),
+  check('saas_features_name_not_empty', sql`length(trim(${t.name})) > 0`),
+]);
+
+export const saasPlanFeatures = pgTable('saas_plan_features', {
+  planId: text('plan_id').notNull().references(() => saasPlans.id),
+  featureId: text('feature_id').notNull().references(() => saasFeatures.id),
+}, (t) => [
+  primaryKey({ columns: [t.planId, t.featureId], name: 'saas_plan_features_pk' }),
+  index('saas_plan_features_feature_idx').on(t.featureId),
+]);
+
+// Exceção comercial por clínica: libera ('grant') ou bloqueia ('revoke') uma funcionalidade
+// em relação ao que o plano efetivo daria. Exceção expirada (expires_at <= now()) é ignorada.
+export const clinicEntitlements = pgTable('clinic_entitlements', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  featureId: text('feature_id').notNull().references(() => saasFeatures.id),
+  mode: text('mode').notNull(),
+  reason: text('reason').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }),
+  createdByAdminId: uuid('created_by_admin_id').notNull().references(() => platformAdmins.id),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('clinic_entitlements_tenant_feature_unique').on(t.tenantId, t.featureId),
+  index('clinic_entitlements_tenant_idx').on(t.tenantId),
+  check('clinic_entitlements_mode_valid', sql`${t.mode} in ('grant', 'revoke')`),
+  check('clinic_entitlements_reason_not_empty', sql`length(trim(${t.reason})) > 0`),
 ]);
 
 export const clinicSubscriptions = pgTable('clinic_subscriptions', {
@@ -105,7 +143,7 @@ export const platformAdminAuditLog = pgTable('platform_admin_audit_log', {
   occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 }, (t) => [
   index('platform_admin_audit_log_time_idx').on(t.occurredAt),
-  check('platform_admin_audit_log_action_valid', sql`${t.action} in ('clinic.block', 'clinic.unblock', 'plan.catalog_update', 'clinic.create', 'clinic.password_reset')`),
+  check('platform_admin_audit_log_action_valid', sql`${t.action} in ('clinic.block', 'clinic.unblock', 'plan.catalog_update', 'clinic.create', 'clinic.password_reset', 'plan.features_update', 'clinic.entitlement_set', 'clinic.entitlement_remove')`),
 ]);
 
 // Solicitação de plano feita pela clínica. Registrar a solicitação nunca altera o acesso:

@@ -1,7 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, FileSignature, Lock } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { ContractSignatureHistory } from '@/components/ContractSignatureHistory';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
@@ -9,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { currency } from '@/lib/format';
-import { saasSubscriptionQuery, useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
+import { offerFeature, useEntitlements } from '@/lib/entitlements';
+import { useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
 
 const offerLabel = { procedure: 'Avulso', combo: 'Combo', plan: 'Plano', event: 'Evento' } as const;
@@ -20,7 +20,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
   const expired = !!followup.validUntil && new Date(followup.validUntil) < new Date();
   const cancelItem = useCancelFollowupItem();
   const cancelFollowup = useCancelFollowup();
-  const subscription = useQuery(saasSubscriptionQuery);
+  const { has } = useEntitlements();
   const [cancelOpen, setCancelOpen] = useState(false);
   const open = followup.status !== 'completed' && followup.status !== 'cancelled';
   // Accordion começa aberto só para acompanhamentos em andamento; os
@@ -31,8 +31,9 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
   }, [open]);
   // O backend só aceita atendimento em acompanhamento ativo; fora disso o
   // botão aparece bloqueado em vez de um link que quebraria no servidor.
-  const premium = followup.offerType === 'combo' || followup.offerType === 'plan' || followup.offerType === 'event';
-  const premiumFrozen = premium && (subscription.isPending || subscription.isError || (followup.offerType === 'event' ? subscription.data.effectivePlan !== 'pro' : subscription.data.effectivePlan === 'free'));
+  const offerRequires = offerFeature(followup.offerType);
+  // `has` nega enquanto a assinatura carrega ou falha, então o card congela até a resposta.
+  const premiumFrozen = offerRequires !== null && (!has('appointments.followup_sessions') || !has(offerRequires));
   const requiredPlan = followup.offerType === 'event' ? 'Pró' : 'Standard';
   const frozenTitle = followup.offerType === 'event' ? 'Acompanhamento congelado: disponível no Pró.' : 'Acompanhamento congelado no plano Free.';
   const canRegister = open && followup.status === 'active' && !premiumFrozen;

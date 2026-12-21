@@ -14,6 +14,7 @@ import { QueryError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
 import { dateTime } from '@/lib/format';
 import { eventsQuery, followupsQuery, combosQuery, patientHistoryQuery, patientsQuery, plansQuery, proceduresQuery, saasSubscriptionQuery } from '@/lib/queries';
+import { useEntitlements } from '@/lib/entitlements';
 import type { Followup } from '@/lib/schemas';
 
 export const Route = createFileRoute('/_app/pacientes/$patientId/')({ component: PatientDetail });
@@ -32,9 +33,10 @@ function PatientDetail() {
     });
   const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), combos = useQuery(combosQuery), plans = useQuery(plansQuery);
   const subscription = useQuery(saasSubscriptionQuery);
-  const canUsePhotos = subscription.data?.effectivePlan === 'standard' || subscription.data?.effectivePlan === 'pro';
-  const canUseEvents = subscription.data?.effectivePlan === 'pro';
-  const canSeeRelationshipIndicators = subscription.data?.effectivePlan === 'pro';
+  const { has } = useEntitlements();
+  const canUsePhotos = has('patient.session_photos');
+  const canUseEvents = has('events');
+  const canSeeRelationshipIndicators = has('patient.relationship_indicators');
   const events = useQuery({ ...eventsQuery, enabled: canUseEvents });
   const [dialog, setDialog] = useState<'edit' | 'followup' | 'standalone' | 'appointment' | null>(null);
   const allFollowups = (followups.data ?? []).filter((followup) => followup.patientId === patientId);
@@ -75,7 +77,7 @@ function PatientDetail() {
             <Button variant="outline" onClick={() => setDialog('edit')} disabled={!patient}><Pencil /> Editar paciente</Button>
             {subscription.isPending
               ? <span role="status" className="text-sm text-muted-foreground">Verificando recursos do plano…</span>
-              : subscription.isError
+              : subscription.isError && subscription.data === undefined
                 ? <span role="alert" className="text-sm text-destructive">Não foi possível verificar os recursos do plano.</span>
                 : canSeeRelationshipIndicators
               ? <Button variant="outline" asChild><Link to="/pacientes/$patientId/relacionamento" params={{ patientId }}><ChartNoAxesCombined /> Relacionamento</Link></Button>
