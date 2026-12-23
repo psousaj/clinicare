@@ -33,6 +33,11 @@ import { createSaasPlanRequest, getSaasSubscription, listSaasPlans, withdrawSaas
 import { createClinicForUser, getPersonalAccountState, type ClinicOnboardingInput } from './onboarding';
 import { logApiRequest, logger, redactPath } from './logger';
 import { exportPatient } from './patient-export';
+import { createExpense, deleteExpense, listExpenses, setExpensePayment, updateExpense } from './expenses';
+import { getFinanceReport } from './finance-overview';
+import { getCommissionDetail, getCommissionSummary, listCommissionRates, removeCommissionRate, saveCommissionRate } from './commissions';
+import { getReceipt } from './receipts';
+import { getClinicProfile, updateClinicProfile } from './clinic-profile';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -228,6 +233,12 @@ export const app = new Hono()
   })
   // Negar por padrão: precisa vir antes de todas as rotas (ADR 0011).
   .use('/api/*', authorizeApiRoutes)
+  // Todo o financeiro da clínica é do plano Pró, além de exigir `finance`.
+  .use('/api/finance/*', async (c, next) => {
+    await requireEntitlement(authTenant(c), 'finance.reports');
+    noStore(c);
+    await next();
+  })
   .get('/api/saas/plans', async (c) => c.json(await listSaasPlans()))
   .get('/api/saas/subscription', requireClinicSession, async (c) => {
     const subscription = await getSaasSubscription(authTenant(c));
@@ -306,6 +317,24 @@ export const app = new Hono()
     await requireOfferMutationCapability(tenantId, body.followupId);
     return c.json(await createPixCharge(tenantId, body.followupId, body.amountCents));
   })
+  .get('/api/finance/expenses', async (c) => c.json(await listExpenses(authTenant(c), { month: c.req.query('month'), status: c.req.query('status') })))
+  .post('/api/finance/expenses', async (c) => c.json(await createExpense(clinicSession(c), await c.req.json().catch(() => null)), 201))
+  .put('/api/finance/expenses/:id', async (c) => c.json(await updateExpense(clinicSession(c), c.req.param('id'), await c.req.json().catch(() => null))))
+  .patch('/api/finance/expenses/:id/payment', async (c) => c.json(await setExpensePayment(clinicSession(c), c.req.param('id'), await c.req.json().catch(() => null))))
+  .delete('/api/finance/expenses/:id', async (c) => c.json(await deleteExpense(clinicSession(c), c.req.param('id'), await c.req.json().catch(() => null))))
+  .get('/api/finance/report', async (c) => c.json(await getFinanceReport(authTenant(c), c.req.query('month'))))
+  .get('/api/finance/commissions', async (c) => c.json(await getCommissionSummary(authTenant(c), c.req.query('month'))))
+  .get('/api/finance/commissions/:userId', async (c) => c.json(await getCommissionDetail(authTenant(c), c.req.param('userId'), c.req.query('month'))))
+  .get('/api/finance/commission-rates', async (c) => c.json(await listCommissionRates(authTenant(c))))
+  .put('/api/finance/commission-rates/:userId/:startsOn', async (c) => c.json(await saveCommissionRate(clinicSession(c), c.req.param('userId'), c.req.param('startsOn'), await c.req.json().catch(() => null))))
+  .delete('/api/finance/commission-rates/:userId/:startsOn', async (c) => c.json(await removeCommissionRate(clinicSession(c), c.req.param('userId'), c.req.param('startsOn'))))
+  .get('/api/payments/:id/receipt', async (c) => {
+    noStore(c);
+    const receipt = await getReceipt(authTenant(c), c.req.param('id'), clinicSession(c).userId);
+    return receipt ? c.json(receipt) : fail(c, 'Pagamento não encontrado.', 404);
+  })
+  .get('/api/clinic/profile', async (c) => c.json(await getClinicProfile(authTenant(c))))
+  .put('/api/clinic/profile', async (c) => c.json(await updateClinicProfile(clinicSession(c), await c.req.json().catch(() => null))))
   .get('/api/message-templates', async (c) => c.json(await listMessageTemplates(authTenant(c))))
   .put('/api/message-templates/:kind', async (c) => c.json(await saveMessageTemplate(authTenant(c), c.req.param('kind'), await c.req.json().catch(() => null))))
   .delete('/api/message-templates/:kind', async (c) => c.json(await resetMessageTemplate(authTenant(c), c.req.param('kind'))))

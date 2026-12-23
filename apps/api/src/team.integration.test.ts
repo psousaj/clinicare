@@ -900,7 +900,8 @@ integration('equipe e acessos com PostgreSQL', () => {
     // Uma referência nova ao vínculo precisa entrar em `team-history.ts` e nesta lista.
     const result = await getDatabase().execute(sql`select conname from pg_constraint where contype = 'f' and confrelid = 'user_tenant_memberships'::regclass`);
     expect(result.rows.map((row: any) => row.conname).sort()).toEqual([
-      'appointments_professional_membership_fk', 'attendances_performer_membership_fk', 'clinic_invitations_inviter_fk', 'professionals_user_tenant_membership_fk',
+      'appointments_professional_membership_fk', 'attendances_performer_membership_fk', 'clinic_expenses_creator_fk', 'clinic_invitations_inviter_fk',
+      'professional_commissions_creator_fk', 'professional_commissions_member_fk', 'professionals_user_tenant_membership_fk',
     ]);
   });
 

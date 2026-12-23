@@ -164,6 +164,24 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PUT /api/clinic/pix-settings': 'clinic.manage',
   'DELETE /api/clinic/pix-settings': 'clinic.manage',
   'POST /api/payments/pix-charge': 'payments',
+  'GET /api/payments/:id/receipt': 'payments',
+
+  // Financeiro da clínica: despesas, relatório e repasse. Todos exigem também `finance.reports` no plano.
+  'GET /api/finance/expenses': 'finance',
+  'POST /api/finance/expenses': 'finance',
+  'PUT /api/finance/expenses/:id': 'finance',
+  'PATCH /api/finance/expenses/:id/payment': 'finance',
+  'DELETE /api/finance/expenses/:id': 'finance',
+  'GET /api/finance/report': 'finance',
+  'GET /api/finance/commissions': 'finance',
+  'GET /api/finance/commissions/:userId': 'finance',
+  'GET /api/finance/commission-rates': 'finance',
+  'PUT /api/finance/commission-rates/:userId/:startsOn': 'finance',
+  'DELETE /api/finance/commission-rates/:userId/:startsOn': 'finance',
+
+  // Dados da clínica (saem no recibo)
+  'GET /api/clinic/profile': 'clinic.manage',
+  'PUT /api/clinic/profile': 'clinic.manage',
 
   // Mensagens prontas: lê quem usa a agenda ou cobra (todos têm a agenda).
   'GET /api/message-templates': 'schedule',

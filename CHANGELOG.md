@@ -19,11 +19,16 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Agendamentos e atendimentos informam o nome de quem atende ou atendeu, mesmo com a pessoa desativada.
 - O convite avisa, antes do formulário, quando a clínica está sem o recurso de equipe.
 - Exportação dos dados do paciente (LGPD): o administrador baixa um ZIP com `dados.json`, um `resumo.html` que abre sem internet, as fotos e os contratos. O que foi cancelado ou excluído sai marcado, o que não pôde ser lido é avisado e cada exportação fica na auditoria da clínica.
+- Financeiro completo (plano Pró): despesas com categoria, vencimento, pagamento e exclusão com motivo; relatório mensal com recebido, despesas pagas, sobra, comparação com o mês anterior, série de 12 meses, o que há a receber e as despesas em aberto.
+- Repasse por profissional (plano Pró): percentual por pessoa com data de início e valor de cada sessão realizada no mês, sem gerar pagamento.
+- Recibo do pagamento com valor por extenso, em todos os planos.
+- CNPJ, endereço e telefone da clínica editáveis por quem a administra.
 
 ### Alterado
 - Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.
 - Criar acompanhamento com contrato a gerar sem perfil profissional é recusado na hora, em vez de deixar o contrato com falha.
 - O estado da conta e a conclusão do cadastro devolvem da clínica apenas o identificador e o nome.
+- O histórico do paciente devolve dos agendamentos apenas os campos usados, sem as colunas cifradas das notas.
 
 ## 1.x
 

@@ -8,6 +8,13 @@ import { downloadUrl } from './storage';
 
 const idShape = (row: any) => ({ ...row, _id: row.id });
 
+// Lista fechada: a linha do agendamento tem as colunas cifradas das notas, que não saem do servidor.
+const appointmentDetails = (row: typeof appointments.$inferSelect) => ({
+  id: row.id, _id: row.id, patientId: row.patientId, professionalUserId: row.professionalUserId,
+  startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason,
+  createdAt: row.createdAt, updatedAt: row.updatedAt,
+});
+
 const attendanceNotes = (tenantId: string, row: any): string | null => {
   if (!row.notesCiphertext) return null;
   try {
@@ -79,7 +86,7 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
 const anamnesisDetails = (row: any) => ({ id: row.id, _id: row.id, patientId: row.patientId, followupId: row.followupId, procedureId: row.procedureId, anamnesisId: row.anamnesisId, version: row.version, title: row.titleSnapshot, titleSnapshot: row.titleSnapshot, schemaSnapshot: row.schemaSnapshot, required: row.required, submittedAt: row.submittedAt, validUntil: row.validUntil, createdAt: row.createdAt, answers: answers(row) });
   const events: any[] = [
     ...followupRows.map((row) => ({ type: 'followup', at: row.createdAt, title: `Acompanhamento: ${row.offerNameSnapshot}`, details: { ...idShape(row), offerName: row.offerNameSnapshot, items: itemRows.filter((item) => item.followupId === row.id).map(idShape) } })),
-    ...appointmentRows.map((row) => ({ type: 'appointment', at: row.startsAt, title: `Agendamento · ${({ planned: 'agendado', confirmed: 'confirmado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'faltou' } as Record<string, string>)[row.status] ?? row.status}`, details: { ...idShape(row), professionalName: names.get(row.professionalUserId!) ?? null, patientConfirmedAt: confirmed.get(row.id) ?? null } })),
+    ...appointmentRows.map((row) => ({ type: 'appointment', at: row.startsAt, title: `Agendamento · ${({ planned: 'agendado', confirmed: 'confirmado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'faltou' } as Record<string, string>)[row.status] ?? row.status}`, details: { ...appointmentDetails(row), professionalName: names.get(row.professionalUserId!) ?? null, patientConfirmedAt: confirmed.get(row.id) ?? null } })),
     ...attendanceRows.map((row) => {
       const label = row.status === 'cancelled' ? 'cancelado' : 'realizado';
       return { type: 'attendance', at: row.performedAt, title: `${row.procedureName} ${label}`, details: attendanceDetails(row) };

@@ -344,6 +344,13 @@
       "when": 1795663000011,
       "tag": "0048_patient_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795663000012,
+      "tag": "0049_finance_reports",
+      "breakpoints": true
     }
   ]
 }

@@ -381,6 +381,22 @@ _Avoid_: conta bancária
 Diferença entre o preço contratado e a soma dos pagamentos registrados. Permite acompanhar valores pendentes sem processar cobranças ou parcelas automaticamente.
 _Avoid_: saldo do tratamento, saldo de sessões, saldo do atendimento
 
+**Despesa**:
+Gasto da própria clínica, com descrição, categoria de uma lista fechada (aluguel, materiais, equipe, equipamentos, marketing, impostos, serviços e outros), valor, vencimento e, depois de paga, a data do pagamento. Vencida é a que passou do vencimento sem ser paga. É excluída com motivo e deixa de aparecer e de contar, sem ser apagada. Só o administrador vê (planos com o financeiro completo).
+_Avoid_: conta a pagar, saída de caixa, custo do procedimento
+
+**Percentual de repasse**:
+Fração do valor de cada sessão que cabe a quem a realizou, definida pelo administrador por pessoa, com data de início. Vale o de início mais recente até o dia do atendimento.
+_Avoid_: comissão de venda, salário
+
+**Repasse**:
+Quanto cabe a um profissional pelas sessões realizadas num mês: o valor de cada sessão (parte do preço contratado, ou o preço do evento) vezes o percentual de repasse, mesmo que o paciente ainda não tenha pago. É um número gerencial, refeito a cada consulta; não é um pagamento e não fecha o mês (ADR 0013).
+_Avoid_: folha de pagamento, acerto, comissão paga
+
+**Recibo**:
+Documento de um pagamento registrado, para imprimir: dados da clínica e do paciente, oferta, valor em número e por extenso, forma, parcelas, data e um número curto do pagamento. Não é nota fiscal; pagamento excluído não tem recibo.
+_Avoid_: nota fiscal, comprovante do Pix, fatura
+
 **Gateway de pagamento**:
 Integração futura com serviço externo para processar cobranças e receber confirmações. Fica fora do MVP.
 _Avoid_: registro manual de pagamento

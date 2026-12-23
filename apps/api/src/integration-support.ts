@@ -1,6 +1,6 @@
 import { describe } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
-import { authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSubscriptions, getDatabase, professionals, tenants, userTenantMemberships } from '@clinicare/db';
+import { authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSubscriptions, getDatabase, professionalCommissions, professionals, tenants, userTenantMemberships } from '@clinicare/db';
 import { hashClinicPassword, provisionClinic } from './admin-commands';
 
 type AppLike = { request(path: string, init?: RequestInit): Response | Promise<Response> };
@@ -98,6 +98,8 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   await database.delete(clinicAuditLog).where(inArray(clinicAuditLog.tenantId, tenantIds));
   await database.delete(clinicPixSettings).where(inArray(clinicPixSettings.tenantId, tenantIds));
   await database.delete(clinicMessageTemplates).where(inArray(clinicMessageTemplates.tenantId, tenantIds));
+  await database.delete(clinicExpenses).where(inArray(clinicExpenses.tenantId, tenantIds));
+  await database.delete(professionalCommissions).where(inArray(professionalCommissions.tenantId, tenantIds));
   const users = await database.select({ id: userTenantMemberships.userId })
     .from(userTenantMemberships)
     .where(inArray(userTenantMemberships.tenantId, tenantIds));
