@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { routePath } from 'hono/route';
 import { createHash } from 'node:crypto';
 import { cors } from 'hono/cors';
 import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
@@ -15,6 +16,9 @@ import { createPayment, deletePayment, listPayments } from './payments';
 import { deleteObject } from './storage';
 import { addAnamnesisNote, answerAppliedAnamnesis, createAnamnesisRequest, createAppliedAnamnesis, deleteAppliedDocument, getAppliedDocument, listAnamnesisNotes, listAppliedDocuments, materializeAppliedDocumentResult, presignAppliedDocument, readAppliedAnamnesis, readPublicAnamnesis, refreshAnamnesisRequest, retryDocumentCleanupJobs, saveAnamnesisDraft, submitPublicAnamnesis } from './clinical';
 import { authHandler, clinicSession, requireClinicSession } from './auth-routes';
+import { authorizeApiRoutes, roleAllows } from './permissions';
+import { listProfessionals } from './professionals';
+import { acceptInvitation, createInvitation, listTeam, readInvitation, removeMember, resendInvitation, revokeInvitation, updateMember } from './team';
 import { changeOwnEmail, changeOwnPassword, getAccount, getDefaultSignature, getProfessionalProfile, updateAccount, updateDefaultSignature, updateInitialPasswordChoice, updateProfessionalProfile } from './account-routes';
 import { getContractDraftEditor, listContractPlaceholders, presignContractDraft, publishContractDraft, saveContractDraft, saveContractDraftConfiguration } from './contract-authoring';
 import { generateFollowupContract, reprocessFollowupContract, retryFollowupContract } from './contract-generation';
@@ -22,7 +26,7 @@ import { observedClientIp as resolveObservedClientIp } from './request-ip';
 import { entitlementsRequestScope, hasEntitlement, requireEntitlement } from './entitlements';
 import { createSaasPlanRequest, getSaasSubscription, listSaasPlans, withdrawSaasPlanRequest } from './saas-plans';
 import { createClinicForUser, getPersonalAccountState, type ClinicOnboardingInput } from './onboarding';
-import { logApiRequest, logger } from './logger';
+import { logApiRequest, logger, redactPath } from './logger';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -51,12 +55,16 @@ const handleError = (c: Context, error: unknown) => {
   const sanitized = error instanceof Error
     ? { errorName: error.name, ...('code' in error ? { errorCode: String((error as { code: unknown }).code) } : {}) }
     : { errorName: 'UnknownError' };
-  logger.error('api.request.unhandled_error', { route: c.req.path, method: c.req.method, ...sanitized });
+  // Nas rotas públicas o caminho carrega o token do link: registra só o padrão da rota.
+  logger.error('api.request.unhandled_error', { route: c.req.path.startsWith('/public/') ? routePath(c) : redactPath(c.req.path), method: c.req.method, ...sanitized });
   return c.json({ error: 'Ocorreu um erro inesperado.' }, 500);
 };
 
 const appointmentStatusLabel: Record<string, string> = { planned: 'agendado', confirmed: 'confirmado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'faltou' };
 const authTenant = (c: Context) => clinicSession(c).tenantId;
+const canSee = (c: Context, permission: 'clinical' | 'documents' | 'payments' | 'clinic.manage') => roleAllows(clinicSession(c).role, permission);
+const followupView = (c: Context) => ({ clinical: canSee(c, 'clinical'), documents: canSee(c, 'documents'), payments: canSee(c, 'payments') });
+const noStore = (c: Context) => c.header('cache-control', 'no-store');
 const requireFollowupSessionCapability = async (tenantId: string, appointmentId: string) => {
   const linked = await getDatabase().select({ id: appointmentItems.id, offerType: followups.offerType }).from(appointmentItems)
     .leftJoin(followups, and(eq(followups.tenantId, appointmentItems.tenantId), eq(followups.id, appointmentItems.followupId)))
@@ -207,8 +215,18 @@ export const app = new Hono()
   .use('/api/*', logApiRequest)
   .use('/api/*', cors({ origin: getTrustedOrigins() }))
   .onError((error, c) => handleError(c, error))
+  .use('/api/patients/:id/history', async (c, next) => {
+    if (!isUuid(c.req.param('id'))) return fail(c, 'Paciente não encontrado.', 404);
+    await next();
+  })
+  // Negar por padrão: precisa vir antes de todas as rotas (ADR 0011).
+  .use('/api/*', authorizeApiRoutes)
   .get('/api/saas/plans', async (c) => c.json(await listSaasPlans()))
-  .get('/api/saas/subscription', requireClinicSession, async (c) => c.json(await getSaasSubscription(authTenant(c))))
+  .get('/api/saas/subscription', requireClinicSession, async (c) => {
+    const subscription = await getSaasSubscription(authTenant(c));
+    // Todos precisam das funcionalidades; a situação comercial é de quem gerencia a clínica.
+    return c.json(clinicSession(c).permissions.includes('clinic.manage') ? subscription : { ...subscription, subscription: null, pendingRequest: null });
+  })
   // Solicitar um plano só registra o pedido; quem muda a assinatura é a plataforma (painel administrativo).
   .post('/api/saas/plan-requests', requireClinicSession, async (c) => {
     const body = await c.req.json().catch(() => null) as { planId?: unknown } | null;
@@ -225,7 +243,7 @@ export const app = new Hono()
     const state = await getPersonalAccountState(c.req.raw);
     if (state.kind === 'unauthenticated') return c.json({ error: 'Autenticação necessária.' }, 401);
     if (state.kind === 'confirmation') return c.json({ error: 'Confirme seu e-mail antes de cadastrar a clínica.' }, 403);
-    if (state.kind === 'inactive' || state.kind === 'ambiguous') return c.json({ error: 'A conta não pode concluir onboarding neste estado.' }, 409);
+    if (state.kind !== 'clinic' && state.kind !== 'onboarding') return c.json({ error: 'A conta não pode concluir onboarding neste estado.' }, 409);
     const body = await c.req.json().catch(() => null);
     if (!isRecord(body)) return fail(c, 'Dados da clínica inválidos.');
     if ('id' in body || 'tenantId' in body || 'tenant_id' in body) return fail(c, 'Não é permitido informar uma clínica existente.');
@@ -251,55 +269,40 @@ export const app = new Hono()
     try { await getDatabasePool().query('select 1'); return c.json({ status: 'ok', service: 'clinicare-api', database: 'connected' }); }
     catch { return c.json({ status: 'unavailable', service: 'clinicare-api', database: 'disconnected' }, 503); }
   })
-  .use('/api/patients/:id/history', async (c, next) => {
-    if (!isUuid(c.req.param('id'))) return fail(c, 'Paciente não encontrado.', 404);
-    await next();
-  })
-  .use('/api/patients*', requireClinicSession)
-  .use('/api/procedures*', requireClinicSession)
-  .use('/api/anamneses*', requireClinicSession)
-  .use('/api/combos*', requireClinicSession)
-  .use('/api/contracts*', requireClinicSession)
-  .use('/api/plans*', requireClinicSession)
-  .use('/api/events*', requireClinicSession)
-  .use('/api/followups*', requireClinicSession)
-  .use('/api/signature-pending', requireClinicSession)
-  .use('/api/signature-history', requireClinicSession)
-  .use('/api/signature-participants*', requireClinicSession)
-  .use('/api/payments*', requireClinicSession)
-  .use('/api/appointments*', requireClinicSession)
-  .use('/api/attendances*', requireClinicSession)
-  .use('/api/uploads*', requireClinicSession)
-  .use('/api/patient-anamneses*', requireClinicSession)
-  .use('/api/anamnesis-requests*', requireClinicSession)
-  .use('/api/anamnesis-responses*', requireClinicSession)
-  .use('/api/followup-contracts*', requireClinicSession)
-  .use('/api/applied-documents*', requireClinicSession)
+  .get('/api/team', async (c) => c.json(await listTeam(clinicSession(c))))
+  .post('/api/team/invitations', async (c) => { noStore(c); return c.json(await createInvitation(clinicSession(c), await c.req.json().catch(() => null)), 201); })
+  .post('/api/team/invitations/:id/resend', async (c) => { noStore(c); return c.json(await resendInvitation(clinicSession(c), c.req.param('id'))); })
+  .delete('/api/team/invitations/:id', async (c) => c.json(await revokeInvitation(clinicSession(c), c.req.param('id'))))
+  .patch('/api/team/members/:userId', async (c) => c.json(await updateMember(clinicSession(c), c.req.param('userId'), await c.req.json().catch(() => null))))
+  .delete('/api/team/members/:userId', async (c) => c.json(await removeMember(clinicSession(c), c.req.param('userId'))))
+  .get('/api/professionals', async (c) => c.json(await listProfessionals(authTenant(c))))
+  .get('/public/invitations/:token', async (c) => { noStore(c); return c.json(await readInvitation(c.req.param('token'))); })
+  .post('/public/invitations/:token/accept', async (c) => { noStore(c); return c.json(await acceptInvitation(c.req.raw, c.req.param('token'), await c.req.json().catch(() => null)), 201); })
   .get('/api/patients', async (c) => {
     const tenantId = authTenant(c);
-    return c.json(await listPatients(tenantId, c.req.query('query') ?? c.req.query('q'), clinicSession(c).userId));
+    return c.json(await listPatients(tenantId, c.req.query('query') ?? c.req.query('q'), clinicSession(c).userId, canSee(c, 'clinical')));
   })
   .get('/api/patients/:id', async (c) => {
     const tenantId = authTenant(c);
-    const patient = await getPatient(tenantId, c.req.param('id'), clinicSession(c).userId);
+    const patient = await getPatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'));
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
   })
   .post('/api/patients', async (c) => {
     const tenantId = authTenant(c);
     const body = await c.req.json().catch(() => null);
     if (!body) return fail(c, 'Dados do paciente inválidos.');
-    return c.json(await createPatient(tenantId, body, clinicSession(c).userId), 201);
+    return c.json(await createPatient(tenantId, body, clinicSession(c).userId, canSee(c, 'clinical')), 201);
   })
   .put('/api/patients/:id', async (c) => {
     const tenantId = authTenant(c);
     const body = await c.req.json().catch(() => null);
     if (!body) return fail(c, 'Dados do paciente inválidos.');
-    const patient = await updatePatient(tenantId, c.req.param('id'), body, clinicSession(c).userId);
+    const patient = await updatePatient(tenantId, c.req.param('id'), body, clinicSession(c).userId, canSee(c, 'clinical'));
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
   })
   .delete('/api/patients/:id', async (c) => {
     const tenantId = authTenant(c);
-    const patient = await deactivatePatient(tenantId, c.req.param('id'), clinicSession(c).userId);
+    const patient = await deactivatePatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'));
     if (patient && 'conflict' in patient) return fail(c, patient.conflict, 409);
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
   })
@@ -341,7 +344,7 @@ export const app = new Hono()
       if (body.offerType === 'plan') await requireEntitlement(tenantId, 'catalog.clinical_plans');
       if (body.offerType === 'event') await requireEntitlement(tenantId, 'events');
       if (body.offerType === 'combo' || body.offerType === 'plan') await requireEntitlement(tenantId, 'followups');
-      const created = await createFollowup(tenantId, body.patientId, body.offerType, body.offerId, { contractApplicationDate: body.contractApplicationDate });
+      const created = await createFollowup(tenantId, body.patientId, body.offerType, body.offerId, { contractApplicationDate: body.contractApplicationDate, view: followupView(c), generatorUserId: clinicSession(c).userId, representativeToken: canSee(c, 'clinic.manage') });
       // Sem cron/worker: dispara a materialização em background sem bloquear o
       // 201. Falha de geração não desfaz o acompanhamento — fica como
       // generating/failed p/ retry no card (com polling até concluir).
@@ -359,17 +362,17 @@ export const app = new Hono()
     } catch (error) { return handleError(c, error); }
   })
   .get('/api/followups', async (c) => {
-    return c.json(await listFollowups(await catalogTenant(c.req, authTenant(c))));
+    return c.json(await listFollowups(await catalogTenant(c.req, authTenant(c)), followupView(c)));
   })
   .get('/api/followups/:id', async (c) => {
     const tenantId = await catalogTenant(c.req, authTenant(c));
     if (!isUuid(c.req.param('id'))) return fail(c, 'Acompanhamento inválido.');
-    const result = await getFollowup(tenantId, c.req.param('id'));
+    const result = await getFollowup(tenantId, c.req.param('id'), undefined, followupView(c));
     return result ? c.json(result) : fail(c, 'Acompanhamento não encontrado.', 404);
   })
-  .post('/api/followup-contracts/:id/generate', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'contracts.generation'); await requireFollowupContractCapability(tenantId, c.req.param('id')); return c.json(await generateFollowupContract(tenantId, c.req.param('id'), clinicSession(c).userId)); } catch (error) { return handleError(c, error); } })
-  .post('/api/followup-contracts/:id/retry', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'contracts.generation'); await requireFollowupContractCapability(tenantId, c.req.param('id')); return c.json(await retryFollowupContract(tenantId, c.req.param('id'), clinicSession(c).userId)); } catch (error) { return handleError(c, error); } })
-  .post('/api/followup-contracts/:id/reprocess', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'contracts.generation'); await requireFollowupContractCapability(tenantId, c.req.param('id')); return c.json(await reprocessFollowupContract(tenantId, c.req.param('id'), clinicSession(c).userId)); } catch (error) { return handleError(c, error); } })
+  .post('/api/followup-contracts/:id/generate', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'contracts.generation'); await requireFollowupContractCapability(tenantId, c.req.param('id')); return c.json(await generateFollowupContract(tenantId, c.req.param('id'), clinicSession(c).userId, followupView(c))); } catch (error) { return handleError(c, error); } })
+  .post('/api/followup-contracts/:id/retry', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'contracts.generation'); await requireFollowupContractCapability(tenantId, c.req.param('id')); return c.json(await retryFollowupContract(tenantId, c.req.param('id'), clinicSession(c).userId, followupView(c))); } catch (error) { return handleError(c, error); } })
+  .post('/api/followup-contracts/:id/reprocess', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'contracts.generation'); await requireFollowupContractCapability(tenantId, c.req.param('id')); return c.json(await reprocessFollowupContract(tenantId, c.req.param('id'), clinicSession(c).userId, followupView(c))); } catch (error) { return handleError(c, error); } })
   .get('/api/signature-pending', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'dashboard.document_tasks'); return c.json(await listPendingSignatures(tenantId)); } catch (error) { return handleError(c, error); } })
   .get('/public/signatures/:token', async (c) => { try { const token = c.req.param('token')!; const signature = await readSignatureToken(token); return c.json({ ...signature, canSign: await signatureTokenCanSign(token), canGovBr: await signatureTokenCanGovBr(token) }); } catch (error) { return handleError(c, error); } })
   .post('/public/signatures/:token/verify-phone', async (c) => { try { const body = await c.req.json().catch(() => ({})); return c.json(await verifySignaturePhone(c.req.param('token')!, body.phoneLast4)); } catch (error) { return handleError(c, error); } })
@@ -393,25 +396,25 @@ export const app = new Hono()
   .post('/api/signature-participants/:id/external/cancel', requireClinicSession, async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireSignatureParticipantGovBrCapability(tenantId, c.req.param('id')!); const body = await c.req.json().catch(() => ({})); const actor = clinicSession(c); return c.json(await cancelExternalAttemptAsClinicRepresentative(c.req.param('id')!, body.attemptId, actor)); } catch (error) { return handleError(c, error); } })
   .get('/api/signature-participants/:id/pdf', requireClinicSession, async (c) => { try { const bytes = await readSignaturePdfForParticipant(c.req.param('id')!, clinicSession(c)); return new Response(bytes.buffer as ArrayBuffer, { headers: { 'content-type': 'application/pdf', 'cache-control': 'private, no-store' } }); } catch (error) { return handleError(c, error); } })
   .post('/api/signature-participants/:id/confirm', requireClinicSession, async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireSignatureParticipantFollowupCapability(tenantId, c.req.param('id')!); const body = await c.req.json().catch(() => ({})); const actor = clinicSession(c); return c.json(await signAsClinicRepresentative(c.req.param('id')!, body.evidence, actor, { ip: observedClientIp(c) })); } catch (error) { return handleError(c, error); } })
-  .post('/api/signature-participants/:id/refresh', async (c) => { if (!isUuid(c.req.param('id'))) return fail(c, 'Participante inválido.'); try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireSignatureParticipantFollowupCapability(tenantId, c.req.param('id')); return c.json(await refreshSignatureToken(tenantId, c.req.param('id'))); } catch (error) { return handleError(c, error); } })
+  .post('/api/signature-participants/:id/refresh', async (c) => { if (!isUuid(c.req.param('id'))) return fail(c, 'Participante inválido.'); try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireSignatureParticipantFollowupCapability(tenantId, c.req.param('id')); return c.json(await refreshSignatureToken(tenantId, c.req.param('id'), { representative: canSee(c, 'clinic.manage') })); } catch (error) { return handleError(c, error); } })
   .post('/api/followups/:id/items/:itemId/cancel', async (c) => {
     const tenantId = await catalogTenant(c.req, authTenant(c));
     if (!isUuid(c.req.param('id')) || !isUuid(c.req.param('itemId'))) return fail(c, 'Acompanhamento inválido.');
-    try { await requireOfferMutationCapability(tenantId, c.req.param('id')); const result = await cancelFollowupItem(tenantId, c.req.param('id'), c.req.param('itemId')); return result ? c.json(result) : fail(c, 'Acompanhamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
+    try { await requireOfferMutationCapability(tenantId, c.req.param('id')); const result = await cancelFollowupItem(tenantId, c.req.param('id'), c.req.param('itemId'), followupView(c)); return result ? c.json(result) : fail(c, 'Acompanhamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
   })
   .post('/api/followups/:id/cancel', async (c) => {
     const tenantId = await catalogTenant(c.req, authTenant(c));
     if (!isUuid(c.req.param('id'))) return fail(c, 'Acompanhamento inválido.');
     const body = await c.req.json().catch(() => null);
     if (!isRecord(body) || typeof body.reason !== 'string' || !body.reason.trim()) return fail(c, 'Motivo do cancelamento é obrigatório.');
-    try { await requireOfferMutationCapability(tenantId, c.req.param('id')); const result = await cancelFollowup(tenantId, c.req.param('id'), body.reason); return result ? c.json(result) : fail(c, 'Acompanhamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
+    try { await requireOfferMutationCapability(tenantId, c.req.param('id')); const result = await cancelFollowup(tenantId, c.req.param('id'), body.reason, followupView(c)); return result ? c.json(result) : fail(c, 'Acompanhamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
   })
   .patch('/api/followups/:id/state', async (c) => {
     const tenantId = await catalogTenant(c.req, authTenant(c));
     if (!isUuid(c.req.param('id'))) return fail(c, 'Acompanhamento inválido.');
     const body = await c.req.json().catch(() => null);
     if (!isRecord(body) || !['completed', 'cancelled'].includes(body.status)) return fail(c, 'Estado de acompanhamento inválido.');
-    try { await requireOfferMutationCapability(tenantId, c.req.param('id')); const result = await updateFollowupState(tenantId, c.req.param('id'), body.status, body.reason); return result ? c.json(result) : fail(c, 'Acompanhamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
+    try { await requireOfferMutationCapability(tenantId, c.req.param('id')); const result = await updateFollowupState(tenantId, c.req.param('id'), body.status, body.reason, followupView(c)); return result ? c.json(result) : fail(c, 'Acompanhamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
   })
   .post('/api/payments', async (c) => {
     const body = await c.req.json().catch(() => null);
@@ -440,7 +443,7 @@ export const app = new Hono()
     } catch (error) { return handleError(c, error); }
   })
   .get('/api/appointments', async (c) => {
-    try { const tenantId = await catalogTenant(c.req, authTenant(c)); const from = c.req.query('from') ? new Date(c.req.query('from')!) : new Date(Date.now() - 7 * 86400000), to = c.req.query('to') ? new Date(c.req.query('to')!) : expiry(14); return c.json(await listAppointments(tenantId, from, to)); } catch (error) { return handleError(c, error); }
+    try { const tenantId = await catalogTenant(c.req, authTenant(c)); const from = c.req.query('from') ? new Date(c.req.query('from')!) : new Date(Date.now() - 7 * 86400000), to = c.req.query('to') ? new Date(c.req.query('to')!) : expiry(14); return c.json(await listAppointments(tenantId, from, to, canSee(c, 'clinical'))); } catch (error) { return handleError(c, error); }
   })
   .post('/api/appointments', async (c) => {
     try {
@@ -451,26 +454,26 @@ export const app = new Hono()
         await requireEntitlement(tenantId, 'appointments.followup_sessions');
         await requireEventFollowupItemCapability(tenantId, followupItemIds);
       }
-      return c.json(await createAppointment(tenantId, body), 201);
+      return c.json(await createAppointment(tenantId, body, canSee(c, 'clinical')), 201);
     } catch (error) { return handleError(c, error); }
   })
   .post('/api/appointments/:id/confirm', async (c) => {
-    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); return c.json(await confirmAppointment(tenantId, c.req.param('id'), Array.isArray(body?.selectedItemIds) ? body.selectedItemIds : undefined)); } catch (error) { return handleError(c, error); }
+    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); return c.json(await confirmAppointment(tenantId, c.req.param('id'), clinicSession(c).userId, Array.isArray(body?.selectedItemIds) ? body.selectedItemIds : undefined, body?.professionalUserId)); } catch (error) { return handleError(c, error); }
   })
   .post('/api/appointments/:id/no-show', async (c) => {
-    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); const result = await updateAppointment(tenantId, c.req.param('id'), { status: 'no_show', reason: body.reason }); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
+    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); const result = await updateAppointment(tenantId, c.req.param('id'), { status: 'no_show', reason: body.reason }, canSee(c, 'clinical')); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
   })
   .post('/api/appointments/:id/cancel', async (c) => {
-    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const result = await updateAppointment(tenantId, c.req.param('id'), { status: 'cancelled' }); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
+    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const result = await updateAppointment(tenantId, c.req.param('id'), { status: 'cancelled' }, canSee(c, 'clinical')); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); }
   })
   .post('/api/appointments/:id/attendance', async (c) => {
-    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); if (hasCustomAttendanceData(body.data)) await requireEntitlement(tenantId, 'patient.custom_fields'); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); return c.json(await createAttendance(tenantId, { ...body, appointmentId: c.req.param('id') }, photos, customFields), 201); } catch (error) { return handleError(c, error); }
+    try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); if (hasCustomAttendanceData(body.data)) await requireEntitlement(tenantId, 'patient.custom_fields'); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); return c.json(await createAttendance(tenantId, { ...body, appointmentId: c.req.param('id') }, clinicSession(c).userId, photos, customFields), 201); } catch (error) { return handleError(c, error); }
   })
-  .patch('/api/appointments/:id', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const result = await updateAppointment(tenantId, c.req.param('id'), await c.req.json().catch(() => ({}))); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); } })
-  .delete('/api/appointments/:id', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const result = await deleteAppointment(tenantId, c.req.param('id')); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); } })
+  .patch('/api/appointments/:id', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const result = await updateAppointment(tenantId, c.req.param('id'), await c.req.json().catch(() => ({})), canSee(c, 'clinical')); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); } })
+  .delete('/api/appointments/:id', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupSessionCapability(tenantId, c.req.param('id')); const result = await deleteAppointment(tenantId, c.req.param('id'), canSee(c, 'clinical')); return result ? c.json(result) : fail(c, 'Agendamento não encontrado.', 404); } catch (error) { return handleError(c, error); } })
   .get('/api/attendances', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); return c.json(await listAttendances(tenantId, photos, customFields)); } catch (error) { return handleError(c, error); } })
   .get('/api/attendances/:id', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); const result = await getAttendance(tenantId, c.req.param('id'), photos, customFields); return result ? c.json(result) : fail(c, 'Atendimento não encontrado.', 404); } catch (error) { return handleError(c, error); } })
-  .post('/api/attendances', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); const body = await c.req.json().catch(() => ({})); if (body.appointmentId) await requireFollowupSessionCapability(tenantId, body.appointmentId); if (body.followupItemId) { await requireEntitlement(tenantId, 'appointments.followup_sessions'); if (isUuid(body.followupItemId)) await requireEventFollowupItemCapability(tenantId, [body.followupItemId]); } if (hasCustomAttendanceData(body.data)) await requireEntitlement(tenantId, 'patient.custom_fields'); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); return c.json(await createAttendance(tenantId, body, photos, customFields), 201); } catch (error) { return handleError(c, error); } })
+  .post('/api/attendances', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); const body = await c.req.json().catch(() => ({})); if (body.appointmentId) await requireFollowupSessionCapability(tenantId, body.appointmentId); if (body.followupItemId) { await requireEntitlement(tenantId, 'appointments.followup_sessions'); if (isUuid(body.followupItemId)) await requireEventFollowupItemCapability(tenantId, [body.followupItemId]); } if (hasCustomAttendanceData(body.data)) await requireEntitlement(tenantId, 'patient.custom_fields'); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); return c.json(await createAttendance(tenantId, body, clinicSession(c).userId, photos, customFields), 201); } catch (error) { return handleError(c, error); } })
   .patch('/api/attendances/:id', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupAttendanceCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); if (body.data !== undefined) await requireEntitlement(tenantId, 'patient.custom_fields'); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); const result = await updateAttendance(tenantId, c.req.param('id'), body, photos, customFields); return result ? c.json(result) : fail(c, 'Atendimento não encontrado.', 404); } catch (error) { return handleError(c, error); } })
   .patch('/api/attendances/:id/cancel', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireFollowupAttendanceCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => ({})); const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]); return c.json(await cancelAttendance(tenantId, c.req.param('id'), String(body.reason ?? ''), photos, customFields)); } catch (error) { return handleError(c, error); } })
   .post('/api/uploads/presign', async (c) => {
@@ -517,7 +520,7 @@ export const app = new Hono()
       if (!isUuid(c.req.param('id'))) return fail(c, 'Paciente não encontrado.', 404);
       const tenantId = await catalogTenant(c.req, authTenant(c));
       await requireEntitlement(tenantId, 'patient.relationship_indicators');
-      const report = await getRelationalRelationship(tenantId, c.req.param('id'));
+      const report = await getRelationalRelationship(tenantId, c.req.param('id'), canSee(c, 'payments'));
       return report ? c.json(report) : fail(c, 'Paciente não encontrado.', 404);
     } catch (error) { return handleError(c, error); }
   })
@@ -526,7 +529,7 @@ export const app = new Hono()
       if (!isUuid(c.req.param('id'))) return fail(c, 'Paciente não encontrado.', 404);
       const tenantId = await catalogTenant(c.req, authTenant(c));
        const [photos, customFields] = await Promise.all([hasEntitlement(tenantId, 'patient.session_photos'), hasEntitlement(tenantId, 'patient.custom_fields')]);
-       const history = await getRelationalHistory(tenantId, c.req.param('id'), clinicSession(c).userId, photos, customFields);
+       const history = await getRelationalHistory(tenantId, c.req.param('id'), clinicSession(c).userId, photos, customFields, canSee(c, 'payments'));
       return history ? c.json(history) : fail(c, 'Paciente não encontrado.', 404);
     } catch (error) { return handleError(c, error); }
   });

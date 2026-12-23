@@ -1,8 +1,8 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, appliedAnamnesisNotes, appliedDocuments,
-  authUsers, documentCleanupJobs, followupContracts, followups, getDatabase, patients, procedures, professionals, tenants, appliedDocumentRevisions,
+  authUsers, documentCleanupJobs, followupContracts, followups, getDatabase, patients, procedures, professionals, tenants, appliedDocumentRevisions, userTenantMemberships,
   buildProtectedAad, decryptValue, encryptValue,
 } from '@clinicare/db';
 import { copyVerifiedPdfObject, deleteObject, downloadUrl, verifyPdfObject } from './storage';
@@ -82,7 +82,12 @@ export async function readPublicAnamnesis(token: string) {
   if (row.followupId && await followupCancelled(db, row.tenantId, row.followupId)) return null;
   const tenant = (await db.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, row.tenantId)))[0];
   const form = (await db.select({ description: anamneses.description }).from(anamneses).where(and(eq(anamneses.tenantId, row.tenantId), eq(anamneses.id, row.anamnesisId))))[0];
-  const professional = (await db.select({ name: authUsers.name, registrationType: professionals.registrationType, registrationNumber: professionals.registrationNumber, registrationState: professionals.registrationState }).from(professionals).innerJoin(authUsers, eq(authUsers.id, professionals.userId)).where(and(eq(professionals.tenantId, row.tenantId), eq(professionals.active, true))))[0];
+  const professional = (await db.select({ name: authUsers.name, registrationType: professionals.registrationType, registrationNumber: professionals.registrationNumber, registrationState: professionals.registrationState }).from(professionals).innerJoin(authUsers, eq(authUsers.id, professionals.userId))
+    // Só quem continua na equipe e atende assina a marca; com várias pessoas, o administrador mais antigo vem primeiro.
+    .innerJoin(userTenantMemberships, and(eq(userTenantMemberships.userId, professionals.userId), eq(userTenantMemberships.tenantId, professionals.tenantId), eq(userTenantMemberships.active, true), inArray(userTenantMemberships.role, ['admin', 'professional'])))
+    .where(and(eq(professionals.tenantId, row.tenantId), eq(professionals.active, true)))
+    .orderBy(sql`${userTenantMemberships.role} <> 'admin'`, userTenantMemberships.createdAt, userTenantMemberships.userId)
+    .limit(1))[0];
   const professionalRegistration = professional?.registrationType && professional.registrationNumber ? `${professional.registrationType} ${professional.registrationNumber}${professional.registrationState ? `/${professional.registrationState}` : ''}` : null;
   return publicShape(row, { clinicName: tenant?.name ?? 'Clínica', professionalName: professional?.name ?? null, professionalRegistration }, form?.description ?? null);
 }

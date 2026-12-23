@@ -30,7 +30,8 @@ export type SaasFeature =
   | 'events'
   | 'patient.relationship_indicators'
   | 'signatures.govbr'
-  | 'contracts.editor';
+  | 'contracts.editor'
+  | 'team.members';
 
 const planRank: Record<SaasPlanId, number> = { free: 0, standard: 1, pro: 2 };
 

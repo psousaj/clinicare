@@ -1,6 +1,6 @@
 import { describe } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
-import { authAccounts, authSessions, authUsers, clinicEntitlements, clinicSubscriptions, getDatabase, professionals, tenants, userTenantMemberships } from '@clinicare/db';
+import { authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicInvitations, clinicSubscriptions, getDatabase, professionals, tenants, userTenantMemberships } from '@clinicare/db';
 import { provisionClinic } from './admin-commands';
 
 type AppLike = { request(path: string, init?: RequestInit): Promise<Response> };
@@ -76,6 +76,9 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   await database.delete(clinicEntitlements).where(inArray(clinicEntitlements.tenantId, tenantIds));
   await database.delete(clinicSubscriptions).where(inArray(clinicSubscriptions.tenantId, tenantIds));
   await database.delete(professionals).where(inArray(professionals.tenantId, tenantIds));
+  // Convites e auditoria apontam para vínculos.
+  await database.delete(clinicInvitations).where(inArray(clinicInvitations.tenantId, tenantIds));
+  await database.delete(clinicAuditLog).where(inArray(clinicAuditLog.tenantId, tenantIds));
   const users = await database.select({ id: userTenantMemberships.userId })
     .from(userTenantMemberships)
     .where(inArray(userTenantMemberships.tenantId, tenantIds));

@@ -18,7 +18,7 @@ const attendanceNotes = (tenantId: string, row: any): string | null => {
   }
 };
 
-export async function getRelationalHistory(tenantId: string, patientId: string, actorId?: string | null, includePhotoUrls = true, includeCustomFields = true) {
+export async function getRelationalHistory(tenantId: string, patientId: string, actorId?: string | null, includePhotoUrls = true, includeCustomFields = true, includePayments = false) {
   const db = getDatabase();
   const patient = (await db.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId))))[0];
   if (!patient) return null;
@@ -27,7 +27,7 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
   const [appointmentRows, attendanceRows, paymentRows, anamnesisRows] = await Promise.all([
     db.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.patientId, patientId), isNull(appointments.deletedAt))),
     db.select().from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.patientId, patientId))).orderBy(desc(attendances.performedAt)),
-    followupIds.length ? db.select().from(payments).where(and(eq(payments.tenantId, tenantId), inArray(payments.followupId, followupIds), isNull(payments.deletedAt))) : [],
+    includePayments && followupIds.length ? db.select().from(payments).where(and(eq(payments.tenantId, tenantId), inArray(payments.followupId, followupIds), isNull(payments.deletedAt))) : [],
     db.select().from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.patientId, patientId))),
   ]);
   const itemRows = followupIds.length ? await db.select().from(followupItems).where(and(eq(followupItems.tenantId, tenantId), inArray(followupItems.followupId, followupIds))) : [];
@@ -51,7 +51,7 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
     }),
   );
   const attendanceDetails = (row: any) => ({
-    id: row.id, _id: row.id, patientId: row.patientId, appointmentId: row.appointmentId,
+    id: row.id, _id: row.id, patientId: row.patientId, appointmentId: row.appointmentId, performedByUserId: row.performedByUserId,
     followupId: row.followupId, followupItemId: row.followupItemId, procedureId: row.procedureId,
     procedureName: row.procedureName, performedAt: row.performedAt, durationMinutes: row.durationMinutes,
     status: row.status, cancellationReason: row.cancellationReason,

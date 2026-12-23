@@ -3,6 +3,8 @@ import { eq } from 'drizzle-orm';
 import { getAuth } from './auth';
 import { consumeAuthRequestFailure } from './auth-request-state';
 import { authUsers, getDatabase, tenants, userTenantMemberships } from '@clinicare/db';
+import { blockedByTeamPlan } from './team-access';
+import { isClinicRole, permissionsFor, type ClinicRole, type Permission } from './permissions';
 
 export async function authHandler(request: Request) {
   const response = await getAuth().handler(request);
@@ -24,6 +26,8 @@ export async function authHandler(request: Request) {
 export type ClinicSession = {
   userId: string;
   tenantId: string;
+  role: ClinicRole;
+  permissions: Permission[];
   user: { id: string; name: string; email: string };
   session: { id: string; expiresAt: Date; token: string };
 };
@@ -33,6 +37,8 @@ type ClinicSessionResolution =
   | { kind: 'confirmation-required' }
   | { kind: 'unlinked' }
   | { kind: 'forbidden-role' }
+  | { kind: 'member-inactive' }
+  | { kind: 'team-plan-required' }
   | { kind: 'ambiguous' }
   | { kind: 'inactive' }
   | { kind: 'authorized'; session: ClinicSession };
@@ -51,6 +57,7 @@ export async function resolveClinicSession(request: Request): Promise<ClinicSess
   const memberships = await getDatabase().select({
     tenantId: userTenantMemberships.tenantId,
     role: userTenantMemberships.role,
+    memberActive: userTenantMemberships.active,
     active: tenants.active,
   })
     .from(userTenantMemberships)
@@ -59,13 +66,18 @@ export async function resolveClinicSession(request: Request): Promise<ClinicSess
   if (memberships.length === 0) return { kind: 'unlinked' };
   if (memberships.length !== 1) return { kind: 'ambiguous' };
   const membership = memberships[0]!;
-  if (membership.role !== 'admin') return { kind: 'forbidden-role' };
+  const { role } = membership;
+  if (!isClinicRole(role)) return { kind: 'forbidden-role' };
+  if (!membership.memberActive) return { kind: 'member-inactive' };
   if (!membership.active) return { kind: 'inactive' };
+  if (await blockedByTeamPlan(membership.tenantId, { userId: user.id, role })) return { kind: 'team-plan-required' };
   return {
     kind: 'authorized',
     session: {
       userId: user.id,
       tenantId: membership.tenantId,
+      role,
+      permissions: permissionsFor(role),
       user: { id: user.id, name: user.name, email: user.email },
       session: { id: result.session.id, expiresAt: result.session.expiresAt, token: result.session.token },
     },
@@ -78,6 +90,8 @@ export async function getClinicSession(request: Request): Promise<ClinicSession 
 }
 
 export async function requireClinicSession(c: Context, next: Next) {
+  // A guarda de permissões já resolveu a sessão desta requisição.
+  if (c.get('clinicSession')) return next();
   const resolution = await resolveClinicSession(c.req.raw);
   if (resolution.kind === 'unauthenticated') {
     return c.json({ error: 'Autenticação necessária.', code: 'AUTHENTICATION_REQUIRED' }, 401);
@@ -90,6 +104,12 @@ export async function requireClinicSession(c: Context, next: Next) {
   }
   if (resolution.kind === 'forbidden-role') {
     return c.json({ error: 'O papel do vínculo não autoriza operações clínicas.', code: 'CLINIC_ROLE_FORBIDDEN' }, 403);
+  }
+  if (resolution.kind === 'member-inactive') {
+    return c.json({ error: 'Seu acesso a esta clínica foi desativado.', code: 'CLINIC_MEMBERSHIP_REQUIRED' }, 403);
+  }
+  if (resolution.kind === 'team-plan-required') {
+    return c.json({ error: 'O plano da clínica não inclui equipe. Fale com o administrador da clínica.', code: 'TEAM_PLAN_REQUIRED' }, 403);
   }
   if (resolution.kind === 'ambiguous') {
     return c.json({ error: 'A conta possui mais de um vínculo; a seleção explícita de clínica ainda não está disponível.', code: 'CLINIC_SELECTION_REQUIRED' }, 409);

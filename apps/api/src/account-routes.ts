@@ -5,6 +5,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { authSessions, authUsers, getDatabase, professionals, tenants } from '@clinicare/db';
 import { authHandler, clinicSession } from './auth-routes';
 import { getAuth } from './auth';
+import { permissionError } from './permissions';
 
 export async function updateInitialPasswordChoice(c: Context) {
   const body = await c.req.json().catch(() => null) as { choice?: unknown } | null;
@@ -26,7 +27,7 @@ export async function getAccount(c: Context) {
     initialPasswordChoice: authUsers.initialPasswordChoice,
   }).from(authUsers).where(eq(authUsers.id, session.userId));
   if (!user) return c.json({ error: 'Usuário não encontrado.' }, 404);
-  return c.json({ user, tenant });
+  return c.json({ user, tenant, role: session.role, permissions: session.permissions });
 }
 
 function authFailure(c: Context, error: unknown) {
@@ -106,6 +107,10 @@ export async function updateAccount(c: Context) {
   if (body.clinicName !== undefined && (typeof body.clinicName !== 'string' || body.clinicName.trim().length < 2)) {
     return c.json({ error: 'Nome da clínica deve ter ao menos 2 caracteres.' }, 400);
   }
+  // O nome próprio qualquer um muda; o da clínica é da gestão. Recusa antes de gravar qualquer coisa.
+  if (body.clinicName !== undefined && !session.permissions.includes('clinic.manage')) {
+    return c.json({ error: permissionError().message, code: permissionError().code }, 403);
+  }
   const db = getDatabase();
   if (typeof body.name === 'string') {
     await db.update(authUsers).set({ name: body.name.trim() }).where(eq(authUsers.id, session.userId));
@@ -117,7 +122,7 @@ export async function updateAccount(c: Context) {
   const [user] = await db.select({ id: authUsers.id, name: authUsers.name, email: authUsers.email }).from(authUsers).where(eq(authUsers.id, session.userId));
   const [tenant] = await db.select({ id: tenants.id, name: tenants.name }).from(tenants).where(eq(tenants.id, session.tenantId));
   if (!user || !tenant) return c.json({ error: 'Clínica não encontrada.' }, 404);
-  return c.json({ user, tenant });
+  return c.json({ user, tenant, role: session.role, permissions: session.permissions });
 }
 
 export async function getProfessionalProfile(c: Context) {

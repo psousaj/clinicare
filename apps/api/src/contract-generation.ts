@@ -2,9 +2,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
   appliedDocuments, appliedDocumentRevisions, authUsers, buildPatientAad, buildProtectedAad, contractVersions, decryptValue, encryptValue, followupContracts, followupItems, followups,
-  getDatabase, patients, professionals, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens,
+  getDatabase, patients, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens,
 } from '@clinicare/db';
-import { getFollowup } from './followups';
+import { closedView, getFollowup, type FollowupView } from './followups';
+import { findProfessionalProfile } from './professionals';
 import { decryptMaterializationContext, encryptMaterializationContext, renderDocx, type MaterializationContext } from './contract-materialization';
 import { createLibreOfficeConverter } from './docx-pdf';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObject } from './storage';
@@ -39,11 +40,7 @@ async function buildContext(tenantId: string, followupId: string, professionalUs
   if (!patient) throw invalid('Paciente não encontrado.', 404);
   const items = await db.select({ procedureName: followupItems.procedureName, comboName: followupItems.comboName }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.followupId, followupId)));
   if (!professionalUserId) throw invalid('Profissional habilitado é obrigatório para materializar o contrato.');
-  const professional = (await db.select().from(professionals).where(and(
-    eq(professionals.tenantId, tenantId),
-    eq(professionals.userId, professionalUserId),
-    eq(professionals.active, true),
-  )))[0];
+  const professional = await findProfessionalProfile(db, tenantId, professionalUserId);
   const user = professional
     ? (await db.select().from(authUsers).where(eq(authUsers.id, professional.userId)))[0]
     : null;
@@ -90,7 +87,7 @@ async function createInitialSignatureProcesses(tenantId: string, followupId: str
   });
 }
 
-export async function generateFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string) {
+export async function generateFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string, view: FollowupView = closedView) {
   const db = getDatabase();
   const locked = await db.transaction(async (tx) => {
     await tx.execute(sql`select id from followup_contracts where tenant_id = ${tenantId} and id = ${followupContractId} for update`);
@@ -144,7 +141,7 @@ export async function generateFollowupContract(tenantId: string, followupContrac
       await tx.update(appliedDocuments).set({ currentRevisionId: revisionId }).where(and(eq(appliedDocuments.tenantId, tenantId), eq(appliedDocuments.id, documentId), isNull(appliedDocuments.currentRevisionId)));
     });
     await createInitialSignatureProcesses(tenantId, locked.row.followupId);
-    return await getFollowup(tenantId, locked.row.followupId);
+    return await getFollowup(tenantId, locked.row.followupId, db, view);
   } catch (error) {
     await Promise.all(generatedObjectKeys.map((key) => deleteObject(key).catch(() => undefined)));
     await db.update(followupContracts).set({ status: 'failed', generationError: error instanceof Error ? error.message : String(error) }).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, locked.row.id), sql`${followupContracts.status} = 'generating'`));
@@ -152,13 +149,13 @@ export async function generateFollowupContract(tenantId: string, followupContrac
   }
 }
 
-export async function retryFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string) {
+export async function retryFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string, view: FollowupView = closedView) {
   const row = (await dbRows(tenantId, followupContractId))[0];
   if (!row) return null;
   if (row.status === 'cancelled') throw invalid('Acompanhamento cancelado não pode ser regenerado.', 409);
   const followup = (await getDatabase().select({ status: followups.status }).from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, row.followupId))))[0];
   if (followup?.status === 'cancelled') throw invalid('Acompanhamento cancelado não pode ser regenerado.', 409);
-  return generateFollowupContract(tenantId, followupContractId, professionalUserId);
+  return generateFollowupContract(tenantId, followupContractId, professionalUserId, view);
 }
 
 // Substitui um contrato aplicado com R0 ainda sem nenhuma assinatura: cancela
@@ -190,7 +187,7 @@ export async function replaceUnsignedAppliedContract(tx: any, tenantId: string, 
 // Reprocessamento manual do PDF: volta o contrato sem assinatura para geração
 // com o contexto reconstruído dos dados atuais (paciente, profissional,
 // clínica) e gera na hora. Com R0, substitui a linha preservando o histórico.
-export async function reprocessFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string) {
+export async function reprocessFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string, view: FollowupView = closedView) {
   const db = getDatabase();
   const targetId = await db.transaction(async (tx) => {
     await tx.execute(sql`select id from followup_contracts where tenant_id = ${tenantId} and id = ${followupContractId} for update`);
@@ -217,6 +214,6 @@ export async function reprocessFollowupContract(tenantId: string, followupContra
     }).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, row.id), sql`${followupContracts.renderedPdfObjectKey} is null`));
     return row.id;
   });
-  return generateFollowupContract(tenantId, targetId, professionalUserId);
+  return generateFollowupContract(tenantId, targetId, professionalUserId, view);
 }
 async function dbRows(tenantId: string, id: string) { return getDatabase().select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, id))); }

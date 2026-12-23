@@ -10,6 +10,9 @@ import { listSaasPlans } from './saas-plans';
 const FREE_0037 = ['dashboard.upcoming_sessions', 'dashboard.recent_patients', 'patients.crud', 'attendances.single_sessions', 'appointments.single_sessions', 'catalog.single_procedures', 'anamnesis.in_clinic', 'finance.single_session_payments', 'contracts.docx_import', 'documents.historical_read', 'settings.clinic_account'];
 const STANDARD_0037 = [...FREE_0037, 'dashboard.document_tasks', 'patient.session_photos', 'patient.custom_fields', 'followups', 'appointments.followup_sessions', 'catalog.combos', 'catalog.clinical_plans', 'anamnesis.public_links', 'contracts.generation', 'contracts.patient_signatures', 'finance.followups'];
 const PRO_0037 = [...STANDARD_0037, 'events', 'patient.relationship_indicators', 'signatures.govbr'];
+// Planos depois das migrations posteriores: 0043 (editor de contratos) e 0044 (equipe, Standard e Pró).
+const STANDARD_CURRENT = [...STANDARD_0037, 'contracts.editor', 'team.members'];
+const PRO_CURRENT = [...PRO_0037, 'contracts.editor', 'team.members'];
 
 integration('Entitlements by feature with PostgreSQL', () => {
   let free: IntegrationClinic;
@@ -45,14 +48,14 @@ integration('Entitlements by feature with PostgreSQL', () => {
     await closeDatabase();
   });
 
-  it('migrates the plan matrix exactly and adds contracts.editor to Standard and Pró', async () => {
+  it('migrates the plan matrix exactly and adds contracts.editor and team.members to Standard and Pró', async () => {
     const rows = await getDatabase().select().from(saasPlanFeatures);
     const byPlan = (planId: string) => rows.filter((row) => row.planId === planId).map((row) => row.featureId).sort();
     expect(byPlan('free')).toEqual([...FREE_0037].sort());
-    expect(byPlan('standard')).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
-    expect(byPlan('pro')).toEqual([...PRO_0037, 'contracts.editor'].sort());
+    expect(byPlan('standard')).toEqual([...STANDARD_CURRENT].sort());
+    expect(byPlan('pro')).toEqual(PRO_CURRENT.sort());
     const catalog = (await getDatabase().select({ id: saasFeatures.id }).from(saasFeatures)).map((row) => row.id).sort();
-    expect(catalog).toEqual([...PRO_0037, 'contracts.editor'].sort());
+    expect(catalog).toEqual(PRO_CURRENT.sort());
     // A coluna jsonb deixou de existir: a tabela é a única fonte da matriz.
     const columns = await getDatabase().execute(sql`select column_name from information_schema.columns where table_name = 'saas_plans' and column_name = 'capabilities'`);
     expect(columns.rows).toHaveLength(0);
@@ -65,8 +68,8 @@ integration('Entitlements by feature with PostgreSQL', () => {
     const plans = await response.json() as Array<{ id: string; capabilities: string[] }>;
     expect(plans.map((plan) => plan.id)).toEqual(['free', 'standard', 'pro']);
     expect(plans[0]!.capabilities).toEqual([...FREE_0037].sort());
-    expect(plans[1]!.capabilities).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
-    expect(plans[2]!.capabilities).toEqual([...PRO_0037, 'contracts.editor'].sort());
+    expect(plans[1]!.capabilities).toEqual([...STANDARD_CURRENT].sort());
+    expect(plans[2]!.capabilities).toEqual(PRO_CURRENT.sort());
     expect((await listSaasPlans()).map((plan) => plan.id)).toEqual(['free', 'standard', 'pro']);
   });
 
@@ -76,12 +79,12 @@ integration('Entitlements by feature with PostgreSQL', () => {
     expect(freeBody.effectivePlan).toBe('free');
     expect(freeBody.entitlements).toEqual([...FREE_0037].sort());
     const standardBody = await (await app.request('/api/saas/subscription', { headers: standardA.headers() })).json() as { effectivePlan: string; entitlements: string[]; planFeatures: string[] };
-    expect(standardBody.entitlements).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
+    expect(standardBody.entitlements).toEqual([...STANDARD_CURRENT].sort());
     expect(standardBody.entitlements).toContain('contracts.editor');
     expect(freeBody.entitlements).not.toContain('contracts.editor');
     // Sem exceções, `planFeatures` (plano efetivo, ordenado) coincide com `entitlements`.
     expect(freeBody.planFeatures).toEqual([...FREE_0037].sort());
-    expect(standardBody.planFeatures).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
+    expect(standardBody.planFeatures).toEqual([...STANDARD_CURRENT].sort());
 
     await setOverride(free.tenantId, 'events', 'grant');
     await setOverride(standardA.tenantId, 'contracts.editor', 'revoke');
@@ -95,7 +98,7 @@ integration('Entitlements by feature with PostgreSQL', () => {
     expect(revokedStandard.entitlements).toContain('contracts.generation');
     // `revoke` retira por exceção: a funcionalidade continua no plano efetivo.
     expect(revokedStandard.planFeatures).toContain('contracts.editor');
-    expect(revokedStandard.planFeatures).toEqual([...STANDARD_0037, 'contracts.editor'].sort());
+    expect(revokedStandard.planFeatures).toEqual([...STANDARD_CURRENT].sort());
     await clearOverrides();
   });
 

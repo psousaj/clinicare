@@ -8,6 +8,14 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 
 ### Adicionado
 - Versionamento do monorepo e este changelog.
+- Equipe com acessos separados (planos Standard e Pró; sem o recurso entra só o administrador ativo mais antigo, e o acesso dos demais volta junto com o plano): papéis de administrador, profissional e recepção, convites por e-mail ou link, gestão de papéis e desativação, e auditoria da clínica. A API nega por padrão e não entrega dado clínico à recepção nem valores recebidos ou a receber ao profissional.
+- Quem atende: agendamentos aceitam o profissional e cada atendimento registra quem o realizou.
+- Recuperação de senha por e-mail, com link de uso único que vale uma hora.
+- Remoção da equipe de quem nunca confirmou o e-mail e não tem histórico na clínica.
+
+### Alterado
+- Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.
+- Criar acompanhamento com contrato a gerar sem perfil profissional é recusado na hora, em vez de deixar o contrato com falha.
 
 ## 1.x
 

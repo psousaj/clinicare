@@ -23,10 +23,14 @@ A gestão de pacientes, documentos e agenda relacionados aos procedimentos esté
 _Avoid_: escopo completo, prontuário generalista
 
 **Tenant**:
-Limite de isolamento dos dados de uma clínica cliente do SaaS. Cada clínica é um tenant próprio; todos os pacientes, profissionais, procedimentos e documentos pertencem a exatamente um tenant. A identidade da pessoa existe independentemente das clínicas: pode não ter vínculo ou ter vínculos com várias clínicas, com papel próprio em cada uma. Nesta entrega, o cadastro cria uma clínica e seu vínculo administrativo; equipes e operação entre várias clínicas são jornadas futuras. Clínicas e contas existentes mantêm suas identidades e seus históricos; o tenant inicial do protótipo não é a identidade padrão de novos cadastros.
+Limite de isolamento dos dados de uma clínica cliente do SaaS. Cada clínica é um tenant próprio; todos os pacientes, profissionais, procedimentos e documentos pertencem a exatamente um tenant. A identidade da pessoa existe independentemente das clínicas: pode não ter vínculo ou ter vínculos com várias clínicas, com papel próprio em cada uma. O cadastro cria uma clínica e seu vínculo administrativo; o administrador monta a equipe por convite (ADR 0011). Operar várias clínicas com a mesma conta continua sendo uma jornada futura. Clínicas e contas existentes mantêm suas identidades e seus históricos; o tenant inicial do protótipo não é a identidade padrão de novos cadastros.
 
 **Vínculo com clínica**:
-Associação de uma pessoa a uma clínica, com um papel naquela organização. Uma pessoa pode ser administradora numa clínica e colaboradora em outra; o papel de um vínculo não concede acesso às demais clínicas. Não há dois vínculos distintos para o mesmo par pessoa–clínica.
+Associação de uma pessoa a uma clínica, com um papel naquela organização — administrador, profissional ou recepção — e uma situação: ativo ou inativo. Um vínculo inativo não dá acesso algum, mas é preservado, porque o histórico (quem atendeu, quem agiu) aponta para ele; a pessoa desativada não volta ao onboarding nem ganha outra clínica. A modelagem admite uma pessoa em várias clínicas, com papel próprio em cada uma, mas hoje uma conta só pode entrar numa equipe se não tiver outro vínculo. O papel de um vínculo não concede acesso às demais clínicas. Não há dois vínculos distintos para o mesmo par pessoa–clínica.
+
+**Convite**:
+Chamado do administrador para que um e-mail entre na equipe com um papel, disponível nos planos pagos. Vale sete dias, é de uso único, há no máximo um pendente por e-mail e clínica e pode ser reenviado ou cancelado. O link enviado por e-mail prova a posse do endereço e cria a conta já confirmada; o link que o administrador copia cria a conta e exige a confirmação normal do e-mail. Quem já tem conta precisa entrar com o mesmo e-mail para aceitar.
+_Avoid_: cadastro (quando significar o cadastro autônomo de uma clínica), token público
 
 **Isolamento do tenant**:
 Regra de que uma operação, busca ou vínculo só pode acessar dados pertencentes ao mesmo tenant. O isolamento vale para entidades principais e seus dados dependentes; um registro de um tenant nunca pode ser associado a um registro de outro. O administrador da clínica só pode operar o tenant vinculado à sua conta; o administrador da plataforma pode provisionar tenants e administrar suas credenciais, mas não recebe acesso operacional automático aos dados clínicos de cada tenant nem pode entrar como um administrador da clínica.
@@ -55,8 +59,20 @@ HMAC-SHA-256 calculado sobre o `tenant_id`, o nome da tabela, o nome do campo, a
 _Avoid_: hash simples, criptografia determinística
 
 **Administrador**:
-Pessoa responsável pela clínica que possui a única conta administrativa daquela clínica no MVP. O administrador é o dono e operador da clínica, tem acesso completo ao sistema, configura a operação, realiza procedimentos e usa a agenda única. Também pode configurar no próprio perfil autenticado os dados profissionais usados na autoria e materialização de contratos, incluindo nome profissional e registro profissional. O MVP não oferece funcionários nem múltiplas contas por clínica.
+Pessoa com vínculo de administrador na clínica: tem acesso completo, cuida da equipe, da assinatura e dos dados da clínica, e também pode atender. A clínica tem pelo menos um administrador ativo, e ninguém altera o próprio papel nem se desativa. Pode configurar no próprio perfil autenticado os dados profissionais usados na autoria e materialização de contratos, incluindo nome profissional e registro profissional. A assinatura em nome da clínica é exclusiva do administrador.
 _Avoid_: usuário compartilhado, dono (quando se referir apenas à permissão sem mencionar a pessoa responsável pela clínica)
+
+**Administrador principal**:
+O administrador ativo com o vínculo mais antigo da clínica (desempate pelo identificador da pessoa). Só tem efeito quando o plano não inclui equipe: é o único que continua entrando. Não é um papel nem é escolhido: se o vínculo for desativado, o próximo mais antigo ocupa o lugar.
+_Avoid_: dono, superadministrador
+
+**Remoção da equipe**:
+Exclusão do vínculo de quem nunca confirmou o e-mail e não tem histórico na clínica, como um convite aceito com o endereço errado. A conta continua existindo e o e-mail pode ser convidado de novo. Quem confirmou o e-mail ou tem histórico só pode ser desativado. Independe do plano.
+_Avoid_: excluir usuário, desativação (que preserva o vínculo)
+
+**Redefinição de senha**:
+Troca da senha por quem a esqueceu, pelo link de uso único enviado ao e-mail da conta, válido por uma hora, em qualquer plano e papel. Encerra as sessões, mas não confirma o e-mail, não faz login e não devolve acesso que o vínculo, a clínica ou o plano não dão.
+_Avoid_: senha temporária (a que o operador da plataforma gera para um administrador)
 
 **Profissional**:
 Pessoa com uma conta autenticada vinculada ao tenant e marcada como profissional da clínica. A relação entre conta e profissional é um-para-um opcional em cada lado: uma conta pode não ter ou ter uma única entidade profissional, e cada entidade profissional pertence a uma única conta. A entidade profissional representa os dados profissionais da pessoa, enquanto o nome exibido em contratos vem da conta autenticada relacionada. No MVP, o administrador da clínica pode indicar no dashboard se sua própria conta também é profissional e, nesse caso, cadastrar seu tipo, número e estado opcional de registro. Um profissional pode ser desativado logicamente: deixa de ser elegível para novas aplicações, mas permanece preservado como responsável histórico de contratos aplicados e seus snapshots. A modelagem permite que futuras contas e papéis tenham seus próprios vínculos profissionais, sem transformar todo administrador em profissional automaticamente.
@@ -67,7 +83,7 @@ Identificação profissional de uma entidade profissional, composta por um tipo 
 _Avoid_: CPF, registro do paciente, papel de acesso, múltiplos registros
 
 **Perfis de acesso**:
-A distinção entre administrador, recepção e profissional, incluindo múltiplas contas, roles, permissões e RBAC, fica fora do MVP e será adicionada posteriormente.
+Os três papéis fixos de um vínculo e o que cada um pode fazer: **administrador** (tudo); **profissional** (pacientes, dado clínico, documentos, agenda e consulta ao catálogo); **recepção** (pacientes, agenda, consulta ao catálogo, pagamentos e CRM, sem dado clínico). A matriz é definida pelo produto, não editada pela clínica, e o servidor nega o que não foi declarado. Equipe e papéis são de plano pago (`team.members`): sem o recurso entra só o **administrador principal**, e os demais vínculos, inclusive de outros administradores, ficam preservados até ele voltar.
 _Avoid_: níveis de usuário (como termo oficial)
 
 ## Jornada do paciente
@@ -479,7 +495,7 @@ Experiência futura autenticada na qual o paciente poderá consultar seus dados,
 _Avoid_: link do paciente (o portal pressupõe login e acesso recorrente)
 
 **Administrador da clínica**:
-Identidade única do responsável por uma clínica cliente no MVP. Cada administrador da clínica pertence a uma única clínica e cada clínica possui uma única conta administrativa. A conta representa o dono e operador da clínica, não um funcionário ou perfil de acesso separado. Ela é criada pelo administrador da plataforma durante o provisionamento do tenant; não há cadastro público. O nome do administrador pertence à conta, enquanto o nome da clínica pertence ao tenant; esses dados não são o mesmo conceito nem precisam ser duplicados. O administrador pode habilitar um vínculo de profissional para sua conta e configurar o registro profissional pelo dashboard; isso não significa que todo administrador seja profissional automaticamente.
+Pessoa com vínculo de administrador numa clínica cliente. A primeira conta é criada no cadastro autônomo ou pelo administrador da plataforma no provisionamento; os demais administradores entram por convite. O nome da pessoa pertence à conta, enquanto o nome da clínica pertence ao tenant; esses dados não são o mesmo conceito nem precisam ser duplicados. O administrador pode habilitar um vínculo de profissional para sua conta e configurar o registro profissional pelo dashboard; isso não significa que todo administrador seja profissional automaticamente.
 _Avoid_: usuário compartilhado, conta da clínica (quando significar a identidade da pessoa)
 
 **Administrador da plataforma**:

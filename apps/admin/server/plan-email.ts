@@ -86,7 +86,7 @@ export async function notifyPlanActive(mailer: Mailer, input: { tenantId: string
     if (clinic && !clinic.active) return 'clinic_blocked';
     const recipients = await db.select({ name: authUsers.name, email: authUsers.email })
       .from(userTenantMemberships).innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
-      .where(and(eq(userTenantMemberships.tenantId, input.tenantId), eq(userTenantMemberships.role, 'admin'), eq(authUsers.emailVerified, true)));
+      .where(and(eq(userTenantMemberships.tenantId, input.tenantId), eq(userTenantMemberships.role, 'admin'), eq(userTenantMemberships.active, true), eq(authUsers.emailVerified, true)));
     if (!clinic || recipients.length === 0) return 'no_recipient';
     const url = appUrl(env);
     const results = await Promise.allSettled(recipients.map((recipient) =>

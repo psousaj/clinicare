@@ -21,6 +21,9 @@ export const logger = createLogger({
   transports: [new transports.Console()],
 });
 
+/** O link nativo de redefinição do Better Auth leva o token no caminho, que não vai para log. */
+export const redactPath = (path: string) => path.replace(/(\/reset-password\/)[^/]+/, '$1:token');
+
 export async function logApiRequest(
   context: { req: { method: string; url: string }; res: Response },
   next: () => Promise<void>,
@@ -29,7 +32,7 @@ export async function logApiRequest(
   await next();
   const fields = {
     method: context.req.method,
-    path: new URL(context.req.url).pathname,
+    path: redactPath(new URL(context.req.url).pathname),
     status: context.res.status,
     durationMs: Math.round((performance.now() - startedAt) * 100) / 100,
   };

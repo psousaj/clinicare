@@ -1,4 +1,4 @@
-import { boolean, check, foreignKey, index, pgTable, primaryKey, text, timestamp, uuid, unique } from 'drizzle-orm/pg-core';
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, unique, uniqueIndex } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { tenants } from './relational-schema';
 
@@ -18,11 +18,13 @@ export const userTenantMemberships = pgTable('user_tenant_memberships', {
   userId: text('user_id').notNull().references(() => authUsers.id),
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
   role: text('role').notNull().default('admin'),
+  // Vínculo inativo se comporta como conta sem acesso; o histórico da pessoa continua apontando para ele.
+  active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 }, (table) => [
   primaryKey({ columns: [table.userId, table.tenantId], name: 'user_tenant_memberships_pk' }),
   index('user_tenant_memberships_tenant_idx').on(table.tenantId),
-  check('user_tenant_memberships_role_valid', sql`${table.role} = 'admin'`),
+  check('user_tenant_memberships_role_valid', sql`${table.role} in ('admin', 'professional', 'reception')`),
 ]);
 
 export const professionals = pgTable('professionals', {
@@ -37,6 +39,54 @@ export const professionals = pgTable('professionals', {
     foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId],
     name: 'professionals_user_tenant_membership_fk',
   }),
+]);
+
+export const clinicInvitations = pgTable('clinic_invitations', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  emailCiphertext: text('email_ciphertext').notNull(),
+  emailNonce: text('email_nonce').notNull(),
+  emailKeyVersion: integer('email_key_version').notNull(),
+  emailSearchHash: text('email_search_hash').notNull(),
+  emailSearchKeyVersion: integer('email_search_key_version').notNull(),
+  role: text('role').notNull(),
+  emailTokenHash: text('email_token_hash').notNull(),
+  linkTokenHash: text('link_token_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  emailSentAt: timestamp('email_sent_at', { withTimezone: true, mode: 'date' }),
+  invitedByUserId: text('invited_by_user_id').notNull(),
+  acceptedAt: timestamp('accepted_at', { withTimezone: true, mode: 'date' }),
+  acceptedByUserId: text('accepted_by_user_id'),
+  revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => [
+  check('clinic_invitations_role_valid', sql`${table.role} in ('admin', 'professional', 'reception')`),
+  check('clinic_invitations_single_outcome', sql`${table.acceptedAt} is null or ${table.revokedAt} is null`),
+  check('clinic_invitations_accept_pair', sql`(${table.acceptedAt} is null) = (${table.acceptedByUserId} is null)`),
+  unique('clinic_invitations_email_token_unique').on(table.emailTokenHash),
+  unique('clinic_invitations_link_token_unique').on(table.linkTokenHash),
+  foreignKey({ columns: [table.invitedByUserId, table.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'clinic_invitations_inviter_fk' }),
+  foreignKey({ columns: [table.acceptedByUserId], foreignColumns: [authUsers.id], name: 'clinic_invitations_accepter_fk' }),
+  uniqueIndex('clinic_invitations_pending_email_unique').on(table.tenantId, table.emailSearchHash).where(sql`${table.acceptedAt} is null and ${table.revokedAt} is null`),
+  index('clinic_invitations_tenant_idx').on(table.tenantId, table.createdAt),
+]);
+
+/** Auditoria da própria clínica. `detail` nunca leva dado pessoal. */
+export const clinicAuditLog = pgTable('clinic_audit_log', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  actorUserId: text('actor_user_id'),
+  action: text('action').notNull(),
+  targetType: text('target_type').notNull(),
+  targetId: text('target_id'),
+  detail: jsonb('detail').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (table) => [
+  check('clinic_audit_log_action_not_empty', sql`length(trim(${table.action})) > 0`),
+  check('clinic_audit_log_target_not_empty', sql`length(trim(${table.targetType})) > 0`),
+  foreignKey({ columns: [table.actorUserId], foreignColumns: [authUsers.id], name: 'clinic_audit_log_actor_fk' }),
+  index('clinic_audit_log_tenant_idx').on(table.tenantId, table.createdAt),
 ]);
 
 export const authSessions = pgTable('session', {

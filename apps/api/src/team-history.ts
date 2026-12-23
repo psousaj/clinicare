@@ -1,0 +1,39 @@
+import { and, eq, inArray, ne, sql } from 'drizzle-orm';
+import {
+  appointments, attendances, clinicAuditLog, clinicInvitations, getDatabase, professionals, saasPlanRequests, saasSubscriptionEvents,
+  signatureOperations, signatureParticipants,
+} from '@clinicare/db';
+
+/**
+ * Quem, entre `userIds`, tem histórico na clínica: tudo o que aponta para a pessoa, salvo o que o próprio aceite
+ * do convite grava. Referência nova à pessoa (coluna ou snapshot) precisa entrar aqui.
+ */
+export async function membersWithHistory(executor: Pick<ReturnType<typeof getDatabase>, 'select'>, tenantId: string, userIds: string[]) {
+  const found = new Set<string>();
+  if (!userIds.length) return found;
+  const operationUser = sql<string>`${signatureOperations.identitySnapshot}->>'userId'`;
+  const participantUser = sql<string>`${signatureParticipants.identitySnapshot}->>'userId'`;
+  const queries = [
+    executor.select({ userId: appointments.professionalUserId }).from(appointments)
+      .where(and(eq(appointments.tenantId, tenantId), inArray(appointments.professionalUserId, userIds))),
+    executor.select({ userId: attendances.performedByUserId }).from(attendances)
+      .where(and(eq(attendances.tenantId, tenantId), inArray(attendances.performedByUserId, userIds))),
+    executor.select({ userId: professionals.userId }).from(professionals)
+      .where(and(eq(professionals.tenantId, tenantId), inArray(professionals.userId, userIds))),
+    executor.select({ userId: clinicAuditLog.actorUserId }).from(clinicAuditLog)
+      .where(and(eq(clinicAuditLog.tenantId, tenantId), inArray(clinicAuditLog.actorUserId, userIds), ne(clinicAuditLog.action, 'team.invitation.accept'))),
+    executor.select({ userId: clinicInvitations.invitedByUserId }).from(clinicInvitations)
+      .where(and(eq(clinicInvitations.tenantId, tenantId), inArray(clinicInvitations.invitedByUserId, userIds))),
+    executor.select({ userId: saasPlanRequests.requestedByUserId }).from(saasPlanRequests)
+      .where(and(eq(saasPlanRequests.tenantId, tenantId), inArray(saasPlanRequests.requestedByUserId, userIds))),
+    executor.select({ userId: saasSubscriptionEvents.actorUserId }).from(saasSubscriptionEvents)
+      .where(and(eq(saasSubscriptionEvents.tenantId, tenantId), inArray(saasSubscriptionEvents.actorUserId, userIds))),
+    executor.select({ userId: operationUser }).from(signatureOperations)
+      .where(and(eq(signatureOperations.tenantId, tenantId), inArray(operationUser, userIds))),
+    executor.select({ userId: participantUser }).from(signatureParticipants)
+      .where(and(eq(signatureParticipants.tenantId, tenantId), inArray(participantUser, userIds))),
+  ];
+  // Em série: dentro de uma transação há uma só conexão.
+  for (const query of queries) for (const row of await query) if (row.userId) found.add(row.userId);
+  return found;
+}

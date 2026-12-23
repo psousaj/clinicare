@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { paymentResponse } from './payments';
+import { findProfessionalProfile } from './professionals';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, comboAnamneses, combos, comboItems, eventAnamneses, eventContracts, eventItems, events, planVersionAnamneses,
   appointments, appointmentItems, contracts, contractVersions, followupContracts, followupItems, followupSnapshots, followups,
@@ -19,6 +20,11 @@ const validSha256 = (value: unknown): value is string => typeof value === 'strin
 const validRenderedPdf = (version: any) => Boolean(version?.renderedPdfObjectKey && version.renderedPdfContentType === 'application/pdf' && validSha256(version.renderedPdfHash) && Number.isSafeInteger(version.renderedPdfSize) && version.renderedPdfSize > 0);
 const validCivilDate = (value: unknown): value is string => value == null || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime()) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
 
+/** Cortes da resposta conforme as permissões de quem chama: clínico, documentos e pagamentos. */
+export type FollowupView = { clinical: boolean; documents: boolean; payments: boolean };
+/** Para quem não devolve a resposta a ninguém (geração em segundo plano): nada sensível. */
+export const closedView: FollowupView = { clinical: false, documents: false, payments: false };
+
 type Offer = {
   name: string; priceCents: number; validUntil: Date | null; planVersionId: string | null;
   requireNewAnamnesis: boolean; comboId?: string | null; eventId?: string | null; eventDate?: string | null;
@@ -28,13 +34,15 @@ type Offer = {
 };
 const protect = (tenantId: string, id: string, column: string, value: string | null) => value == null ? { contentCiphertext: null, contentNonce: null, contentKeyVersion: null } : (() => { const e = encryptValue(value, buildProtectedAad(tenantId, 'followup_contracts', id, column)); return { contentCiphertext: e.ciphertext, contentNonce: e.nonce, contentKeyVersion: e.keyVersion }; })();
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-const issueInitialTokens = async (tx: any, tenantId: string, participantRows: any[]) => {
+const issueInitialTokens = async (tx: any, tenantId: string, participantRows: any[], representative: boolean) => {
   const issued: Record<string, { patient?: any; professional?: any }> = {};
   for (const participant of participantRows) {
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 7 * 86400000);
     await tx.insert(signatureTokens).values({ tenantId, participantId: participant.id, tokenHash: hashToken(token), expiresAt });
     const group = issued[participant.processId] ?? (issued[participant.processId] = {});
+    // O link do representante só é devolvido a quem pode assinar pela clínica.
+    if (participant.role === 'professional' && !representative) continue;
     group[participant.role as 'patient' | 'professional'] = { token, expiresAt, participantId: participant.id, url: `/public/signatures/${token}` };
   }
   return issued;
@@ -145,12 +153,16 @@ async function offerForms(tenantId: string, offer: Offer, executor: any) {
   return forms.map((form: any) => ({ form, version: latest(versions.filter((v: any) => v.anamnesisId === form.id)) })).filter((x: any) => x.version);
 }
 
-export async function createFollowup(tenantId: string, patientId: string, offerType: 'combo' | 'plan' | 'event', offerId: string, options: { failAfter?: string; contractApplicationDate?: string | null } = {}) {
+export async function createFollowup(tenantId: string, patientId: string, offerType: 'combo' | 'plan' | 'event', offerId: string, options: { failAfter?: string; contractApplicationDate?: string | null; view?: FollowupView; generatorUserId?: string; representativeToken?: boolean } = {}) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
     const patient = (await tx.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId))))[0];
     if (!patient) throw notFound('Paciente não encontrado.');
     const offer = await resolveOffer(tenantId, offerType, offerId, tx);
+    // Recusa antes de gravar: sem o perfil, o acompanhamento nasceria com o contrato em `failed`.
+    if (options.generatorUserId && offer.contracts.some((contract) => contract.sourceDocxObjectKey) && !await findProfessionalProfile(tx, tenantId, options.generatorUserId)) {
+      throw Object.assign(new Error('Complete o seu perfil profissional em Configurações para gerar o contrato desta oferta.'), { status: 409, code: 'PROFESSIONAL_PROFILE_REQUIRED' });
+    }
     let patientPhone: string | null = null;
     if (offer.contracts.length) {
       if (!patient.phoneCiphertext || !patient.phoneNonce || !patient.phoneKeyVersion) throw invalid('Paciente precisa ter telefone cadastrado para assinar o contrato.');
@@ -177,26 +189,26 @@ export async function createFollowup(tenantId: string, patientId: string, offerT
           { id: randomUUID(), tenantId, processId: process.id, role: 'patient', identitySnapshot: { role: 'patient', patientId: patient.id, fullName: patient.fullName, phoneLast4Hash: hashToken(patientPhone!.slice(-4)) } },
           { id: randomUUID(), tenantId, processId: process.id, role: 'professional', identitySnapshot: { role: 'professional', assignment: 'clinic_representative' } },
         ])).returning();
-        initialTokens = await issueInitialTokens(tx, tenantId, participants);
+        initialTokens = await issueInitialTokens(tx, tenantId, participants, options.representativeToken === true);
       }
     }
     if (options.failAfter === 'items') throw new Error('Falha simulada na materialização do acompanhamento.');
     const forms = await offerForms(tenantId, offer, tx);
     if (forms.length) await tx.insert(appliedAnamneses).values(forms.map(({ form, version }: any) => ({ tenantId, patientId, followupId, anamnesisId: form.id, version: version.version, titleSnapshot: form.title, schemaSnapshot: version.schema, validityMonths: form.validityMonths ?? 12, required: true })));
     if (options.failAfter === 'anamneses') throw new Error('Falha simulada nas dependências do acompanhamento.');
-    const result = await getFollowup(tenantId, followupId, tx);
+    const result = await getFollowup(tenantId, followupId, tx, options.view ?? closedView);
     return result ? { ...result, signatureTokens: initialTokens } : result;
   });
 }
 
-export async function getFollowup(tenantId: string, followupId: string, executor: any = getDatabase()) {
+export async function getFollowup(tenantId: string, followupId: string, executor: any = getDatabase(), view: FollowupView) {
   const row = (await executor.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, followupId))))[0];
   if (!row) return null;
   const [items, contractsRows, anamnesesRows, paymentRows] = await Promise.all([
     executor.select().from(followupItems).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.followupId, followupId))),
     executor.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.followupId, followupId), sql`${followupContracts.status} <> 'cancelled'`)),
     executor.select().from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.followupId, followupId))),
-    executor.select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.followupId, followupId))),
+    view.payments ? executor.select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.followupId, followupId))) : null,
   ]);
   const latestContracts = new Map<string, any>();
   for (const contract of contractsRows as any[]) {
@@ -210,15 +222,19 @@ export async function getFollowup(tenantId: string, followupId: string, executor
   const responseItems = items.map((item: any) => ({ ...idShape(item), procedureId: item.procedureId, procedureName: item.procedureName, priceCents: item.priceCents, sessionsTotal: item.sessionsTotal, sessionsPerformed: item.sessionsPerformed, comboId: item.comboId ?? null, comboName: item.comboName ?? null, packagePriceCents: item.packagePriceCents ?? null, cancelledAt: item.cancelledAt ?? null }));
   const responseAnamneses = anamnesesRows.map((form: any) => ({ id: form.id, title: form.titleSnapshot, required: form.required, schemaSnapshot: form.schemaSnapshot, answered: !!form.submittedAt, submittedAt: form.submittedAt, validUntil: form.validUntil }));
   const responseContracts = visibleContractRows.map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed' }; });
-  return { ...idShape(row), offerName: row.offerNameSnapshot, items: responseItems, contracts: responseContracts, anamneses: responseAnamneses, payments: paymentRows.filter((payment: any) => !payment.deletedAt).map(paymentResponse), blocked: row.status === 'idle' || responseAnamneses.some((form: any) => form.required && !form.answered) };
+  const response = { ...idShape(row), offerName: row.offerNameSnapshot, items: responseItems, contracts: view.documents ? responseContracts : [], anamneses: view.clinical ? responseAnamneses : [], ...(paymentRows ? { payments: paymentRows.filter((payment: any) => !payment.deletedAt).map(paymentResponse) } : {}), blocked: row.status === 'idle' || responseAnamneses.some((form: any) => form.required && !form.answered) };
+  // Motivo do cancelamento é texto livre sobre o caso.
+  if (view.clinical) return response;
+  const { cancellationReason: _reason, ...visible } = response as typeof response & { cancellationReason?: string | null };
+  return visible as typeof response;
 }
 
-export async function listFollowups(tenantId: string) {
+export async function listFollowups(tenantId: string, view: FollowupView) {
   const rows = await getDatabase().select().from(followups).where(eq(followups.tenantId, tenantId)).orderBy(desc(followups.createdAt));
-  return Promise.all(rows.map((row) => getFollowup(tenantId, row.id)));
+  return Promise.all(rows.map((row) => getFollowup(tenantId, row.id, getDatabase(), view)));
 }
 
-export async function updateFollowupState(tenantId: string, followupId: string, status: 'completed' | 'cancelled', reason?: string) {
+export async function updateFollowupState(tenantId: string, followupId: string, status: 'completed' | 'cancelled', reason: string | undefined, view: FollowupView) {
   if (status === 'cancelled' && !reason?.trim()) throw invalid('Motivo do cancelamento é obrigatório.');
   const db = getDatabase();
   return db.transaction(async (tx) => {
@@ -249,14 +265,14 @@ export async function updateFollowupState(tenantId: string, followupId: string, 
     if (status === 'cancelled') {
       await tx.update(followupContracts).set({ status: 'cancelled' }).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.followupId, followupId), sql`${followupContracts.status} <> 'cancelled'`));
     }
-    return getFollowup(tenantId, followupId, tx);
+    return getFollowup(tenantId, followupId, tx, view);
   });
 }
 
-export const cancelFollowup = (tenantId: string, followupId: string, reason: string) => updateFollowupState(tenantId, followupId, 'cancelled', reason);
+export const cancelFollowup = (tenantId: string, followupId: string, reason: string, view: FollowupView) => updateFollowupState(tenantId, followupId, 'cancelled', reason, view);
 
 // Evento: item não realizado vale zero. Combo sai fechado — cancelar um membro cancela o pacote.
-export async function cancelFollowupItem(tenantId: string, followupId: string, itemId: string) {
+export async function cancelFollowupItem(tenantId: string, followupId: string, itemId: string, view: FollowupView) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
     await tx.execute(sql`select id from followups where tenant_id = ${tenantId} and id = ${followupId} for update`);
@@ -284,6 +300,6 @@ export async function cancelFollowupItem(tenantId: string, followupId: string, i
     }
     const now = new Date();
     await tx.update(followupItems).set({ cancelledAt: now }).where(and(eq(followupItems.tenantId, tenantId), inArray(followupItems.id, pack.map((item) => item.id)), isNull(followupItems.cancelledAt)));
-    return getFollowup(tenantId, followupId, tx);
+    return getFollowup(tenantId, followupId, tx, view);
   });
 }
