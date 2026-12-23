@@ -40,6 +40,8 @@ export function createWebApp({ apiOrigin, assetRoot = './apps/web/dist', indexPa
   return new Hono()
     .all('/api/*', (c) => proxyToApi(c.req.raw))
     .all('/public/*', (c) => proxyToApi(c.req.raw))
+    // Site público das clínicas (`/c/:slug`): HTML pronto da API.
+    .all('/c/*', (c) => proxyToApi(c.req.raw))
     .use('/*', createWebAssetMiddleware(assetRoot))
     .get('*', createSpaFallback(indexPath));
 }

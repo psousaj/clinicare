@@ -25,8 +25,11 @@ dd{margin:0;overflow-wrap:anywhere}
 .registro{border:1px solid #bbb;border-radius:.4rem;padding:.6rem .75rem;margin:.5rem 0}
 ul{margin:0;padding-left:1.1rem}
 .vazio{color:#555}
+.tabela{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid #bbb;padding:.25rem .4rem;text-align:left;vertical-align:top}
 @media (max-width:35rem){dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:.4rem}}
-@media print{body{max-width:none;padding:0;font-size:11pt}h2{break-after:avoid}dt,.registro dl>div{break-inside:avoid}a{color:inherit}}
+@media print{body{max-width:none;padding:0;font-size:11pt}.tabela{overflow:visible}tr{break-inside:avoid}h2{break-after:avoid}dt,.registro dl>div{break-inside:avoid}a{color:inherit}}
 `;
 
 const CSP = `default-src 'none'; style-src 'sha256-${createHash('sha256').update(STYLE).digest('base64')}'; base-uri 'none'; form-action 'none'`;
@@ -42,6 +45,9 @@ function label(key: string) {
   for (const [pattern, replacement] of ACRONYMS) text = text.replace(pattern, replacement);
   return text.charAt(0).toLocaleUpperCase('pt-BR') + text.slice(1);
 }
+
+/** Listas de registros iguais, que se leem melhor como tabela. */
+const TABLES = new Set(['pontosDeAplicação', 'totaisDeAplicação']);
 
 /** Só os caminhos que a exportação gera viram link. */
 const FILE_PATH = /^(fotos|contratos)\/[a-z0-9-]+\.[a-z0-9]+$/;
@@ -69,12 +75,20 @@ export function renderPatientHtml(data: PatientExportData): string {
     if (Array.isArray(value)) {
       if (!value.length) return empty('Nenhum registro.');
       if (value.every((item) => item === null || typeof item !== 'object')) return `<ul>${value.map((item) => `<li>${render(item)}</li>`).join('')}</ul>`;
+      if (TABLES.has(key)) return table(value as Array<Record<string, unknown>>);
       return value.map((item) => `<div class="registro">${render(item)}</div>`).join('');
     }
     const object = value as Record<string, unknown>;
     // Dinheiro: os centavos ficam no JSON; aqui basta o valor por extenso.
     if (typeof object.centavos === 'number' && typeof object.formatado === 'string') return escapeHtml(object.formatado);
     return `<dl>${Object.entries(object).map(([name, item]) => `<dt>${escapeHtml(label(name))}</dt><dd>${render(item, name)}</dd>`).join('')}</dl>`;
+  }
+
+  function table(rows: Array<Record<string, unknown>>) {
+    const columns = Object.keys(rows[0]!);
+    const header = columns.map((name) => `<th scope="col">${escapeHtml(label(name))}</th>`).join('');
+    const body = rows.map((row) => `<tr>${columns.map((name) => `<td>${render(row[name], name)}</td>`).join('')}</tr>`).join('');
+    return `<div class="tabela"><table><thead><tr>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
 
   const { sobre, ...sections } = data;

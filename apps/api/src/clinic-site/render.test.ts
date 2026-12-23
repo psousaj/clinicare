@@ -6,7 +6,7 @@ import { fitName, photoWidths } from './styles';
 import { SITE_ERROR_COLOR, SITE_THEME_IDS, SITE_THEMES } from './themes';
 import { CLINIC_SITE_HONEYPOT, type ClinicSiteForm, type ClinicSiteView } from './types';
 
-const render = (view: ClinicSiteView, form: ClinicSiteForm = IDLE, mode: 'public' | 'preview' = 'public') => renderClinicSite(view, { form, baseUrl: BASE_URL, mode });
+const render = (view: ClinicSiteView, form: ClinicSiteForm | null = IDLE, mode: 'public' | 'preview' = 'public') => renderClinicSite(view, { form, baseUrl: BASE_URL, mode });
 const body = (page: string) => page.slice(page.indexOf('<body'));
 const styleOf = (page: string) => page.slice(page.indexOf('<style>') + 7, page.indexOf('</style>'));
 
@@ -39,7 +39,7 @@ describe('escape', () => {
             for (const [name, value] of Object.entries(attributes)) {
               expect(name).not.toMatch(/^on|^style$|^srcdoc$|^autofocus$/);
               if (name === 'src') expect(value).toMatch(/^\/(?!\/)/);
-              if (name === 'action') expect(value).toMatch(/^\/public\/sites\/[^/"<>]+\/interest#contato$/);
+              if (name === 'action') expect(value).toMatch(/^\/c\/[^/"<>]+#contato$/);
               if (name === 'href' && tag === 'a') expect(value).toMatch(/^(#c-|#contato$|https:\/\/(wa\.me\/5588999990000\?text=|www\.google\.com\/maps\/search\/\?api=1&|www\.instagram\.com\/aurora\/$))/);
               if (name === 'href' && tag === 'link') expect(value.startsWith('/') || value.startsWith(`${BASE_URL}/c/`)).toBe(true);
             }
@@ -161,7 +161,7 @@ describe('formulário', () => {
 
   test('vazio', async () => {
     const { html: page } = render(COMPLETE);
-    expect(page).toContain('<form method="post" action="/public/sites/estudio-aurora/interest#contato"');
+    expect(page).toContain('<form method="post" action="/c/estudio-aurora#contato"');
     expect(page).not.toContain('role="alert"');
     expect(page).not.toContain('aria-invalid=');
     expect('checked' in await field(page, 'consent')).toBe(false);
@@ -200,6 +200,20 @@ describe('formulário', () => {
     expect(page).toContain('<title>Contato enviado: ');
     expect(page).toContain('id="contato" tabindex="-1" role="status"');
     expect(page).not.toContain('<form');
+  });
+
+  test('sem formulário: nada dele, nem atalho; o WhatsApp continua', async () => {
+    for (const mode of ['public', 'preview'] as const) {
+      const { html: page } = render(COMPLETE, null, mode);
+      for (const absent of ['<form', 'Tenho interesse', 'id="contato"', 'href="#contato"', 't-interesse']) expect(body(page)).not.toContain(absent);
+      expect(page).toContain('Chamar no WhatsApp');
+      expect(page).toContain('<h2 id="t-contato">Contato</h2>');
+    }
+    // Sem formulário e sem nenhum dado de contato, a seção some inteira e nenhum aria fica órfão.
+    const bare = body(render({ ...MINIMAL, whatsapp: null }, null).html);
+    expect(bare).not.toContain('class="contato"');
+    expect(bare).not.toContain('aria-labelledby');
+    expect(bare).not.toContain('class="botao"');
   });
 
   test('pré-visualização não envia', () => {

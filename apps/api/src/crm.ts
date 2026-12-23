@@ -127,21 +127,32 @@ async function requireLinkablePatient(tx: Transaction, tenantId: string, id: unk
 
 // Leituras
 
-/** Colunas do cartão: nenhuma protegida é lida para o quadro. */
+/** Colunas do cartão. Das protegidas só o interesse é lido, e sai decifrado por `toCard`. */
 const cardColumns = {
-  id: crmOpportunities.id, name: crmOpportunities.name, stage: crmOpportunities.stage, origin: crmOpportunities.origin,
+  id: crmOpportunities.id, tenantId: crmOpportunities.tenantId,
+  interestCiphertext: crmOpportunities.interestCiphertext, interestNonce: crmOpportunities.interestNonce, interestKeyVersion: crmOpportunities.interestKeyVersion,
+  name: crmOpportunities.name, stage: crmOpportunities.stage, origin: crmOpportunities.origin,
   procedureId: crmOpportunities.procedureId, procedureName: procedures.name, valueCents: crmOpportunities.valueCents,
   patientId: crmOpportunities.patientId, lostReason: crmOpportunities.lostReason,
   lastMovedAt: crmOpportunities.lastMovedAt, createdAt: crmOpportunities.createdAt,
 };
+
+type CardRow = Awaited<ReturnType<typeof readCardRows>>[number];
+const readCardRows = (executor: Pick<Database, 'select'>, where: SQL) => executor.select(cardColumns).from(crmOpportunities)
+  .leftJoin(procedures, procedureJoin).where(where).orderBy(asc(crmOpportunities.position), asc(crmOpportunities.id));
+
+function toCard(row: CardRow) {
+  const { tenantId: _tenantId, interestCiphertext: _ciphertext, interestNonce: _nonce, interestKeyVersion: _keyVersion, ...card } = row;
+  return { ...card, interest: revealOpportunityField(row as unknown as Row, 'interest') };
+}
 
 const procedureJoin = and(eq(procedures.tenantId, crmOpportunities.tenantId), eq(procedures.id, crmOpportunities.procedureId));
 const byId = (tenantId: string, id: string) => and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.id, id));
 const live = (tenantId: string, id: string) => and(byId(tenantId, id), isNull(crmOpportunities.deletedAt));
 
 async function readCard(executor: Pick<Database, 'select'>, tenantId: string, id: string) {
-  const [card] = await executor.select(cardColumns).from(crmOpportunities).leftJoin(procedures, procedureJoin).where(live(tenantId, id));
-  return card!;
+  const [row] = await readCardRows(executor, live(tenantId, id)!);
+  return toCard(row!);
 }
 
 function closedSince(value: unknown) {
@@ -160,8 +171,7 @@ export async function getOpportunityBoard(tenantId: string, closedDaysInput?: un
     or(...OPPORTUNITY_STAGES.filter((stage) => !CLOSED_STAGES.includes(stage)).map((stage) => eq(crmOpportunities.stage, stage)), gte(crmOpportunities.lastMovedAt, since)),
   )!;
   return getDatabase().transaction(async (tx) => {
-    const cards = await tx.select(cardColumns).from(crmOpportunities).leftJoin(procedures, procedureJoin)
-      .where(visible).orderBy(asc(crmOpportunities.position), asc(crmOpportunities.id));
+    const cards = (await readCardRows(tx, visible)).map(toCard);
     const totals = await tx.select({
       stage: crmOpportunities.stage,
       count: sql<string>`count(*)`,
@@ -401,6 +411,14 @@ export type ConversionResult =
 
 const candidate = ({ id, fullName }: Candidate): Candidate => ({ id, fullName });
 
+const nameWords = (name: string) => ` ${name.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('pt-BR').trim().split(/\s+/).join(' ')} `;
+
+/** Sem acento, caixa e espaços a mais; um nome dentro do outro, por palavras inteiras, é o mesmo ("Ana" e "Ana Souza"). */
+export function sameName(one: string, other: string) {
+  const [first, second] = [nameWords(one), nameWords(other)];
+  return first.includes(second) || second.includes(first);
+}
+
 function patientFields(value: unknown): PatientInput {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Array.isArray(value)) throw invalidInput('Dados do paciente inválidos.');
@@ -434,6 +452,10 @@ async function convert(actor: ClinicSession, id: string, input: Record<string, u
       const active = matches.filter((row) => !row.deletedAt);
       if (active.length > 1) {
         return { conflict: { code: 'CRM_PATIENT_CHOICE_REQUIRED', error: 'Há mais de um paciente com estes contatos. Escolha qual vincular.', candidates: active.map(candidate) } };
+      }
+      // Mãe e filha dividem telefone, e o vínculo não se desfaz: com outro nome, quem decide é a pessoa.
+      if (active.length === 1 && !sameName(current.name, active[0]!.fullName)) {
+        return { conflict: { code: 'CRM_PATIENT_CHOICE_REQUIRED', error: 'O contato é de um paciente com outro nome. Vincule apenas se for a mesma pessoa.', candidates: active.map(candidate) } };
       }
       if (active.length === 1) {
         patient = active[0]!;

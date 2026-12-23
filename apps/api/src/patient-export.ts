@@ -8,14 +8,16 @@
  * sozinha. Ids internos não saem; os registros se referem uns aos outros por `número`.
  */
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { applicationAmount, applicationSide, applicationTotals, APPLICATION_VIEW_NAMES } from '@clinicare/config/application-map';
 import {
   appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, appointments,
-  attendancePhotos, attendances, buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
-  getDatabase, patientPendingOperations, patients, paymentRelations, payments, procedures, signatureEvents,
+  attendanceApplications, attendancePhotos, attendances, buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
+  getDatabase, patientPendingOperations, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants,
 } from '@clinicare/db';
+import type { ApplicationContent } from './application-map';
 import type { ClinicSession } from './auth-routes';
 import { civilDateOf, clinicTimeZone } from './civil-date';
 import { recordClinicAudit } from './clinic-audit';
@@ -347,6 +349,27 @@ async function confirmations(ctx: Context) {
 
 const PHASES = { before: 'antes', during: 'durante', after: 'depois' };
 
+/** O mapa de aplicações do atendimento, por extenso. Sem pontos, a chave nem aparece. */
+function applicationRecords(ctx: Context, rows: Array<typeof attendanceApplications.$inferSelect>) {
+  if (!rows.length) return {};
+  const points = rows.map((row) => openJson(ctx, 'attendance_applications', row, 'content') as ApplicationContent);
+  return {
+    mapaDeAplicações: {
+      totaisDeAplicação: applicationTotals(points).map((total) => ({ produto: total.product, quantidade: applicationAmount(total.quantity, total.unit), pontos: total.points })),
+      pontosDeAplicação: points.map((point, index) => ({
+        ponto: index + 1,
+        vista: APPLICATION_VIEW_NAMES[point.view],
+        lado: applicationSide(point.view, point.x),
+        posição: `${Math.round(point.x / 100)}% da largura, ${Math.round(point.y / 100)}% da altura`,
+        produto: point.product,
+        quantidade: applicationAmount(point.quantity, point.unit),
+        lote: point.lot ?? null,
+        observação: point.note ?? null,
+      })),
+    },
+  };
+}
+
 async function visits(ctx: Context) {
   const { tx, tenantId } = ctx;
   const rows = await tx.select().from(attendances)
@@ -355,6 +378,10 @@ async function visits(ctx: Context) {
     ? await tx.select().from(attendancePhotos).where(and(eq(attendancePhotos.tenantId, tenantId), inArray(attendancePhotos.attendanceId, rows.map((row) => row.id)))).orderBy(asc(attendancePhotos.createdAt), asc(attendancePhotos.id))
     : [];
   const byAttendance = groupBy(photos, (photo) => photo.attendanceId);
+  const applications = rows.length
+    ? await tx.select().from(attendanceApplications).where(and(eq(attendanceApplications.tenantId, tenantId), inArray(attendanceApplications.attendanceId, rows.map((row) => row.id)))).orderBy(asc(attendanceApplications.position))
+    : [];
+  const points = groupBy(applications, (point) => point.attendanceId);
   const names = await memberNames(tx, rows.map((row) => row.performedByUserId));
   return rows.map((row, index) => ({
     número: index + 1,
@@ -368,6 +395,7 @@ async function visits(ctx: Context) {
     acompanhamento: ctx.followupNumber(row.followupId),
     ficha: questionnaire(row.schemaSnapshot, openJson(ctx, 'attendances', row, 'data')),
     observações: open(ctx, 'attendances', row, 'notes'),
+    ...applicationRecords(ctx, points.get(row.id) ?? []),
     fotos: (byAttendance.get(row.id) ?? []).map((photo) => {
       const entry: Record<string, unknown> = {
         momento: translate(PHASES, photo.phase),
@@ -593,6 +621,30 @@ async function opportunities(ctx: Context) {
   }));
 }
 
+const RADAR_TYPES = { no_show_risk: 'risco de falta', stale_quote: 'orçamento parado', overdue_return: 'retorno vencido', open_balance: 'saldo em aberto' };
+const RADAR_ACTIONS = { contacted: 'chamado', recovered: 'recuperado', dismissed: 'dispensado' };
+
+/** O que a equipe fez no radar com o paciente, direto ou pela oportunidade dele. Quem fez não sai. */
+async function radarActions(ctx: Context) {
+  const { tx, tenantId } = ctx;
+  const own = tx.select({ id: crmOpportunities.id }).from(crmOpportunities)
+    .where(and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.patientId, ctx.patient.id)));
+  const rows = await tx.select({ action: recoveryActions, procedureName: procedures.name }).from(recoveryActions)
+    .leftJoin(procedures, and(eq(procedures.tenantId, recoveryActions.tenantId), eq(procedures.id, recoveryActions.procedureId)))
+    .where(and(eq(recoveryActions.tenantId, tenantId), or(eq(recoveryActions.patientId, ctx.patient.id), inArray(recoveryActions.opportunityId, own))))
+    .orderBy(asc(recoveryActions.createdAt), asc(recoveryActions.id));
+  return rows.map(({ action: row, procedureName }) => ({
+    tipo: translate(RADAR_TYPES, row.type),
+    ação: translate(RADAR_ACTIONS, row.action),
+    valorRecuperado: row.valueCents === null ? null : money(row.valueCents),
+    agendamento: ctx.appointmentNumber(row.appointmentId),
+    acompanhamento: ctx.followupNumber(row.followupId),
+    procedimento: procedureName,
+    registradaEm: iso(row.createdAt),
+    desfeitaEm: iso(row.undoneAt),
+  }));
+}
+
 /** Ordem das chaves no `dados.json` e no resumo. Para acrescentar uma seção, escreva a função e inclua-a aqui. */
 const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['cadastro', registration],
@@ -605,6 +657,7 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['pagamentos', paymentRecords],
   ['contratos', contractRecords],
   ['oportunidades', opportunities],
+  ['açõesDoRadar', radarActions],
 ];
 
 async function readPatient(tx: Transaction, actor: ClinicSession, patientId: string) {

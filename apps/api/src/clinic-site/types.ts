@@ -48,7 +48,8 @@ export type ClinicSiteForm = {
 };
 
 export type RenderClinicSiteOptions = {
-  form: ClinicSiteForm;
+  /** `null`: a clínica não recebe contatos pelo site. A página sai sem o formulário e sem atalho para ele. */
+  form: ClinicSiteForm | null;
   /** Origem pública do sistema, como `https://app.exemplo.com.br`. */
   baseUrl: string;
   mode: 'public' | 'preview';

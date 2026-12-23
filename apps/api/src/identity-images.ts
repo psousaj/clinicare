@@ -6,14 +6,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { and, eq } from 'drizzle-orm';
-import { authUsers, getDatabase, tenants, userTenantMemberships } from '@clinicare/db';
+import { authUsers, clinicSites, getDatabase, tenants, userTenantMemberships } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
-import { inspectImage, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, type ImageRejection } from './images';
+import { inspectImage, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, type ImageInfo, type ImageRejection } from './images';
 import { logger } from './logger';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes } from './storage';
 
-const versionOf = (objectKey: string) => createHash('sha256').update(objectKey).digest('hex').slice(0, 16);
+export const versionOf = (objectKey: string) => createHash('sha256').update(objectKey).digest('hex').slice(0, 16);
 
 export const photoUrl = (userId: string, objectKey: string | null | undefined) =>
   objectKey ? `/api/users/${encodeURIComponent(userId)}/photo?v=${versionOf(objectKey)}` : null;
@@ -26,11 +26,11 @@ const failure = (message: string, status: 400 | 404 | 413 | 503, code: string) =
 const tooLarge = () => failure('A imagem deve ter no máximo 2 MB.', 413, 'IMAGE_TOO_LARGE');
 const notFound = () => failure('Imagem não encontrada.', 404, 'IMAGE_NOT_FOUND');
 const unavailable = () => failure('Não foi possível acessar o armazenamento de imagens. Tente novamente.', 503, 'IMAGE_STORAGE_UNAVAILABLE');
-const rejections: Record<ImageRejection, () => Error> = {
+const rejections: Record<ImageRejection, (maxSide: number) => Error> = {
   IMAGE_TOO_LARGE: tooLarge,
   IMAGE_UNSUPPORTED: () => failure('Envie uma imagem PNG, JPEG ou WebP.', 400, 'IMAGE_UNSUPPORTED'),
   IMAGE_INVALID: () => failure('O arquivo de imagem está incompleto ou corrompido.', 400, 'IMAGE_INVALID'),
-  IMAGE_DIMENSIONS_EXCEEDED: () => failure(`A imagem deve ter no máximo ${MAX_IMAGE_SIDE} px de largura e de altura.`, 400, 'IMAGE_DIMENSIONS_EXCEEDED'),
+  IMAGE_DIMENSIONS_EXCEEDED: (maxSide) => failure(`A imagem deve ter no máximo ${maxSide} px de largura e de altura.`, 400, 'IMAGE_DIMENSIONS_EXCEEDED'),
 };
 
 const errorName = (error: unknown) => (error instanceof Error ? error.name : 'UnknownError');
@@ -41,7 +41,7 @@ export const imageBodyLimit = bodyLimit({
   onError: (c) => c.json({ error: tooLarge().message, code: 'IMAGE_TOO_LARGE' }, 413),
 });
 
-async function discard(objectKey: string) {
+export async function discardImage(objectKey: string) {
   try {
     await deleteObject(objectKey);
   } catch (error) {
@@ -50,9 +50,16 @@ async function discard(objectKey: string) {
   }
 }
 
-async function store(bytes: Uint8Array) {
+/** O formato e as dimensões lidos do arquivo, ou o erro que a API devolve para ele. */
+export function acceptedImage(bytes: Uint8Array, maxSide = MAX_IMAGE_SIDE) {
   const info = inspectImage(bytes);
-  if ('rejection' in info) throw rejections[info.rejection]();
+  if ('rejection' in info) throw rejections[info.rejection](maxSide);
+  if (info.width > maxSide || info.height > maxSide) throw rejections.IMAGE_DIMENSIONS_EXCEEDED(maxSide);
+  return info;
+}
+
+/** Guarda o arquivo já conferido num objeto privado de nome opaco. */
+export async function storeImage(bytes: Uint8Array, info: ImageInfo) {
   const objectKey = randomUUID();
   try {
     await uploadObjectBytes(objectKey, bytes, info.type);
@@ -74,15 +81,15 @@ async function swap(objectKey: string | null, write: (tx: Transaction) => Promis
   try {
     previous = await getDatabase().transaction(write);
   } catch (error) {
-    if (objectKey) await discard(objectKey);
+    if (objectKey) await discardImage(objectKey);
     throw error;
   }
-  if (previous) await discard(previous);
+  if (previous) await discardImage(previous);
 }
 
 /** Troca (com `bytes`) ou remove (com `null`) a foto da própria pessoa. */
 export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
-  const objectKey = bytes && await store(bytes);
+  const objectKey = bytes && await storeImage(bytes, acceptedImage(bytes));
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: authUsers.photoObjectKey }).from(authUsers).where(eq(authUsers.id, userId)).for('no key update');
     await tx.update(authUsers).set({ photoObjectKey: objectKey, updatedAt: new Date() }).where(eq(authUsers.id, userId));
@@ -93,19 +100,22 @@ export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
 
 /** Troca ou remove a logo da clínica de quem age, com a auditoria na mesma transação. */
 export async function setClinicLogo(actor: ClinicSession, bytes: Uint8Array | null) {
-  const objectKey = bytes && await store(bytes);
+  const objectKey = bytes && await storeImage(bytes, acceptedImage(bytes));
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: tenants.logoObjectKey }).from(tenants).where(eq(tenants.id, actor.tenantId)).for('no key update');
     const previous = current?.objectKey ?? null;
     if (!objectKey && !previous) return null;
     await tx.update(tenants).set({ logoObjectKey: objectKey, updatedAt: new Date() }).where(eq(tenants.id, actor.tenantId));
+    // O fundo medido era o da logo anterior; sem ele o site usa o padrão, legível com qualquer logo.
+    await tx.update(clinicSites).set({ logoPlate: null }).where(eq(clinicSites.tenantId, actor.tenantId));
     await recordClinicAudit(tx, { tenantId: actor.tenantId, actorUserId: actor.userId, action: objectKey ? 'clinic.logo.update' : 'clinic.logo.remove', targetType: 'clinic', targetId: actor.tenantId });
     return previous;
   });
   return { logoUrl: logoUrl(objectKey) };
 }
 
-async function serve(c: Context, objectKey: string | null | undefined, name: 'foto' | 'logo') {
+/** Entrega o objeto com revalidação obrigatória; quem chama já decidiu que o pedinte pode vê-lo. */
+export async function serveImage(c: Context, objectKey: string | null | undefined, name: 'foto' | 'logo') {
   if (!objectKey) throw notFound();
   const etag = `"${versionOf(objectKey)}"`;
   // `no-cache`: o navegador guarda, mas revalida sempre, e a permissão é conferida de novo.
@@ -129,7 +139,7 @@ export async function userPhotoResponse(c: Context, tenantId: string, userId: st
   const [member] = await getDatabase().select({ objectKey: authUsers.photoObjectKey }).from(userTenantMemberships)
     .innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
     .where(and(eq(userTenantMemberships.tenantId, tenantId), eq(userTenantMemberships.userId, userId)));
-  return serve(c, member?.objectKey, 'foto');
+  return serveImage(c, member?.objectKey, 'foto');
 }
 
 /**
@@ -138,5 +148,5 @@ export async function userPhotoResponse(c: Context, tenantId: string, userId: st
  */
 export async function clinicLogoResponse(c: Context, tenantId: string) {
   const [clinic] = await getDatabase().select({ objectKey: tenants.logoObjectKey }).from(tenants).where(eq(tenants.id, tenantId));
-  return serve(c, clinic?.objectKey, 'logo');
+  return serveImage(c, clinic?.objectKey, 'logo');
 }

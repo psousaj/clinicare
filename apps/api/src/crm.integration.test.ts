@@ -130,7 +130,9 @@ integration('CRM em Kanban com PostgreSQL', () => {
     for (const secret of ['85988881111', 'rugas', 'sábado']) expect(stored).not.toContain(secret);
 
     const [card] = (await column(headers, 'new')).opportunities;
-    expect(Object.keys(card).sort()).toEqual(['createdAt', 'id', 'lastMovedAt', 'lostReason', 'name', 'origin', 'patientId', 'procedureId', 'procedureName', 'stage', 'valueCents']);
+    expect(Object.keys(card).sort()).toEqual(['createdAt', 'id', 'interest', 'lastMovedAt', 'lostReason', 'name', 'origin', 'patientId', 'procedureId', 'procedureName', 'stage', 'valueCents']);
+    expect(card.interest).toBe('Quer tirar as rugas');
+    expect(JSON.stringify(card)).not.toMatch(/85988881111|sábado/);
 
     const before = await rowOf(created.id);
     const edited = await ok(headers, 'PATCH', `${BASE}/${created.id}`, { valueCents: null, phone: '', interest: 'Harmonização' });
@@ -355,6 +357,45 @@ integration('CRM em Kanban com PostgreSQL', () => {
     for (const word of ['Joana', 'Lia', '7777', 'example']) expect(JSON.stringify(audit)).not.toContain(word);
   });
 
+  it('casa o telefone com e sem o 55, sem mudar o que está gravado nem a listagem', async () => {
+    const own = await clinic('country-code');
+    const headers = own.headers();
+    const without = await newPatient(own, 'Sem Código', { phone: '(85) 98111-0000' });
+    const withCode = await newPatient(own, 'Com Código', { phone: '+55 85 98222-0000' });
+    // O DDD 55 não é o código do país.
+    const santaMaria = await newPatient(own, 'De Santa Maria', { phone: '55 99911-0000' });
+    const stored = await getDatabase().select().from(patients).where(eq(patients.tenantId, own.tenantId)).orderBy(asc(patients.id));
+
+    for (const [name, phone, id] of [['Sem Código', '+55 (85) 98111-0000', without], ['Com Código', '85982220000', withCode], ['De Santa Maria', '+55 55 99911-0000', santaMaria]] as const) {
+      const card = await create(headers, { name, phone });
+      expect({ name, ...await convert(headers, card.id) }).toMatchObject({ name, status: 200, body: { outcome: 'linked', patient: { id } } });
+    }
+    expect(await getDatabase().select().from(patients).where(eq(patients.tenantId, own.tenantId)).orderBy(asc(patients.id))).toEqual(stored);
+    expect(await ok(headers, 'GET', `/api/patients?query=${encodeURIComponent('5585981110000')}`)).toEqual([]);
+  });
+
+  it('não vincula em silêncio um cadastro de outro nome', async () => {
+    const own = await clinic('names');
+    const headers = own.headers();
+    const mother = await newPatient(own, 'Márcia  Souza', { phone: '85983330000' });
+    const daughter = await create(headers, { name: 'Bia Souza', phone: '85983330000' });
+    const answer = await convert(headers, daughter.id);
+    expect(answer).toMatchObject({ status: 409, body: { code: 'CRM_PATIENT_CHOICE_REQUIRED', candidates: [{ id: mother, fullName: 'Márcia  Souza' }] } });
+    expect(answer.body.candidates).toHaveLength(1);
+    expect(answer.body.error).toContain('outro nome');
+    expect((await rowOf(daughter.id)).patientId).toBeNull();
+    expect(await patientCount(own.tenantId)).toBe(1);
+    expect(await convert(headers, daughter.id, { patientId: mother })).toMatchObject({ status: 200, body: { outcome: 'linked' } });
+
+    // Palavra pela metade não é o mesmo nome.
+    const partial = await create(headers, { name: 'Marci', phone: '85983330000' });
+    expect((await convert(headers, partial.id)).status).toBe(409);
+    for (const name of ['marcia souza', 'MÁRCIA', 'Márcia Souza Lima']) {
+      const card = await create(headers, { name, phone: '85983330000' });
+      expect({ name, ...await convert(headers, card.id) }).toMatchObject({ name, status: 200, body: { outcome: 'linked', patient: { id: mother } } });
+    }
+  });
+
   it('não vincula paciente desativado e só cria outro cadastro com confirmação', async () => {
     const own = await clinic('inactive');
     const headers = own.headers();
@@ -370,7 +411,7 @@ integration('CRM em Kanban com PostgreSQL', () => {
     expect(made).toMatchObject({ status: 200, body: { outcome: 'created' } });
     expect(made.body.patient.id).not.toBe(gone);
     // Havendo um ativo, o desativado não atrapalha.
-    const again = await create(headers, { name: 'Volta De Novo', phone: '85955550000' });
+    const again = await create(headers, { name: 'Volta Depois', phone: '85955550000' });
     expect(await convert(headers, again.id)).toMatchObject({ status: 200, body: { outcome: 'linked', patient: { id: made.body.patient.id } } });
   });
 

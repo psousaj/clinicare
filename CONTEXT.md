@@ -167,6 +167,14 @@ _Avoid_: plano atual, edição retroativa, versão de contrato congelada no cat�
 Realização de um procedimento, registrada pelo profissional, pertencente a um acompanhamento (combo ou plano) ou avulsa (com registro de cobrança próprio de uma sessão), e opcionalmente relacionada a um agendamento. Cada procedimento realizado gera seu próprio atendimento, mesmo quando vários fazem parte do mesmo agendamento. Não existe atendimento parcialmente realizado. No código o registro se chama `Attendance` (`/api/attendances`).
 _Avoid_: consulta, sessão parcial
 
+**Mapa de aplicações**:
+Registro, num atendimento, de onde foi aplicado, qual produto e quanto, em desenhos do rosto (frente e perfis) e do corpo (frente e costas). Reúne os pontos de aplicação numa ordem e os totais por produto e unidade; unidades diferentes nunca se somam. É dado clínico: a recepção não o vê, nem sabe que existe. Segue a edição e o cancelamento do atendimento, e gravar depende do plano; o que já foi registrado continua legível. **Sessão anterior** é o último mapa do paciente entre os atendimentos realizados antes, para comparar ou copiar os pontos. A lista de **produtos da clínica** só agiliza a escolha, não controla estoque, e o ponto guarda o nome como era (ADR 0017).
+_Avoid_: prontuário, ficha do atendimento, estoque
+
+**Ponto de aplicação**:
+Um lugar do mapa: a vista, a posição relativa ao desenho, o produto, a quantidade em decimal exato, a unidade (U, ml, mg ou ampola) e, se houver, lote e observação. O lado é sempre o do paciente.
+_Avoid_: marcação, pino, dose (quando significar o ponto inteiro)
+
 **Sessão**:
 Tempo em que o paciente está com o profissional, correspondente a um agendamento; nela podem ser realizados vários atendimentos (procedimentos) até o limite de minutos do horário.
 _Avoid_: consulta, atendimento (quando significar o tempo com o paciente)
@@ -431,8 +439,26 @@ Coluna do quadro em que a oportunidade está, de uma lista fixa: novo, em contat
 _Avoid_: status, fase, coluna (no domínio)
 
 **Conversão**:
-Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um e só cria cadastro quando não há nenhum. Paciente desativado não é vinculado. Não muda a etapa.
+Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo de mesmo nome que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um ou o nome é outro e só cria cadastro quando não há nenhum. Paciente desativado não é vinculado. Não muda a etapa.
 _Avoid_: venda, fechamento (que é a etapa fechado), importação
+
+**Radar de recuperação**:
+Listas do que a clínica ainda pode recuperar, calculadas na hora: risco de falta (agendamentos do dia a confirmar sem a confirmação do paciente), orçamento parado (etapa orçamento sem movimento há 3 dias), retorno vencido (último atendimento há mais dias que o intervalo de retorno do procedimento, sem nada agendado) e saldo em aberto (acompanhamento com sessão realizada e saldo). Cada item traz o valor em jogo, quando há um registrado (ADR 0015).
+_Avoid_: régua de cobrança, campanha, fila de tarefas
+
+**Ação de recuperação**:
+O que a equipe registrou sobre um item do radar: chamado, recuperado (com o valor) ou dispensado. Dispensado some por 30 dias; recuperado sai até a situação acontecer de novo, e é o que soma no valor recuperado do mês. Só a última ação de um item se desfaz.
+_Avoid_: tarefa, baixa (o pagamento continua sendo registrado no acompanhamento), envio (a mensagem sai pelo WhatsApp da pessoa)
+
+## Site da clínica
+
+**Site da clínica**:
+Página pública de uma clínica do plano Pró, escrita por quem a administra: apresentação, procedimentos escolhidos do catálogo, fotos, contato e o formulário de interesse, que cria uma oportunidade no funil. Está **no ar** quando está publicada, a clínica está ativa e o recurso está no plano; fora disso, o endereço responde como se nunca tivesse existido. Há uma só versão do conteúdo: num site no ar, salvar vale na hora, e a **prévia** mostra o que ainda não foi salvo (ADR 0016).
+_Avoid_: landing page, portal (o portal do paciente é outra coisa), rascunho publicado
+
+**Endereço do site**:
+A parte própria da clínica em `/c/…`, única entre todas as clínicas. Depois de ter ido ao ar, continua da clínica mesmo se ela o trocar: o antigo deixa de abrir a página e nunca passa para outra.
+_Avoid_: domínio, subdomínio, link permanente
 
 ## Documentos e coleta
 

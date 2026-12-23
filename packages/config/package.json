@@ -15,6 +15,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./application-map": "./src/application-map.ts",
     "./pix": "./src/pix.ts",
     "./whatsapp": "./src/whatsapp.ts"
   }

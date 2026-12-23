@@ -188,6 +188,24 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/crm/opportunities/:id/convert': 'crm',
   'DELETE /api/crm/opportunities/:id': 'crm',
 
+  // Radar de recuperação. Exige também `crm.recovery` no plano.
+  'GET /api/crm/recovery': 'crm',
+  'POST /api/crm/recovery/actions': 'crm',
+  'DELETE /api/crm/recovery/actions/:id': 'crm',
+
+  // Site da clínica: editor. Todas exigem também `clinic.website` no plano.
+  'GET /api/clinic/site': 'clinic.manage',
+  'PUT /api/clinic/site': 'clinic.manage',
+  'POST /api/clinic/site/publish': 'clinic.manage',
+  'POST /api/clinic/site/unpublish': 'clinic.manage',
+  'GET /api/clinic/site/slug': 'clinic.manage',
+  'POST /api/clinic/site/preview': 'clinic.manage',
+  'POST /api/clinic/site/photos': 'clinic.manage',
+  'PUT /api/clinic/site/photos/order': 'clinic.manage',
+  'GET /api/clinic/site/photos/:id': 'clinic.manage',
+  'PATCH /api/clinic/site/photos/:id': 'clinic.manage',
+  'DELETE /api/clinic/site/photos/:id': 'clinic.manage',
+
   // Dados da clínica (saem no recibo)
   'GET /api/clinic/profile': 'clinic.manage',
   'PUT /api/clinic/profile': 'clinic.manage',
@@ -225,6 +243,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PUT /api/anamnesis-requests/:id/refresh': 'clinical',
   'POST /api/anamnesis-responses/:id/notes': 'clinical',
   'GET /api/anamnesis-responses/:id/notes': 'clinical',
+
+  // Mapa de aplicações. Gravar exige também `clinical.application_map` no plano; ler o que já existe, não.
+  'GET /api/attendances/:id/applications': 'clinical',
+  'PUT /api/attendances/:id/applications': 'clinical',
+  'GET /api/attendances/:id/applications/previous': 'clinical',
+  'GET /api/application-products': 'clinical',
+  'POST /api/application-products': 'clinical',
+  'PATCH /api/application-products/:id': 'clinical',
 
   // Contratos aplicados e assinaturas
   'POST /api/followup-contracts/:id/documents/presign': 'documents',

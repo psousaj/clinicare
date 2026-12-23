@@ -6,7 +6,7 @@ import {
   anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
   appointments, attendancePhotos, attendances, authUsers, buildPatientAad, buildProtectedAad, clinicAuditLog, closeDatabase,
   contracts, contractVersions, crmOpportunities, crmOpportunityEvents, encryptValue, followupContracts, followupItems, followups, getDatabase, migrateDatabase,
-  patientPendingOperations, patients, paymentRelations, payments, procedures, searchHmac, signatureEvents,
+  patientPendingOperations, patients, paymentRelations, payments, procedures, recoveryActions, searchHmac, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, userTenantMemberships,
 } from '@clinicare/db';
@@ -15,10 +15,11 @@ import { app } from './app';
 import type { ClinicSession } from './auth-routes';
 import { encryptMaterializationContext } from './contract-materialization';
 import { jpeg, png, webp } from './image-fixtures';
-import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration } from './integration-support';
+import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, confirmIntegrationUser, grantIntegrationPlan, integration } from './integration-support';
 import { exportPatient } from './patient-export';
 import { permissionsFor } from './permissions';
 import * as storageModule from './storage';
+import * as auditModule from './clinic-audit';
 
 const ATTACK = `<script>alert("x")</script> & 'aspas'`;
 const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
@@ -48,6 +49,17 @@ async function newClinic(label: string) {
     session: { id: 'session', token: 'session', expiresAt: new Date(Date.now() + 3_600_000) },
   };
   return { tenantId: tenant.id, name: tenant.name, email, actor };
+}
+
+/** Cabeçalhos com a sessão do administrador que criou a clínica. */
+async function signedIn(email: string) {
+  await confirmIntegrationUser(email);
+  const response = await app.request('/api/auth/sign-in/email', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': `192.0.2.${Math.floor(Math.random() * 254) + 1}` },
+    body: JSON.stringify({ email, password: 'integration-password-123' }),
+  });
+  expect(response.status).toBe(200);
+  return { cookie: response.headers.get('set-cookie')!.split(';', 1)[0]! };
 }
 
 async function newPatient(tenantId: string, fullName: string, data: { email?: string; phone?: string; cpf?: string; notes?: string } = {}) {
@@ -206,6 +218,12 @@ async function seedFull(tenantId: string, patientId: string, professionalId: str
     { tenantId, opportunityId: lost, type: 'created', toStage: 'new', actorUserId: professionalId, createdAt: at('2026-02-01T12:00:00Z') },
     { tenantId, opportunityId: lost, type: 'stage_changed', fromStage: 'new', toStage: 'lost', actorUserId: professionalId, createdAt: at('2026-02-03T12:00:00Z') },
   ]);
+  // Radar: um contato desfeito e uma recuperação pela oportunidade, registrada antes de ela virar paciente.
+  const radar = { tenantId, cycle: 'ciclo', actorUserId: professionalId };
+  await db.insert(recoveryActions).values([
+    { ...radar, type: 'no_show_risk', itemKey: `no_show_risk:${ids.appointment}`, patientId, appointmentId: ids.appointment, action: 'contacted', createdAt: at('2026-03-09T10:00:00Z'), undoneAt: at('2026-03-09T11:00:00Z'), undoneByUserId: professionalId },
+    { ...radar, type: 'stale_quote', itemKey: `stale_quote:${lost}`, opportunityId: lost, action: 'recovered', valueCents: 12345, createdAt: at('2026-03-20T10:00:00Z') },
+  ]);
   return { ids, photos, photoKeys, original, signed, originalKey, signedKey };
 }
 
@@ -247,6 +265,7 @@ async function storedSecrets() {
 }
 
 const DATA_TABLES = [
+  'recovery_actions',
   'crm_opportunity_events', 'crm_opportunities',
   'signature_events', 'signature_preview_candidates', 'signature_evidence', 'signature_revisions', 'signature_external_receipts',
   'signature_external_attempts', 'signature_operations', 'signature_tokens', 'signature_participants', 'signature_processes',
@@ -313,7 +332,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.file(`${term}-1-assinado.pdf`).equals(Buffer.from(seeded.signed))).toBe(true);
 
     const data = zip.data();
-    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades']);
+    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']);
     expect(data.sobre.geradoEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(data.clínica.nome).toBe(clinic.name);
     expect(data.cadastro).toMatchObject({ nomeCompleto: `Joana Titular ${ATTACK}`, email: 'joana.titular@example.test', telefone: '5585988887777', cpf: '52998224725', dataDeNascimento: '1990-04-05', observações: `Observações do cadastro ${ATTACK}`, situação: 'ativo' });
@@ -382,6 +401,11 @@ integration('exportação dos dados do paciente (LGPD)', () => {
       expect.objectContaining({ número: 2, nome: 'Lead excluído titular', situação: 'excluída', excluídaEm: '2026-02-04T12:00:00.000Z', telefone: null, histórico: [] }),
     ]);
 
+    expect(data['açõesDoRadar']).toEqual([
+      { tipo: 'risco de falta', ação: 'chamado', valorRecuperado: null, agendamento: 1, acompanhamento: null, procedimento: null, registradaEm: '2026-03-09T10:00:00.000Z', desfeitaEm: '2026-03-09T11:00:00.000Z' },
+      { tipo: 'orçamento parado', ação: 'recuperado', valorRecuperado: { centavos: 12345, formatado: 'R$ 123,45' }, agendamento: null, acompanhamento: null, procedimento: null, registradaEm: '2026-03-20T10:00:00.000Z', desfeitaEm: null },
+    ]);
+
     const html = zip.text('resumo.html');
     expect(html).not.toContain('<script');
     expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;aspas&#39;');
@@ -389,7 +413,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
 
     const [audit] = await auditOf(clinic.tenantId, patientId);
     expect(audit).toMatchObject({ actorUserId: clinic.actor.userId, targetType: 'patient' });
-    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, oportunidades: 2, arquivos: 6 });
+    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, oportunidades: 2, açõesDoRadar: 2, arquivos: 6 });
   }, 60_000);
 
   it('não leva segredo, e-mail da equipe, representante nem dado de outro paciente ou outra clínica', async () => {
@@ -457,6 +481,15 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(await auditOf(clinic.tenantId, patient)).toEqual([]);
     expect(await auditOf(clinic.tenantId, foreignId)).toEqual([]);
 
+    // Qualquer outro 500, mesmo com código próprio, continua sem dizer nada.
+    const failing = spyOn(auditModule, 'recordClinicAudit').mockRejectedValueOnce(Object.assign(new Error('segredo do banco'), { status: 500, code: 'OUTRO_ERRO' }));
+    try {
+      const failed = await call(patient, admin!.headers);
+      expect([failed.status, await failed.json()]).toEqual([500, { error: 'Ocorreu um erro inesperado.' }]);
+    } finally {
+      failing.mockRestore();
+    }
+
     const response = await call(patient, admin!.headers);
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toBe('application/zip');
@@ -475,7 +508,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.names).toEqual(['dados.json', 'resumo.html']);
     const data = zip.data();
     expect(data.cadastro).toMatchObject({ nomeCompleto: 'Paciente Sem Nada', email: null, telefone: null, cpf: null, observações: null, situação: 'desativado' });
-    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades']) expect(data[key]).toEqual([]);
+    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']) expect(data[key]).toEqual([]);
     expect(zip.text('resumo.html')).toContain('Nenhum registro.');
     expect((await auditOf(clinic.tenantId, emptyId))[0]!.detail).toMatchObject({ arquivos: 0 });
   });
@@ -513,6 +546,11 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     const reads = spyOn(storageModule, 'downloadObjectBytes');
     try {
       await expect(exportPatient(clinic.actor, patient)).rejects.toMatchObject({ status: 500, code: 'PATIENT_EXPORT_UNREADABLE_DATA' });
+      // Pela rota, a tela recebe o motivo; o restante dos erros 500 continua genérico.
+      const response = await app.request(`/api/patients/${patient}/export`, { headers: await signedIn(clinic.email) });
+      expect([response.status, await response.json()]).toEqual([500, {
+        code: 'PATIENT_EXPORT_UNREADABLE_DATA', error: 'Não foi possível ler um dado protegido deste paciente. A exportação não foi gerada.',
+      }]);
       expect(reads).not.toHaveBeenCalled();
     } finally {
       reads.mockRestore();

@@ -358,6 +358,27 @@
       "when": 1795663000013,
       "tag": "0050_crm_pipeline",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1795663000014,
+      "tag": "0051_crm_recovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1795663000015,
+      "tag": "0052_clinic_site",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1795663000016,
+      "tag": "0053_application_map",
+      "breakpoints": true
     }
   ]
 }

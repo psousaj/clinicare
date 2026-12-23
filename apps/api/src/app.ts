@@ -21,6 +21,7 @@ import { deleteObject } from './storage';
 import { addAnamnesisNote, answerAppliedAnamnesis, createAnamnesisRequest, createAppliedAnamnesis, deleteAppliedDocument, getAppliedDocument, listAnamnesisNotes, listAppliedDocuments, materializeAppliedDocumentResult, presignAppliedDocument, readAppliedAnamnesis, readPublicAnamnesis, refreshAnamnesisRequest, retryDocumentCleanupJobs, saveAnamnesisDraft, submitPublicAnamnesis } from './clinical';
 import { authHandler, clinicSession, requireClinicSession } from './auth-routes';
 import { authorizeApiRoutes, roleAllows } from './permissions';
+import { applicationMapRoutes } from './application-map-routes';
 import { clinicLogoResponse, imageBodyLimit, setClinicLogo, setOwnPhoto, userPhotoResponse } from './identity-images';
 import { listProfessionals } from './professionals';
 import { acceptInvitation, createInvitation, invitationClinicId, listTeam, readInvitation, removeMember, resendInvitation, revokeInvitation, updateMember } from './team';
@@ -38,7 +39,10 @@ import { getFinanceReport } from './finance-overview';
 import { getCommissionDetail, getCommissionSummary, listCommissionRates, removeCommissionRate, saveCommissionRate } from './commissions';
 import { getReceipt } from './receipts';
 import { convertOpportunity, createOpportunity, deleteOpportunity, getOpportunity, getOpportunityBoard, moveOpportunity, updateOpportunity } from './crm';
+import { getRecovery, recordRecoveryAction, undoRecoveryAction } from './recovery';
 import { getClinicProfile, updateClinicProfile } from './clinic-profile';
+import { clinicSiteEditor } from './clinic-site-editor';
+import { clinicSitePublic } from './clinic-site-public';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -48,8 +52,8 @@ const observedClientIp = (c: Context) => resolveObservedClientIp(c.req.raw);
 const handleError = (c: Context, error: unknown) => {
   const explicitStatus = error && typeof error === 'object' && 'status' in error ? (error as { status: number }).status : undefined;
   if (explicitStatus && [400, 401, 403, 404, 409, 410, 413, 429, 503].includes(explicitStatus) && error instanceof Error) {
-    const details = error as Error & { code?: string; currentRevisionId?: string; currentVersion?: number };
-    return c.json({ error: error.message, ...(details.code ? { code: details.code } : {}), ...(details.currentRevisionId ? { currentRevisionId: details.currentRevisionId } : {}), ...(details.currentVersion !== undefined ? { currentVersion: details.currentVersion } : {}) }, explicitStatus as 400 | 401 | 403 | 404 | 409 | 410 | 413 | 429 | 503);
+    const details = error as Error & { code?: string; currentRevisionId?: string; currentVersion?: number; fields?: Record<string, string> };
+    return c.json({ error: error.message, ...(details.code ? { code: details.code } : {}), ...(details.currentRevisionId ? { currentRevisionId: details.currentRevisionId } : {}), ...(details.currentVersion !== undefined ? { currentVersion: details.currentVersion } : {}), ...(details.fields ? { fields: details.fields } : {}) }, explicitStatus as 400 | 401 | 403 | 404 | 409 | 410 | 413 | 429 | 503);
   }
   const errorCode = error && typeof error === 'object' && 'code' in error ? (error as { code: string | number }).code : undefined;
   const causeCode = error instanceof Error && error.cause && typeof error.cause === 'object' && 'code' in error.cause ? (error.cause as { code: string | number }).code : undefined;
@@ -70,6 +74,8 @@ const handleError = (c: Context, error: unknown) => {
     : { errorName: 'UnknownError' };
   // Nas rotas públicas o caminho carrega o token do link: registra só o padrão da rota.
   logger.error('api.request.unhandled_error', { route: c.req.path.startsWith('/public/') ? routePath(c) : redactPath(c.req.path), method: c.req.method, ...sanitized });
+  // Única exceção: a exportação diz por que não saiu. A mensagem é fixa e não leva dado pessoal.
+  if (sanitized.errorCode === 'PATIENT_EXPORT_UNREADABLE_DATA') return c.json({ error: (error as Error).message, code: sanitized.errorCode }, 500);
   return c.json({ error: 'Ocorreu um erro inesperado.' }, 500);
 };
 
@@ -240,6 +246,12 @@ export const app = new Hono()
     noStore(c);
     await next();
   })
+  // O radar também é do plano Pró.
+  .use('/api/crm/recovery/*', async (c, next) => {
+    await requireEntitlement(authTenant(c), 'crm.recovery');
+    noStore(c);
+    await next();
+  })
   // O CRM é do plano Pró, além de exigir `crm`.
   .use('/api/crm/opportunities/*', async (c, next) => {
     await requireEntitlement(authTenant(c), 'crm.pipeline');
@@ -324,6 +336,12 @@ export const app = new Hono()
     await requireOfferMutationCapability(tenantId, body.followupId);
     return c.json(await createPixCharge(tenantId, body.followupId, body.amountCents));
   })
+  .get('/api/crm/recovery', async (c) => c.json(await getRecovery(authTenant(c), c.req.query('limit'))))
+  .post('/api/crm/recovery/actions', async (c) => {
+    const result = await recordRecoveryAction(clinicSession(c), await c.req.json().catch(() => null));
+    return c.json(result.action, result.created ? 201 : 200);
+  })
+  .delete('/api/crm/recovery/actions/:id', async (c) => c.json(await undoRecoveryAction(clinicSession(c), c.req.param('id'))))
   .get('/api/crm/opportunities', async (c) => c.json(await getOpportunityBoard(authTenant(c), c.req.query('closedDays'))))
   .post('/api/crm/opportunities', async (c) => c.json(await createOpportunity(clinicSession(c), await c.req.json().catch(() => null)), 201))
   .get('/api/crm/opportunities/:id', async (c) => c.json(await getOpportunity(authTenant(c), c.req.param('id'))))
@@ -623,3 +641,10 @@ export const app = new Hono()
       return history ? c.json(history) : fail(c, 'Paciente não encontrado.', 404);
     } catch (error) { return handleError(c, error); }
   });
+
+// Site da clínica, montado fora do encadeamento acima, que já está no limite de tipos do TypeScript. As guardas e o
+// tratamento de erro de `/api/*` valem do mesmo jeito; a página pública tem os seus.
+app.route('/', clinicSiteEditor);
+app.route('/', clinicSitePublic);
+// Mapa de aplicações, montado do mesmo jeito. A exigência de plano para editar o atendimento é a mesma daqui.
+app.route('/', applicationMapRoutes(requireFollowupAttendanceCapability));

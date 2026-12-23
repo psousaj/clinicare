@@ -104,3 +104,85 @@ export function inspectImage(bytes: Uint8Array): ImageInfo | { rejection: ImageR
   if (size.width > MAX_IMAGE_SIDE || size.height > MAX_IMAGE_SIDE) return { rejection: 'IMAGE_DIMENSIONS_EXCEEDED' };
   return { type: format.type, extension: format.extension, ...size };
 }
+
+// --- Metadados --------------------------------------------------------------------------------------------------
+
+const concat = (parts: Uint8Array[]) => {
+  const output = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+  let offset = 0;
+  for (const part of parts) { output.set(part, offset); offset += part.length; }
+  return output;
+};
+
+/** Blocos que desenham a imagem ou descrevem a cor. Fora daqui (EXIF, texto, data, blocos privados) é descartado. */
+const PNG_KEPT = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'cHRM', 'gAMA', 'iCCP', 'sBIT', 'sRGB', 'cICP', 'bKGD', 'pHYs', 'acTL', 'fcTL', 'fdAT']);
+
+function stripPng(bytes: Uint8Array, view: DataView) {
+  const parts = [bytes.subarray(0, 8)];
+  for (let offset = 8; offset + 12 <= bytes.length;) {
+    const end = offset + 12 + view.getUint32(offset);
+    if (PNG_KEPT.has(ascii(bytes, offset + 4, 4))) parts.push(bytes.subarray(offset, end));
+    offset = end;
+  }
+  return concat(parts);
+}
+
+/** JFIF (APP0), perfil de cor (APP2 ICC) e Adobe (APP14) são necessários; os outros APP e o comentário saem. */
+function keptJpegSegment(bytes: Uint8Array, offset: number, marker: number) {
+  if (marker === 0xfe) return false;
+  if (marker < 0xe0 || marker > 0xef) return true;
+  if (marker === 0xe0) return ascii(bytes, offset + 4, 5) === 'JFIF\0';
+  if (marker === 0xe2) return ascii(bytes, offset + 4, 12) === 'ICC_PROFILE\0';
+  return marker === 0xee;
+}
+
+/** Percorre até o primeiro fim de imagem: o que vem depois (segunda foto do celular, anexos) não vai junto. */
+function stripJpeg(bytes: Uint8Array, view: DataView) {
+  const parts = [bytes.subarray(0, 2)];
+  let offset = 2;
+  while (offset + 1 < bytes.length) {
+    const marker = bytes[offset + 1]!;
+    if (bytes[offset] !== 0xff) return null;
+    if (marker === 0xff) { offset += 1; continue; }
+    if (marker === 0xd9) return concat([...parts, bytes.subarray(offset, offset + 2)]);
+    if (offset + 4 > bytes.length) return null;
+    let end = offset + 2 + view.getUint16(offset + 2);
+    if (end > bytes.length) return null;
+    // Depois do cabeçalho da varredura vêm os dados comprimidos, até o próximo marcador que não seja de reinício.
+    if (marker === 0xda) while (end + 1 < bytes.length && !(bytes[end] === 0xff && bytes[end + 1] !== 0x00 && (bytes[end + 1]! < 0xd0 || bytes[end + 1]! > 0xd7))) end += 1;
+    if (keptJpegSegment(bytes, offset, marker)) parts.push(bytes.subarray(offset, end));
+    offset = end;
+  }
+  return null;
+}
+
+const WEBP_KEPT = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ICCP']);
+
+function stripWebp(bytes: Uint8Array, view: DataView) {
+  const parts: Uint8Array[] = [];
+  for (let offset = 12; offset + 8 <= bytes.length;) {
+    const type = ascii(bytes, offset, 4);
+    const length = view.getUint32(offset + 4, true);
+    const end = offset + 8 + length + (length % 2);
+    if (WEBP_KEPT.has(type)) {
+      const chunk = bytes.slice(offset, end);
+      // Bits que anunciam EXIF (0x08) e XMP (0x04).
+      if (type === 'VP8X') chunk[8] = chunk[8]! & ~0x0c;
+      parts.push(chunk);
+    }
+    offset = end;
+  }
+  const output = concat([bytes.slice(0, 12), ...parts]);
+  new DataView(output.buffer).setUint32(4, output.length - 8, true);
+  return output;
+}
+
+/**
+ * A mesma imagem, sem metadados (localização, aparelho, data, comentários). Recebe só o que `inspectImage` aceitou;
+ * `null` quando a estrutura não permite separar os metadados com segurança. Não decodifica os pixels, então a
+ * orientação gravada em EXIF se perde: o navegador já a aplica quando reprocessa a foto antes de enviar.
+ */
+export function stripImageMetadata(bytes: Uint8Array, type: ImageInfo['type']): Uint8Array | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return type === 'image/png' ? stripPng(bytes, view) : type === 'image/jpeg' ? stripJpeg(bytes, view) : stripWebp(bytes, view);
+}

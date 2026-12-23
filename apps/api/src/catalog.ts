@@ -69,10 +69,20 @@ export async function saveProcedureAnamneses(tenantId: string, procedureId: stri
     return { ...id(existing), anamnesisIds: unique };
   });
 }
+/** Dias até o paciente voltar para este procedimento; o radar usa. Nulo desliga. */
+function returnInterval(value: unknown): number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 1095) {
+    throw Object.assign(new Error('O intervalo de retorno vai de 1 a 1095 dias.'), { status: 400, code: 'PROCEDURE_RETURN_INTERVAL_INVALID' });
+  }
+  return value;
+}
+
 export async function createProcedure(tenantId: string, input: any) {
+  const returnIntervalDays = returnInterval(input.returnIntervalDays);
   const schema = input.sessionSchema ?? { type: 'object', properties: {} }; if (!schemaOk(schema)) throw new Error('Dados ou formulário de procedimento inválidos.');
   const db = getDatabase(); const procedureId = crypto.randomUUID();
-  return db.transaction(async (tx) => { const [row] = await tx.insert(procedures).values({ id: procedureId, tenantId, name: input.name.trim(), description: input.description ?? null, baseSessions: input.baseSessions ?? null, durationMinutes: input.durationMinutes, standalone: input.baseSessions == null || input.baseSessions < 2, priceCents: input.priceCents ?? 0, sessionSchema: schema, active: input.active !== false, requireNewAnamnesis: input.requireNewAnamnesis === true }).returning(); await tx.insert(procedureVersions).values({ tenantId, procedureId, version: 1, sessionSchema: schema }); return { ...id(row), versions: [{ version: 1, sessionSchema: schema, createdAt: row.createdAt }], sessionSchema: schema }; });
+  return db.transaction(async (tx) => { const [row] = await tx.insert(procedures).values({ id: procedureId, tenantId, name: input.name.trim(), description: input.description ?? null, baseSessions: input.baseSessions ?? null, durationMinutes: input.durationMinutes, standalone: input.baseSessions == null || input.baseSessions < 2, priceCents: input.priceCents ?? 0, sessionSchema: schema, active: input.active !== false, requireNewAnamnesis: input.requireNewAnamnesis === true, returnIntervalDays }).returning(); await tx.insert(procedureVersions).values({ tenantId, procedureId, version: 1, sessionSchema: schema }); return { ...id(row), versions: [{ version: 1, sessionSchema: schema, createdAt: row.createdAt }], sessionSchema: schema }; });
 }
 export async function updateProcedure(tenantId: string, procedureId: string, input: any) {
   const db = getDatabase(); return db.transaction(async (tx) => {
@@ -81,6 +91,7 @@ export async function updateProcedure(tenantId: string, procedureId: string, inp
     const stale = conflict(input.expectedVersion, old.currentVersion); if (stale) throw stale;
     const hasSchema = input.sessionSchema !== undefined; const values: any = { updatedAt: new Date() };
     for (const key of ['name', 'description', 'baseSessions', 'durationMinutes', 'priceCents', 'active', 'requireNewAnamnesis']) if (input[key] !== undefined) values[key] = input[key];
+    if (input.returnIntervalDays !== undefined) values.returnIntervalDays = returnInterval(input.returnIntervalDays);
     if (input.baseSessions !== undefined) values.standalone = input.baseSessions == null || input.baseSessions < 2;
     let version = old.currentVersion;
     if (hasSchema) { if (!schemaOk(input.sessionSchema)) throw new Error('Dados ou formulário de procedimento inválidos.'); version++; values.sessionSchema = input.sessionSchema; values.currentVersion = version; await tx.insert(procedureVersions).values({ tenantId, procedureId, version, sessionSchema: input.sessionSchema }); }

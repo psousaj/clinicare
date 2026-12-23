@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
-  appointments, attendances, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, getDatabase, professionalCommissions, professionals,
-  saasPlanRequests, saasSubscriptionEvents, signatureOperations, signatureParticipants,
+  appointments, attendanceApplications, attendances, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, getDatabase, professionalCommissions, professionals,
+  recoveryActions, saasPlanRequests, saasSubscriptionEvents, signatureOperations, signatureParticipants,
 } from '@clinicare/db';
 
 /**
@@ -18,6 +18,8 @@ export async function membersWithHistory(executor: Pick<ReturnType<typeof getDat
       .where(and(eq(appointments.tenantId, tenantId), inArray(appointments.professionalUserId, userIds))),
     executor.select({ userId: attendances.performedByUserId }).from(attendances)
       .where(and(eq(attendances.tenantId, tenantId), inArray(attendances.performedByUserId, userIds))),
+    executor.select({ userId: attendanceApplications.createdByUserId }).from(attendanceApplications)
+      .where(and(eq(attendanceApplications.tenantId, tenantId), inArray(attendanceApplications.createdByUserId, userIds))),
     executor.select({ userId: professionals.userId }).from(professionals)
       .where(and(eq(professionals.tenantId, tenantId), inArray(professionals.userId, userIds))),
     executor.select({ userId: clinicAuditLog.actorUserId }).from(clinicAuditLog)
@@ -38,6 +40,10 @@ export async function membersWithHistory(executor: Pick<ReturnType<typeof getDat
       .where(and(eq(crmOpportunities.tenantId, tenantId), inArray(crmOpportunities.createdByUserId, userIds))),
     executor.select({ userId: crmOpportunityEvents.actorUserId }).from(crmOpportunityEvents)
       .where(and(eq(crmOpportunityEvents.tenantId, tenantId), inArray(crmOpportunityEvents.actorUserId, userIds))),
+    executor.select({ userId: recoveryActions.actorUserId }).from(recoveryActions)
+      .where(and(eq(recoveryActions.tenantId, tenantId), inArray(recoveryActions.actorUserId, userIds))),
+    executor.select({ userId: recoveryActions.undoneByUserId }).from(recoveryActions)
+      .where(and(eq(recoveryActions.tenantId, tenantId), inArray(recoveryActions.undoneByUserId, userIds))),
     executor.select({ userId: operationUser }).from(signatureOperations)
       .where(and(eq(signatureOperations.tenantId, tenantId), inArray(operationUser, userIds))),
     executor.select({ userId: participantUser }).from(signatureParticipants)

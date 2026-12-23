@@ -129,7 +129,7 @@ export function renderClinicSite(view: ClinicSiteView, { form, baseUrl, mode }: 
   // Sem WhatsApp, a ação é o formulário; depois de enviado, não há mais para onde levar.
   const action = phone
     ? html`<a class="botao" href="${whatsappUrl(phone, greeting)}"${external}>${WHATSAPP_ICON}Chamar no WhatsApp</a>`
-    : form.status !== 'sent' && html`<a class="botao" href="#contato">Tenho interesse</a>`;
+    : form && form.status !== 'sent' && html`<a class="botao" href="#contato">Tenho interesse</a>`;
 
   const header = html`<header class="fachada">
 <div class="marca">${logo
@@ -162,9 +162,9 @@ ${action && html`<div class="acao">${action}</div>`}
     instagram && html`<div><dt>Instagram</dt><dd><a href="${instagram}"${external}>@${view.instagram}</a></dd></div>`,
   ].filter(Boolean) as Markup[];
 
-  const contact = html`<section class="contato"${details.length > 0 ? html` aria-labelledby="t-contato"` : html` aria-labelledby="t-interesse"`}>
+  const contact = (form !== null || details.length > 0) && html`<section class="contato"${details.length > 0 ? html` aria-labelledby="t-contato"` : html` aria-labelledby="t-interesse"`}>
 ${details.length > 0 && html`<div class="dados"><h2 id="t-contato">Contato</h2><dl>${details}</dl></div>`}
-${renderForm({ form, preview, name, services, slug: view.slug, primary: !phone })}
+${form && renderForm({ form, preview, name, services, slug: view.slug, primary: !phone })}
 </section>`;
 
   const theme = isSiteThemeId(view.theme) ? view.theme : DEFAULT_SITE_THEME;
@@ -176,7 +176,7 @@ ${renderForm({ form, preview, name, services, slug: view.slug, primary: !phone }
   const summary = shorten(description || paragraphs[0] || services.map((service) => clean(service.name)).join(', ') || title || `Entre em contato com ${name}.`, 200);
   const socialImage = cover?.source ?? logo;
   // O navegador lê o título primeiro depois do envio: é ali que quem usa leitor de tela descobre o que aconteceu.
-  const outcome = form.status === 'sent' ? 'Contato enviado: ' : form.status === 'error' ? 'Confira o formulário: ' : '';
+  const outcome = form?.status === 'sent' ? 'Contato enviado: ' : form?.status === 'error' ? 'Confira o formulário: ' : '';
 
   const page = html`<!doctype html>
 <html lang="pt-BR">
@@ -247,7 +247,7 @@ function renderForm({ form, preview, name, services, slug, primary }: FormInput)
   return html`<div class="interesse" id="contato" tabindex="-1"><h2 id="t-interesse">Tenho interesse</h2>
 <p>Deixe seu nome e telefone para a clínica entrar em contato.</p>
 ${form.status === 'error' && html`<div class="aviso" role="alert"><p>${errors.form || 'Seu contato ainda não foi enviado. Corrija:'}</p>${broken.length > 0 && html`<ul>${broken.map((field) => html`<li><a href="#c-${field}">${errors[field]}</a></li>`)}</ul>`}</div>`}
-<form${preview ? null : html` method="post" action="/public/sites/${encodeURIComponent(wellFormed(slug))}/interest#contato"`} aria-labelledby="t-interesse">
+<form${preview ? null : html` method="post" action="/c/${encodeURIComponent(wellFormed(slug))}#contato"`} aria-labelledby="t-interesse">
 <div class="campo"><label for="c-name">Nome</label>${error('name')}<input id="c-name" name="name" type="text" autocomplete="name" maxlength="${CLINIC_SITE_FORM_LIMITS.name}" required value="${values.name}"${described('name')}></div>
 <div class="campo"><label for="c-phone">Telefone com DDD</label>${error('phone')}<input id="c-phone" name="phone" type="tel" autocomplete="tel-national" maxlength="${CLINIC_SITE_FORM_LIMITS.phone}" required value="${values.phone}"${described('phone')}></div>
 ${services.length > 0 && html`<div class="campo"><label for="c-service">Procedimento (opcional)</label>${error('service')}<select id="c-service" name="service"${described('service')}><option value="">Ainda não sei</option>${services.map((service) => html`<option value="${service.id}"${service.id === values.service && html` selected`}>${clean(service.name)}</option>`)}</select></div>`}

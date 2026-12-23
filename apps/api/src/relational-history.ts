@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { appliedAnamneses, appointments, attendances, attendancePhotos, followupItems, followups, getDatabase, patients, payments, decryptValue, buildProtectedAad } from '@clinicare/db';
+import { applicationSummaries } from './application-map';
 import { paymentResponse as readPayment } from './payments';
 import { patientResponse } from './patients';
 import { patientConfirmations } from './appointment-confirmations';
@@ -61,6 +62,8 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
   );
   const names = await memberNames(db, [...appointmentRows.map((row) => row.professionalUserId), ...attendanceRows.map((row) => row.performedByUserId)]);
   const confirmed = await patientConfirmations(db, tenantId, appointmentRows);
+  // O histórico é só de quem tem `clinical`: a recepção não chega aqui, nem sabe que há mapa.
+  const maps = await applicationSummaries(db, tenantId, attendanceIds);
   const attendanceDetails = (row: any) => ({
     id: row.id, _id: row.id, patientId: row.patientId, appointmentId: row.appointmentId, performedByUserId: row.performedByUserId,
     performedByName: names.get(row.performedByUserId) ?? null,
@@ -80,6 +83,7 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
     notes: attendanceNotes(tenantId, row),
     photos: photosWithUrl.get(row.id) ?? [],
     photoCount: (photosByAttendance.get(row.id) ?? []).length,
+    ...(maps.has(row.id) ? { applicationMap: maps.get(row.id) } : {}),
   });
   const now = new Date();
   const answers = (row: any) => row.answersCiphertext ? JSON.parse(decryptValue({ ciphertext: row.answersCiphertext, nonce: row.answersNonce, keyVersion: row.answersKeyVersion }, buildProtectedAad(tenantId, 'applied_anamneses', row.id, 'answers'))) : undefined;

@@ -24,6 +24,9 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Recibo do pagamento com valor por extenso, em todos os planos.
 - CNPJ, endereço e telefone da clínica editáveis por quem a administra.
 - CRM em Kanban (plano Pró), na API: oportunidades com etapas fixas, ordem definida pelo cartão vizinho, motivo de perda, histórico e conversão em paciente que reaproveita o cadastro existente. A exportação dos dados do paciente passa a incluir as oportunidades ligadas a ele.
+- Radar de recuperação (plano Pró), na API: risco de falta, orçamento parado, retorno vencido e saldo em aberto, com o que foi chamado, recuperado ou dispensado e o valor recuperado no mês. Procedimentos ganham o intervalo de retorno em dias, e a exportação dos dados do paciente inclui as ações do radar.
+- Site da clínica (plano Pró), na API e na página pública: endereço próprio em `/c/…`, procedimentos, até 8 fotos sem metadados, prévia antes de publicar e formulário “Tenho interesse” que funciona sem JavaScript e cria uma oportunidade no CRM.
+- Mapa de aplicações (plano Pró), na API: onde foi aplicado, qual produto e quanto em cada atendimento, com totais por produto e unidade, lista de produtos da clínica e o mapa da sessão anterior. Aparece no histórico do paciente e na exportação dos dados dele; a recepção não vê, e sem o recurso os mapas já feitos ficam só para leitura.
 
 ### Alterado
 - Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.

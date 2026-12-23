@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ilike, isNull, or } from 'drizzle-orm';
+import { normalizeWhatsappPhone } from '@clinicare/config/whatsapp';
 import {
   buildPatientAad,
   decryptValue,
@@ -115,13 +116,22 @@ export async function getPatient(tenantId: string, id: string, actorId?: string 
 // Quem não vê as notas também não as grava: o que vier no corpo é ignorado e o valor existente fica intacto.
 const withoutNotes = ({ notes: _notes, ...input }: PatientInput): PatientInput => input;
 
+/** As formas em que o mesmo número pode ter sido gravado: a digitada e, sendo brasileiro válido, com e sem o 55. */
+function phoneForms(value: unknown): string[] {
+  const phone = normalizePhone(value);
+  if (!phone) return [];
+  const brazilian = normalizeWhatsappPhone(value as string);
+  return brazilian ? [phone, brazilian, brazilian.slice(2)] : [phone];
+}
+
 /**
  * Cadastros da clínica com o mesmo telefone, e-mail ou CPF, pelos mesmos índices de busca exata da listagem.
+ * Só a conversão do CRM usa: o telefone casa também com ou sem o código do país, sem mudar o que está gravado.
  * Inclui os desativados (`deletedAt`): quem chama decide o que fazer com eles.
  */
 export async function findPatientsByContact(executor: PatientExecutor, tenantId: string, contact: { phones?: unknown[]; email?: unknown; cpf?: unknown }) {
   const email = normalizeEmail(contact.email), cpf = normalizeCpf(contact.cpf);
-  const phones = (contact.phones ?? []).map(normalizePhone).filter((phone): phone is string => !!phone);
+  const phones = (contact.phones ?? []).flatMap(phoneForms);
   const matches = [
     ...[...new Set(phones)].map((phone) => eq(patients.phoneSearchHash, searchHmac(tenantId, 'phone', phone))),
     ...(email ? [eq(patients.emailSearchHash, searchHmac(tenantId, 'email', email))] : []),
