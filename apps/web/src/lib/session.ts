@@ -17,13 +17,17 @@ export function useSignOut(onSignedOut?: () => void) {
   const [error, setError] = useState<string | null>(null);
   async function signOut() {
     if (signingOut) return;
+    // A tela com algo por salvar segura a saída da página: pergunta antes de encerrar a sessão, enquanto ainda dá para salvar.
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    if (leaving.defaultPrevented && !window.confirm('Há alterações não salvas nesta página. Sair da conta mesmo assim?')) return;
     setSigningOut(true);
     setError(null);
     try {
       await requestSignOut();
       queryClient.clear();
       onSignedOut?.();
-      await navigate({ to: '/login' });
+      await navigate({ to: '/login', ignoreBlocker: true });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : SIGN_OUT_ERROR);
     } finally {

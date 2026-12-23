@@ -1,0 +1,247 @@
+/* Radar de recuperação: uma lista por vez, para trabalhar de cima para baixo. */
+.radar-month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  margin-bottom: 16px;
+}
+.radar-month p {
+  margin: 0;
+  color: #5b6862;
+  font-size: 14px;
+}
+.radar-month p strong {
+  margin-right: 4px;
+  color: #194d40;
+  font: 800 28px/1.1 Manrope, sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1px;
+}
+.radar-views {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.radar-view {
+  display: flex;
+  min-width: 0;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #eaf0eb;
+  color: #40524a;
+  font: 500 13px/1.2 'DM Sans', sans-serif;
+  text-align: left;
+  transition: background-color 140ms ease-out;
+}
+.radar-view:hover {
+  background: #dfece4;
+}
+.radar-view strong {
+  font: 700 17px Manrope, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.radar-view svg {
+  flex: 0 0 auto;
+}
+.radar-view[aria-pressed='true'] {
+  background: #194d40;
+  color: #fff;
+}
+.radar-view:focus-visible {
+  outline: 2px solid #26785f;
+  outline-offset: 2px;
+}
+.radar-panel h2 {
+  margin: 0;
+  font: 700 17px/1.3 Manrope, sans-serif;
+  letter-spacing: -0.4px;
+  outline: none;
+}
+.radar-panel > p {
+  max-width: 68ch;
+  margin: 4px 0 0;
+  color: #5b6862;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.radar-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.radar-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 20px;
+  padding: 16px 0;
+}
+.radar-item + .radar-item {
+  border-top: 1px solid #e9ede8;
+}
+.radar-item:last-child {
+  padding-bottom: 0;
+}
+.radar-item p {
+  margin: 0;
+}
+.radar-who {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.radar-who h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.radar-who h3 a {
+  color: inherit;
+  text-decoration: none;
+}
+.radar-who h3 a:hover {
+  text-decoration: underline;
+}
+.radar-who p {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.radar-who .radar-missed {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #8a5a00;
+  font-weight: 600;
+}
+.radar-missed svg {
+  width: 14px;
+  height: 14px;
+}
+.radar-who .radar-last {
+  color: #5b6862;
+  font-size: 13px;
+}
+.radar-last .text-button {
+  font-size: 13px;
+}
+.radar-value {
+  text-align: right;
+  white-space: nowrap;
+}
+.radar-value strong {
+  display: block;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.radar-value span {
+  color: #5b6862;
+  font-size: 12px;
+}
+.radar-actions,
+.radar-ask {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.radar-problem {
+  width: 100%;
+  color: #5b6862;
+  font-size: 13px;
+}
+.radar-problem a {
+  color: #26785f;
+  font-weight: 600;
+}
+.radar-ask {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #e8f2ed;
+}
+.radar-ask p {
+  margin-right: auto;
+  font-size: 14px;
+  font-weight: 500;
+}
+.radar-done {
+  margin-top: 16px;
+}
+.radar-done h2 {
+  margin: 0 0 4px;
+  font: 700 14px/1.3 Manrope, sans-serif;
+}
+.radar-done ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.radar-done li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  min-height: 36px;
+  font-size: 14px;
+}
+
+@media (max-width: 1100px) {
+  .radar-views {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .radar-views {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .radar-view:last-child {
+    grid-column: 1 / -1;
+  }
+  .radar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .radar-actions > * {
+    min-height: 44px;
+  }
+  .radar-actions > .radar-problem {
+    grid-column: 1 / -1;
+    min-height: 0;
+    margin: 0;
+  }
+  .radar-problem ~ :last-child {
+    grid-column: 1 / -1;
+  }
+  .radar-ask > * {
+    min-height: 40px;
+  }
+  .radar-ask p {
+    width: 100%;
+    min-height: 0;
+  }
+  .radar-last .text-button,
+  .radar-done .text-button {
+    min-height: 36px;
+  }
+}
+.radar-panel .radar-empty {
+  max-width: 62ch;
+  margin-top: 18px;
+  color: #25312d;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.radar-panel .radar-list {
+  margin-top: 6px;
+}

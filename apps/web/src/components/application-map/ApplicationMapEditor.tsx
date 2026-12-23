@@ -1,5 +1,6 @@
 import './application-map.css';
-import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent as ReactPointerEvent } from 'react';
+import { APPLICATION_LIMITS } from '@clinicare/config/application-map';
+import type { CSSProperties, KeyboardEvent, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Copy, Minus, Move, Pencil, Plus, Trash2, Undo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -39,11 +40,16 @@ export type ApplicationMapEditorProps = {
   previous?: PreviousApplications;
   readOnly?: boolean;
   disabled?: boolean;
+  onSaveProduct?: (product: Pick<ApplicationProduct, 'name' | 'unit'>) => void;
+  /** Salvar e o estado da gravação, na faixa que fica sempre à vista. */
+  actions?: ReactNode;
 };
+
+const FULL = `O mapa aceita até ${APPLICATION_LIMITS.points} pontos. Apague um para marcar outro.`;
 
 const same = (a: ApplicationPoint[], b: ApplicationPoint[]) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-export function ApplicationMapEditor({ value, onChange, products, previous, readOnly = false, disabled = false }: ApplicationMapEditorProps) {
+export function ApplicationMapEditor({ value, onChange, products, previous, readOnly = false, disabled = false, onSaveProduct, actions }: ApplicationMapEditorProps) {
   const locked = readOnly || disabled;
   const [view, setView] = useState<ApplicationView>(() => (value[0] ?? previous?.points[0])?.view ?? 'face_front');
   const [selectedId, setSelectedId] = useState<string>();
@@ -106,8 +112,16 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
     setSelectedId(point.id);
     commit([...current.current, point], `Ponto ${current.current.length + 1} criado: ${details.product}, ${amount(details.quantity, details.unit)}. ${placeOf(point)}.`);
   }
+  /** Mapa cheio: avisa no lugar das ações, em vez de criar um ponto que a API recusaria. */
+  function isFull() {
+    if (current.current.length < APPLICATION_LIMITS.points) return false;
+    setSelectedId(undefined);
+    setMessage(FULL);
+    return true;
+  }
   function mark(at: Spot) {
     if (locked) return setSelectedId(undefined);
+    if (isFull()) return;
     if (!template) return setDialog({ kind: 'create', at });
     create({ product: template.product, quantity: template.quantity, unit: template.unit }, at);
   }
@@ -306,6 +320,7 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
   const editing = dialog?.kind === 'edit' ? value.find(({ id }) => id === dialog.id) : undefined;
   const step = (direction: 1 | -1) => setZoom(zooms[Math.min(zooms.length - 1, Math.max(0, zooms.indexOf(zoom) + direction))]!);
   const landmarks = views[view].landmarks;
+  const overflows = !!previous && value.length + previous.points.length > APPLICATION_LIMITS.points;
 
   return (
     <div className="amap amap-editor" data-locked={locked || undefined}>
@@ -315,6 +330,7 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
           // `aria-disabled` em vez de `disabled`: depois de desfazer a última mudança, o foco continua aqui.
           <Button ref={undoButton} type="button" variant="outline" aria-disabled={!history.length || locked} onClick={undo}><Undo2 /> <span>Desfazer</span></Button>
         )}
+        {actions}
       </div>
 
       {previous && previous.points.length > 0 && (
@@ -428,7 +444,7 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
         <section className="amap-side" aria-label="Pontos marcados">
           <div className="amap-side-head">
             <h3>Pontos</h3>
-            {!readOnly && <Button type="button" variant="outline" disabled={disabled} onClick={() => setDialog({ kind: 'create' })}><Plus /> Adicionar pela lista</Button>}
+            {!readOnly && <Button type="button" variant="outline" disabled={disabled} onClick={() => { if (!isFull()) setDialog({ kind: 'create' }); }}><Plus /> Adicionar pela lista</Button>}
           </div>
           {!value.length && <p className="amap-hint">Os pontos marcados aparecem aqui, na mesma numeração do desenho.</p>}
           <ol className="amap-list">
@@ -457,7 +473,7 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
 
       {dialog?.kind === 'create' && !locked && (
         <PointDialog
-          title={value.length ? 'Novo ponto' : 'Primeiro ponto'} submitLabel="Marcar ponto" products={products} initial={template && { product: template.product, quantity: template.quantity, unit: template.unit }}
+          title={value.length ? 'Novo ponto' : 'Primeiro ponto'} submitLabel="Marcar ponto" products={products} onSaveProduct={onSaveProduct} initial={template && { product: template.product, quantity: template.quantity, unit: template.unit }}
           description={dialog.at ? 'Os próximos pontos já vêm com este produto e esta quantidade.' : `${views[view].label}. Depois de marcar, use Mover para ajustar o lugar.`}
           placements={dialog.at ? undefined : landmarks}
           onSubmit={(details, placement) => {
@@ -470,7 +486,7 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
       )}
       {dialog?.kind === 'edit' && editing && !locked && (
         <PointDialog
-          key={editing.id} title={`Editar ponto ${numberOf(editing.id)}`} description={`${placeOf(editing)}.`} submitLabel="Salvar ponto" products={products} initial={editing}
+          key={editing.id} title={`Editar ponto ${numberOf(editing.id)}`} description={`${placeOf(editing)}.`} submitLabel="Salvar ponto" products={products} onSaveProduct={onSaveProduct} initial={editing}
           placements={[{ id: '', label: 'Manter onde está' }, ...views[editing.view].landmarks]}
           onSubmit={(details, placement) => {
             const landmark = views[editing.view].landmarks.find(({ id }) => id === placement);
@@ -483,19 +499,19 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
         />
       )}
       {dialog?.kind === 'next' && !locked && (
-        <PointDialog brief title="Próximo ponto" description="Vale para os pontos que você marcar a partir de agora. Os já marcados não mudam." submitLabel="Usar no próximo" products={products} initial={template} onSubmit={({ product, quantity, unit }) => setNext({ product, quantity, unit })} onClose={() => setDialog(undefined)} />
+        <PointDialog brief title="Próximo ponto" description="Vale para os pontos que você marcar a partir de agora. Os já marcados não mudam." submitLabel="Usar no próximo" products={products} onSaveProduct={onSaveProduct} initial={template} onSubmit={({ product, quantity, unit }) => setNext({ product, quantity, unit })} onClose={() => setDialog(undefined)} />
       )}
       {dialog?.kind === 'copy' && previous && !locked && (
         <Dialog open onOpenChange={(open) => !open && setDialog(undefined)}>
           <DialogContent>
             <DialogHeader>
               <DialogTitle className="font-[Manrope] text-xl font-bold tracking-tight">Copiar da sessão anterior</DialogTitle>
-              <DialogDescription>Este mapa já tem {pointCount(value.length)}. Você pode somar {previous.points.length === 1 ? 'o ponto' : `os ${previous.points.length} pontos`} de {sessionDate(previous.date)} aos atuais ou trocar tudo por eles. Lote e observação não são copiados.</DialogDescription>
+              <DialogDescription>Este mapa já tem {pointCount(value.length)}. Você pode somar {previous.points.length === 1 ? 'o ponto' : `os ${previous.points.length} pontos`} de {sessionDate(previous.date)} aos atuais ou trocar tudo por eles. Lote e observação não são copiados.{overflows && ` Somando, passaria de ${APPLICATION_LIMITS.points} pontos, o máximo por mapa.`}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialog(undefined)}>Cancelar</Button>
               <Button type="button" variant="outline" onClick={() => copyPrevious('replace')}>Substituir os atuais</Button>
-              <Button type="button" onClick={() => copyPrevious('add')}>Somar aos atuais</Button>
+              <Button type="button" disabled={overflows} onClick={() => copyPrevious('add')}>Somar aos atuais</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>

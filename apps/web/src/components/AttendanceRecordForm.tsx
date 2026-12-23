@@ -4,17 +4,19 @@ import { SchemaForm } from '@/components/SchemaForm';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { APPLICATION_MAP_FEATURE, useEntitlements } from '@/lib/entitlements';
 import { useCreateAttendance } from '@/lib/queries';
 
 // Formulário de registro de um atendimento realizado (procedimento de um acompanhamento ou avulso).
 export function AttendanceRecordForm({ patientId, procedureName, schema, target }: { patientId: string; procedureName: string; schema: Record<string, unknown>; target: Record<string, unknown> }): ReactNode {
   const navigate = useNavigate();
   const create = useCreateAttendance();
+  const { has } = useEntitlements();
   const [data, setData] = useState<Record<string, unknown>>({});
   const [notes, setNotes] = useState('');
   return (
     <div className="max-w-2xl">
-      <p className="section-note mt-0">{procedureName} · depois de salvar você poderá anexar fotos e acompanhar o atendimento.</p>
+      <p className="section-note mt-0">{procedureName} · depois de salvar você poderá anexar fotos{has(APPLICATION_MAP_FEATURE) ? ', marcar as aplicações no mapa' : ''} e acompanhar o atendimento.</p>
       <SchemaForm
         schema={schema}
         value={data}

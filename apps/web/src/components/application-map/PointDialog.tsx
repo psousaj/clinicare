@@ -1,12 +1,13 @@
+import { APPLICATION_LIMITS, applicationProductKey as productKey } from '@clinicare/config/application-map';
 import { useId, useState } from 'react';
 import { Field, FormDialog } from '@/components/FormDialog';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { ProductField } from './ProductField';
 import { amount, normalizeQuantity, quantityError, quantityText, unitNames } from './quantity';
-import { productKey } from './totals';
 import type { ApplicationPoint, ApplicationProduct, ApplicationUnit } from './types';
 
 export type PointDetails = Pick<ApplicationPoint, 'product' | 'quantity' | 'unit' | 'lot' | 'note'>;
@@ -22,11 +23,13 @@ type PointDialogProps = {
   placements?: Placement[];
   /** Só produto, quantidade e unidade: o que o próximo ponto vai repetir. */
   brief?: boolean;
+  /** Guarda na lista da clínica um produto digitado que ainda não está nela. */
+  onSaveProduct?: (product: Pick<ApplicationProduct, 'name' | 'unit'>) => void;
   onSubmit: (details: PointDetails, placement: string) => void;
   onClose: () => void;
 };
 
-export function PointDialog({ title, description, submitLabel, initial, products, placements, brief, onSubmit, onClose }: PointDialogProps) {
+export function PointDialog({ title, description, submitLabel, initial, products, placements, brief, onSaveProduct, onSubmit, onClose }: PointDialogProps) {
   const id = useId();
   const [product, setProduct] = useState(initial?.product ?? '');
   const [quantity, setQuantity] = useState(quantityText(initial?.quantity ?? ''));
@@ -35,6 +38,9 @@ export function PointDialog({ title, description, submitLabel, initial, products
   const [note, setNote] = useState(initial?.note ?? '');
   const [placement, setPlacement] = useState(placements?.[0]?.id ?? '');
   const [checked, setChecked] = useState(false);
+  const [keepProduct, setKeepProduct] = useState(false);
+  const name = product.trim().replace(/\s+/g, ' ');
+  const isNew = !!productKey(name) && !products.some((item) => productKey(item.name) === productKey(name));
   const productError = product.trim() ? null : 'Informe o produto.';
   const amountError = quantityError(quantity);
   const canonical = amountError ? null : normalizeQuantity(quantity);
@@ -50,7 +56,8 @@ export function PointDialog({ title, description, submitLabel, initial, products
       document.getElementById(productError ? `${id}-product` : `${id}-quantity`)?.querySelector('input')?.focus();
       throw new Error(productError ?? amountError!);
     }
-    onSubmit({ product: product.trim().replace(/\s+/g, ' '), quantity: canonical, unit, ...(lot.trim() && { lot: lot.trim() }), ...(note.trim() && { note: note.trim() }) }, placement);
+    if (keepProduct && isNew) onSaveProduct?.({ name, unit });
+    onSubmit({ product: name, quantity: canonical, unit, ...(lot.trim() && { lot: lot.trim() }), ...(note.trim() && { note: note.trim() }) }, placement);
   }
 
   return (
@@ -73,6 +80,9 @@ export function PointDialog({ title, description, submitLabel, initial, products
             </Field>
             <p id={`${id}-amount-hint`} className={checked && amountError ? 'amap-error' : 'amap-hint'}>{canonical ? `Será registrado ${amount(canonical, unit)}.` : checked || quantity ? amountError : 'Até 3 casas decimais.'}</p>
           </div>
+          {onSaveProduct && isNew && (
+            <Label className="amap-keep"><Checkbox checked={keepProduct} onCheckedChange={(on) => setKeepProduct(on === true)} /> <span>Salvar “{name}” na lista de produtos da clínica</span></Label>
+          )}
           {placements && (
             <Field label="Posição no desenho">
               <NativeSelect value={placement} onChange={(event) => setPlacement(event.target.value)}>
@@ -82,8 +92,8 @@ export function PointDialog({ title, description, submitLabel, initial, products
           )}
           {!brief && (
             <>
-              <Field label="Lote (opcional)" autoComplete="off" maxLength={60} value={lot} onChange={(event) => setLot(event.target.value)} />
-              <Field label="Observação (opcional)"><Textarea rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></Field>
+              <Field label="Lote (opcional)" autoComplete="off" maxLength={APPLICATION_LIMITS.lot} value={lot} onChange={(event) => setLot(event.target.value)} />
+              <Field label="Observação (opcional)"><Textarea rows={2} maxLength={APPLICATION_LIMITS.note} value={note} onChange={(event) => setNote(event.target.value)} /></Field>
             </>
           )}
         </div>

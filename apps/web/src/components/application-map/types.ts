@@ -1,5 +1,6 @@
-export type ApplicationView = 'face_front' | 'face_right' | 'face_left' | 'body_front' | 'body_back';
-export type ApplicationUnit = 'U' | 'ml' | 'mg' | 'ampoule';
+import type { ApplicationUnit, ApplicationView } from '@clinicare/config/application-map';
+
+export type { ApplicationTotal, ApplicationUnit, ApplicationView } from '@clinicare/config/application-map';
 
 export type ApplicationPoint = {
   id: string;
@@ -19,5 +20,3 @@ export type ApplicationProduct = { id: string; name: string; unit: ApplicationUn
 
 /** `date` aceita data civil (AAAA-MM-DD) ou instante ISO. */
 export type PreviousApplications = { date: string; points: ApplicationPoint[] };
-
-export type ApplicationTotal = { product: string; unit: ApplicationUnit; quantity: string; points: number };

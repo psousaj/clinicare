@@ -46,6 +46,11 @@ const capabilityNames: Record<string, string> = {
   'signatures.govbr': 'Assinaturas externas GOV.BR',
   'team.members': 'Equipe com acessos separados',
   'finance.pix_charge': 'Cobrança por Pix com QR e copia e cola',
+  'finance.reports': 'Financeiro completo: visão do mês, despesas e repasse por profissional',
+  'clinical.application_map': 'Mapa de aplicações no rosto e no corpo, com produto e quantidade',
+  'clinic.website': 'Site da clínica, com fotos, procedimentos, WhatsApp e formulário de interesse',
+  'crm.pipeline': 'Quadro de oportunidades, do primeiro contato ao fechamento',
+  'crm.recovery': 'Radar de recuperação: quem chamar para não perder horário, orçamento, retorno ou pagamento',
   'appointments.patient_confirmation': 'Confirmação de presença pelo paciente e mensagens da clínica',
 };
 

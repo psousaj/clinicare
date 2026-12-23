@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  /** `body` é a resposta inteira da recusa, para quem precisa de mais que a mensagem (ex.: os candidatos da conversão). */
+  constructor(message: string, readonly status: number, readonly code?: string, readonly body?: unknown) {
     super(message);
   }
 }
@@ -64,7 +65,7 @@ export async function api<S extends z.ZodType>(path: string, { method = 'GET', b
     const failure = data as { error?: string; code?: string } | null;
     if (response.status === 403) notifyForbidden(failure?.code);
     const message = failure?.code === CLINIC_PERMISSION_REQUIRED ? PERMISSION_MESSAGE : failure?.error ?? fallbackError;
-    throw new ApiError(message, response.status, failure?.code);
+    throw new ApiError(message, response.status, failure?.code, failure);
   }
   const parsed = schema.safeParse(withIds(data));
   if (!parsed.success) throw new ApiError('Resposta inesperada do servidor.', response.status);

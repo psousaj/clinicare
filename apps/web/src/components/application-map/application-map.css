@@ -100,6 +100,10 @@
 .amap-edge { position: absolute; z-index: 2; top: 6px; left: 6px; max-width: 34%; padding: 4px 6px; border-radius: 8px; background: rgb(255 255 255 / 82%); color: var(--amap-text); font-size: 11px; line-height: 1.3; pointer-events: none; }
 .amap-edge--right { right: 6px; left: auto; text-align: right; }
 .amap-edge b { display: block; color: var(--deep); font: 800 17px/1.2 Manrope, sans-serif; }
+@container (max-width: 460px) {
+  /* Com a figura inteira, o rótulo cabe no canto vazio: sem fundo e estreito, não encosta no contorno. */
+  .amap-frame:not(:has(> [data-zoomed])) > .amap-edge { max-width: 84px; padding: 0; background: none; }
+}
 
 .amap-viewport {
   /* A figura inteira cabe na largura e na altura; o zoom multiplica daí. */
@@ -258,4 +262,59 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .amap-dot { transition: none; }
+}
+
+/* ----- Na tela do atendimento ----- */
+.panel.amap-section { min-height: 0; padding-bottom: 20px; }
+.amap-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.amap-invite { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.amap-invite p { flex: 1 1 260px; max-width: 62ch; margin: 0; color: #5b6c62; font-size: 13px; line-height: 1.5; }
+.amap-alert { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 12px; border: 1px solid color-mix(in srgb, var(--destructive) 40%, #fff); border-radius: 12px; font-size: 13px; line-height: 1.5; }
+.amap-alert p { flex: 1 1 260px; margin: 0; }
+.amap-save[aria-disabled='true'] { opacity: .5; cursor: default; box-shadow: none; }
+.amap-summary > .amap-save-state { flex: 0 1 auto; min-width: 0; order: -1; margin-left: auto; color: var(--amap-text); font-size: 12px; line-height: 1.45; }
+.amap-summary > .amap-totals, .amap-summary > .amap-hint { flex: 1; order: -2; }
+/* O aviso de falha ou conflito é uma frase inteira: ocupa a linha de baixo. */
+.amap-summary:has(> [role='alert']) { flex-wrap: wrap; }
+.amap-summary > .amap-save-state[role='alert'] { flex: 1 0 100%; order: 1; margin: 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--ink); font-size: 13px; }
+@container (max-width: 560px) {
+  /* Os totais ficam com a largura toda; estado, desfazer e salvar vêm embaixo. */
+  .amap-summary:has(> .amap-save) { flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
+  .amap-summary:has(> .amap-save) > :is(.amap-totals, .amap-hint) { flex: 1 0 100%; max-height: 88px; }
+  .amap-summary > .amap-save-state { flex: 1; margin: 0; }
+  .amap-summary > .amap-save-state[role='alert'] { order: -1; padding-top: 6px; }
+}
+.amap-save-state strong { color: var(--destructive); }
+.amap-keep { min-height: 36px; align-items: center; font-weight: 500; line-height: 1.4; }
+.amap-keep span { min-width: 0; overflow-wrap: anywhere; }
+
+.amap-compare[data-slot='dialog-content'] { grid-template-rows: auto minmax(0, 1fr) auto; max-width: min(1040px, calc(100% - 2rem)); max-height: 90vh; }
+.amap-compare-maps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px; align-items: start; overflow-y: auto; }
+.amap-compare-maps section { min-width: 0; }
+.amap-compare-maps h3 { margin: 0 0 10px; font: 700 15px Manrope, sans-serif; }
+.amap-compare-maps h3 span { margin-left: 6px; color: #5b6c62; font: 500 12px 'DM Sans', sans-serif; }
+
+.amap-products { display: grid; margin: 0; padding: 0; list-style: none; }
+.amap-products li { display: flex; align-items: center; gap: 2px; min-height: 48px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.amap-products p { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.amap-products strong { font-weight: 600; }
+.amap-products small { display: block; color: #5b6c62; font-size: 12px; }
+.amap-products [data-inactive] strong { color: #5b6c62; font-weight: 500; }
+.amap-products [data-variant='ghost']:not(:hover) { background: transparent; }
+.amap-product-form { display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(120px, 160px); gap: 10px 12px; padding: 10px 0; }
+.amap-product-form > div:last-child { display: flex; grid-column: 1 / -1; justify-content: flex-end; gap: 8px; }
+@media (max-width: 560px) {
+  .amap-dialog .dialog-footer-actions { grid-template-columns: minmax(0, 1fr); }
+  .amap-product-form { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ----- No histórico do paciente ----- */
+.amap-summary-button { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 36px; padding: 8px 12px; border: 0; border-radius: 8px; background: var(--soft); color: var(--ink); font-size: 12px; line-height: 1.5; text-align: left; }
+.amap-summary-button svg { flex: none; width: 14px; height: 18px; color: var(--green); }
+.amap-summary-button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.amap-summary-button b { flex: none; color: var(--green); font-weight: 600; }
+.amap-summary-button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+@media (pointer: coarse) {
+  .amap-summary-button, .amap-products [data-slot='button'], .amap-section > .panel-header [data-slot='button'], .amap-dialog .dialog-footer-actions > *, .amap-keep { min-height: 44px; }
 }

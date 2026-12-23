@@ -27,7 +27,7 @@ export const roleLabels: Record<ClinicRole, string> = { admin: 'Administrador', 
 export const roleDescriptions: Record<ClinicRole, string> = {
   admin: 'Acesso a tudo: equipe, assinatura e dados da clínica, catálogo, financeiro, pacientes e atendimentos. Também assina pela clínica.',
   professional: 'Agenda, pacientes, histórico clínico, anamneses, fotos e documentos. Consulta o catálogo, mas não o altera, e não vê pagamentos.',
-  reception: 'Agenda, cadastro de pacientes e pagamentos. Não vê observações clínicas, anamneses, fotos nem documentos, e não confirma atendimentos.',
+  reception: 'Agenda, cadastro de pacientes, pagamentos e oportunidades. Não vê observações clínicas, anamneses, fotos nem documentos, e não confirma atendimentos.',
 };
 
 type Access = { role: ClinicRole; permissions: readonly string[] };

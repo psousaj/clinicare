@@ -1,9 +1,9 @@
+import { APPLICATION_LIMITS, applicationProductKey as productKey } from '@clinicare/config/application-map';
 import type { KeyboardEvent } from 'react';
 import { useId, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { unitNames } from './quantity';
-import { productKey } from './totals';
 import type { ApplicationProduct } from './types';
 
 /** Digitação livre com sugestões da clínica. Escolher uma sugestão também traz a unidade dela. */
@@ -35,7 +35,7 @@ export function ProductField({ value, products, error, onChange, onPick }: { val
       <Label htmlFor={`${id}-input`}>Produto</Label>
       <Input
         id={`${id}-input`} role="combobox" autoComplete="off" aria-autocomplete="list" aria-expanded={shown} aria-controls={`${id}-list`} aria-activedescendant={shown && active >= 0 ? `${id}-${active}` : undefined}
-        aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} maxLength={120} value={value}
+        aria-invalid={!!error} aria-describedby={error ? `${id}-error` : undefined} maxLength={APPLICATION_LIMITS.product} value={value}
         placeholder={products.length ? 'Escolha ou digite' : 'Nome do produto'}
         onChange={(event) => { onChange(event.target.value); setActive(-1); setOpen(true); }}
         onClick={() => setOpen(true)} onBlur={() => setOpen(false)} onKeyDown={onKeyDown}

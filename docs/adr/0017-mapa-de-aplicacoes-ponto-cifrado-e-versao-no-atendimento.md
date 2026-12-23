@@ -22,5 +22,5 @@ A 2.0 registra, no atendimento, onde foi aplicado, qual produto e quanto. O edit
 ## Consequências
 
 - Duas pessoas no mesmo atendimento não se mesclam: a segunda recarrega e refaz.
-- O editor do web ainda tem a sua cópia das regras de quantidade, totais e lado; mudar uma exige mudar a outra.
+- O editor do web usa as mesmas regras de quantidade, totais e lado da API, em `@clinicare/config/application-map`; no web fica só a aceitação da vírgula decimal.
 - A migration `0053` só acrescenta. A versão anterior da aplicação ignora as tabelas e a coluna.

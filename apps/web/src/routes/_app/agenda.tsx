@@ -16,17 +16,21 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { NO_PROFESSIONAL, useProfessionals } from '@/lib/professionals';
-import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
+import { appointmentsQuery, appointmentsSinceQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/agenda')({
   staticData: { access: 'schedule' },
   // No endereço, para a lista continuar aberta se o celular recarregar a página na volta do WhatsApp.
-  validateSearch: z.object({ aba: z.enum(['confirmar']).optional().catch(undefined) }),
+  validateSearch: z.object({
+    aba: z.enum(['confirmar']).optional().catch(undefined),
+    /** Dia do agendamento sem registro mais antigo: a lista padrão só volta 7 dias. */
+    vencidos: z.iso.date().optional().catch(undefined),
+  }),
   component: AgendaPage,
 });
 
 function AgendaPage() {
-  const { aba } = Route.useSearch();
+  const { aba, vencidos } = Route.useSearch();
   const navigate = Route.useNavigate();
   return (
     <Tabs value={aba ?? 'semana'} onValueChange={(value) => { void navigate({ search: { aba: value === 'confirmar' ? value : undefined } }); }} className="items-stretch">
@@ -34,14 +38,16 @@ function AgendaPage() {
         <TabsTrigger value="semana"><CalendarDays aria-hidden="true" /> Semana</TabsTrigger>
         <TabsTrigger value="confirmar"><MessageCircle aria-hidden="true" /> Confirmar próximos</TabsTrigger>
       </TabsList>
-      <TabsContent value="semana"><WeekAgenda /></TabsContent>
+      <TabsContent value="semana"><WeekAgenda overdueSince={vencidos} /></TabsContent>
       <TabsContent value="confirmar"><ConfirmationsPanel /></TabsContent>
     </Tabs>
   );
 }
 
-function WeekAgenda() {
-  const appointments = useQuery(appointmentsQuery), patients = useQuery(patientsQuery), followups = useQuery(followupsQuery), procedures = useQuery(proceduresQuery);
+function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
+  const recent = useQuery({ ...appointmentsQuery, enabled: !overdueSince }), since = useQuery({ ...appointmentsSinceQuery(overdueSince ?? ''), enabled: !!overdueSince });
+  const appointments = overdueSince ? since : recent;
+  const patients = useQuery(patientsQuery), followups = useQuery(followupsQuery), procedures = useQuery(proceduresQuery);
   const { has } = useEntitlements();
   const canConfirm = usePermissions().can('clinical');
   const professionals = useProfessionals();
@@ -69,6 +75,8 @@ function WeekAgenda() {
     <section className="panel">
       <div className="panel-header"><div><div className="section-kicker">{canFilter ? 'AGENDA DA EQUIPE' : 'AGENDA DO PROFISSIONAL'}</div><h2>Semana de agendamentos</h2><p className="m-0 text-sm text-muted-foreground">Agendamentos passados aguardam confirmação do atendimento ou registro de falta.</p></div><div>{overdue.length ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs">{overdue.length} sem baixa</span> : null}</div></div>
       <QueryError query={appointments} />
+      {overdueSince && appointments.isPending && <p role="status" className="text-sm text-[#5b6862]">Carregando os agendamentos sem registro…</p>}
+      {overdueSince && appointments.isSuccess && overdue.length === 0 && <p role="status" className="text-sm text-[#5b6862]">{activeFilter === 'all' ? 'Tudo registrado: nenhum agendamento passado espera resposta.' : 'Nenhum agendamento sem registro nesta agenda.'}</p>}
       {canFilter && (
         <div className="mb-4 max-w-xs">
           <Field label="Mostrar agenda de">

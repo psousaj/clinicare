@@ -1,9 +1,11 @@
-import { queryOptions, useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import type { ApplicationUnit } from '@clinicare/config/application-map';
+import { keepPreviousData, queryOptions, useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { api, ApiError } from './api';
+import { moveCard, putBack, type OpportunityMove } from './opportunities';
 import { sha256Hex } from './sha256';
-import { acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema } from './schemas';
+import { clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type ClinicSite } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -21,6 +23,9 @@ export const keys = {
   attendances: ['attendances'] as const,
   relationship: (patientId: string) => ['patients', patientId, 'relationship'] as const,
   attendance: (id: string) => ['attendances', id] as const,
+  // Sob o atendimento: o que o muda (ex.: cancelar) também relê o mapa.
+  applicationMap: (attendanceId: string) => ['attendances', attendanceId, 'applications'] as const,
+  applicationProducts: ['application-products'] as const,
   publicForm: (token: string) => ['public-form', token] as const,
   signaturePending: ['signature-pending'] as const,
   professionalProfile: ['professional-profile'] as const,
@@ -30,7 +35,13 @@ export const keys = {
   professionals: ['professionals'] as const,
   team: ['team'] as const,
   pixSettings: ['pix-settings'] as const,
+  finance: ['finance'] as const,
+  opportunities: ['opportunities'] as const,
+  recovery: ['recovery'] as const,
+  dashboard: ['dashboard'] as const,
+  clinicProfile: ['clinic-profile'] as const,
   messageTemplates: ['message-templates'] as const,
+  clinicSite: ['clinic-site'] as const,
   // Sob a agenda: toda mudança em agendamento também refaz esta lista.
   upcomingConfirmations: ['appointments', 'upcoming-confirmations'] as const,
 };
@@ -94,7 +105,7 @@ export const useUpdateAccount = () =>
   useApiMutation({
     mutationFn: (body: { name?: string; clinicName?: string }) =>
       api('/api/auth/me', { method: 'PATCH', body, schema: accountSchema }),
-    invalidate: [['account'], keys.session],
+    invalidate: [['account'], keys.session, keys.clinicProfile],
     success: (_, { clinicName }) => clinicName === undefined ? 'Nome atualizado.' : 'Dados da clínica atualizados.',
   });
 /** Envia (`Blob` já preparado em lib/imageFile) ou remove (`null`) a foto de quem está logado. */
@@ -155,12 +166,27 @@ export const openAppointmentsQuery = queryOptions({
     return api(`/api/appointments?${range}`, { schema: z.array(appointmentSchema), fallbackError: 'Não foi possível carregar os agendamentos.' });
   },
 });
+/** Agenda desde um dia civil: a lista padrão só volta 7 dias, e um agendamento sem registro pode ser mais antigo. */
+export const appointmentsSinceQuery = (date: string) => queryOptions({
+  queryKey: [...keys.appointments, 'since', date] as const,
+  queryFn: () => {
+    const day = 86_400_000, range = new URLSearchParams({ from: new Date(Date.parse(`${date}T00:00:00Z`)).toISOString(), to: new Date(Date.now() + 14 * day).toISOString() });
+    return api(`/api/appointments?${range}`, { schema: z.array(appointmentSchema), fallbackError: 'Não foi possível carregar os agendamentos.' });
+  },
+});
 export const professionalsQuery = list(keys.professionals, '/api/professionals', professionalSchema);
 export const patientQuery = (patientId: string) =>
   queryOptions({ queryKey: [...keys.patients, patientId, 'record'] as const, queryFn: () => api(`/api/patients/${patientId}`, { schema: patientSchema, fallbackError: 'Não foi possível carregar o paciente.' }) });
 export const teamQuery = queryOptions({ queryKey: keys.team, queryFn: () => api('/api/team', { schema: teamSchema, fallbackError: 'Não foi possível carregar a equipe.' }) });
 export const attendanceQuery = (id: string) =>
   queryOptions({ queryKey: keys.attendance(id), queryFn: () => api(`/api/attendances/${id}`, { schema: attendanceSchema, fallbackError: 'Não foi possível carregar o atendimento.' }) });
+// Relê ao voltar para a aba: duas telas no mesmo mapa descobrem a diferença antes de salvar.
+export const applicationMapQuery = (attendanceId: string) =>
+  queryOptions({ queryKey: keys.applicationMap(attendanceId), queryFn: () => api(`/api/attendances/${attendanceId}/applications`, { schema: applicationMapSchema, fallbackError: 'Não foi possível carregar o mapa de aplicações.' }), refetchOnWindowFocus: 'always' });
+export const previousApplicationMapQuery = (attendanceId: string) =>
+  queryOptions({ queryKey: [...keys.applicationMap(attendanceId), 'previous'] as const, queryFn: () => api(`/api/attendances/${attendanceId}/applications/previous`, { schema: previousApplicationMapSchema, fallbackError: 'Não foi possível carregar a sessão anterior.' }) });
+/** Todos, com os desativados: a sugestão usa só os ativos. */
+export const applicationProductsQuery = list(keys.applicationProducts, '/api/application-products?includeInactive=true', applicationProductSchema);
 export const relationshipQuery = (patientId: string) =>
   queryOptions({ queryKey: keys.relationship(patientId), queryFn: () => api(`/api/patients/${patientId}/relationship`, { schema: relationshipSchema, fallbackError: 'Não foi possível carregar o relacionamento.' }) });
 export const patientHistoryQuery = (patientId: string) =>
@@ -174,13 +200,16 @@ type MutationConfig<V, R> = {
   success?: string | ((result: R, variables: V) => string);
   /** Códigos de erro que a própria tela explica (ex.: com um link), sem o toast. */
   handledErrors?: readonly string[];
+  /** `always`: sem rede, falha na hora em vez de esperar a conexão voltar. */
+  networkMode?: 'always';
 };
 
 // Invalida as listas afetadas e mostra o resultado (ou o erro da API) como toast.
-export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [] }: MutationConfig<V, R>) {
+export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [], networkMode }: MutationConfig<V, R>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
+    networkMode,
     onSuccess: async (result, variables) => {
       await Promise.all(invalidate.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       if (success) toast.success(typeof success === 'function' ? success(result, variables) : success);
@@ -350,6 +379,27 @@ export const useNoShowAppointment = () => useApiMutation({ mutationFn: ({ id, re
 export const useCancelAttendance = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => api(`/api/attendances/${id}/cancel`, { method: 'PATCH', body: { reason }, schema: anySchema }), invalidate: everything, success: 'Atendimento cancelado.' });
 export const useUpdateAttendance = (id: string) =>
   useApiMutation({ mutationFn: (body: { notes?: string | null; data?: Record<string, unknown>; durationMinutes?: number | null }) => api(`/api/attendances/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.attendance(id), keys.patients], success: 'Acompanhamento salvo.' });
+/** Sem toast: a tela do mapa mostra o resultado junto das marcações, que continuam lá em caso de falha. */
+export function useSaveApplicationMap(attendanceId: string, patientId: string) {
+  const queryClient = useQueryClient(), { queryKey } = applicationMapQuery(attendanceId);
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (body: Pick<ApplicationMap, 'version' | 'points'>) => api(`/api/attendances/${attendanceId}/applications`, { method: 'PUT', body, schema: applicationMapSchema, fallbackError: 'Não foi possível salvar o mapa.' }),
+    onSuccess: async (saved) => {
+      // Uma releitura que saiu antes da gravação não pode chegar depois e trazer de volta o mapa antigo.
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, saved);
+      void queryClient.invalidateQueries({ queryKey: keys.history(patientId) });
+    },
+  });
+}
+export const useSaveApplicationProduct = () =>
+  useApiMutation({
+    mutationFn: ({ id, ...body }: { id?: string; name?: string; unit?: ApplicationUnit; active?: boolean }) =>
+      api(`/api/application-products${id ? `/${id}` : ''}`, { method: id ? 'PATCH' : 'POST', body, schema: applicationProductSchema, fallbackError: 'Não foi possível salvar o produto.' }),
+    invalidate: [keys.applicationProducts],
+    success: ({ name }, { id, active }) => active === undefined ? `${name}: ${id ? 'produto atualizado' : 'salvo na lista de produtos'}.` : `${name}: ${active ? 'reativado' : 'desativado'}.`,
+  });
 export const useAddAttendancePhoto = (id: string) =>
   useApiMutation({
     mutationFn: async ({ file, phase, notes }: { file: File; phase: 'before' | 'during' | 'after'; notes: string }) => {
@@ -527,6 +577,171 @@ export const useRemovePixSettings = () => useApiMutation({
 export const createPixCharge = (body: { followupId: string; amountCents: number }) =>
   api('/api/payments/pix-charge', { method: 'POST', body, schema: pixChargeSchema, fallbackError: 'Não foi possível gerar o QR.' });
 
+// Financeiro da clínica. Pagamentos e atendimentos registrados em outras telas mudam estes números, então cada tela os relê ao abrir.
+const finance = <S extends z.ZodType>(key: string[], path: string, schema: S, fallbackError: string) =>
+  queryOptions({ queryKey: [...keys.finance, ...key], queryFn: () => api(`/api/finance/${path}`, { schema, fallbackError }), staleTime: 0 });
+export const financeReportQuery = (month: string) => finance(['report', month], `report?month=${month}`, financeReportSchema, 'Não foi possível carregar o mês.');
+/** Despesas que vencem no mês; `open`, tudo o que está em aberto, de qualquer mês. */
+export const expensesQuery = (scope: string | 'open') => finance(['expenses', scope], `expenses?${scope === 'open' ? 'status=open' : `month=${scope}`}`, z.array(expenseSchema), 'Não foi possível carregar as despesas.');
+export const commissionSummaryQuery = (month: string) => finance(['commissions', month], `commissions?month=${month}`, commissionSummarySchema, 'Não foi possível calcular o repasse.');
+export const commissionDetailQuery = (userId: string, month: string) => finance(['commissions', month, userId], `commissions/${userId}?month=${month}`, commissionDetailSchema, 'Não foi possível carregar as sessões.');
+export const commissionRatesQuery = finance(['commission-rates'], 'commission-rates', z.array(commissionMemberSchema), 'Não foi possível carregar os percentuais.');
+export type ExpenseInput = { description: string; category: string; amountCents: number; dueOn: string };
+export const useSaveExpense = () => useApiMutation({
+  mutationFn: ({ id, paidOn, ...body }: ExpenseInput & { id?: string; paidOn?: string | null }) =>
+    api(`/api/finance/expenses${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: id ? body : { ...body, paidOn }, schema: expenseSchema, fallbackError: 'Não foi possível salvar a despesa.' }),
+  invalidate: [keys.finance],
+  success: (_, { id }) => id ? 'Despesa atualizada.' : 'Despesa registrada.',
+});
+/** `paidOn` nulo desfaz o pagamento. */
+export const useSetExpensePayment = () => useApiMutation({
+  mutationFn: ({ id, paidOn }: { id: string; paidOn: string | null }) =>
+    api(`/api/finance/expenses/${id}/payment`, { method: 'PATCH', body: paidOn ? { paid: true, paidOn } : { paid: false }, schema: expenseSchema, fallbackError: 'Não foi possível alterar o pagamento da despesa.' }),
+  invalidate: [keys.finance],
+  success: (_, { paidOn }) => paidOn ? 'Despesa marcada como paga.' : 'Pagamento desfeito. A despesa voltou a ficar em aberto.',
+});
+export const useDeleteExpense = () => useApiMutation({
+  mutationFn: ({ id, reason }: { id: string; reason: string }) => api(`/api/finance/expenses/${id}`, { method: 'DELETE', body: { reason }, schema: createdSchema, fallbackError: 'Não foi possível excluir a despesa.' }),
+  invalidate: [keys.finance],
+  success: 'Despesa excluída.',
+});
+export const useSaveCommissionRate = () => useApiMutation({
+  mutationFn: ({ userId, startsOn, basisPoints }: { userId: string; startsOn: string; basisPoints: number }) =>
+    api(`/api/finance/commission-rates/${userId}/${startsOn}`, { method: 'PUT', body: { basisPoints }, schema: anySchema, fallbackError: 'Não foi possível salvar o percentual.' }),
+  invalidate: [keys.finance],
+  success: 'Percentual salvo.',
+});
+export const useRemoveCommissionRate = () => useApiMutation({
+  mutationFn: ({ userId, startsOn }: { userId: string; startsOn: string }) => api(`/api/finance/commission-rates/${userId}/${startsOn}`, { method: 'DELETE', schema: anySchema, fallbackError: 'Não foi possível remover o percentual.' }),
+  invalidate: [keys.finance],
+  success: 'Percentual removido.',
+});
+export const receiptQuery = (paymentId: string) => queryOptions({
+  queryKey: ['receipt', paymentId] as const,
+  queryFn: () => api(`/api/payments/${paymentId}/receipt`, { schema: receiptSchema, fallbackError: 'Não foi possível abrir o recibo.' }),
+  staleTime: 0,
+  // Pagamento inexistente ou excluído não muda ao repetir.
+  retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status < 500),
+});
+
+export const clinicProfileQuery = queryOptions({ queryKey: keys.clinicProfile, queryFn: () => api('/api/clinic/profile', { schema: clinicProfileSchema, fallbackError: 'Não foi possível carregar os dados da clínica.' }) });
+export const useSaveClinicProfile = () => useApiMutation({
+  mutationFn: (body: { name: string; cnpj: string; address: string; phone: string }) => api('/api/clinic/profile', { method: 'PUT', body, schema: clinicProfileSchema, fallbackError: 'Não foi possível salvar os dados da clínica.' }),
+  invalidate: [keys.clinicProfile, ['account']],
+  success: 'Dados da clínica salvos. Os próximos recibos já saem com eles.',
+});
+
+// Funil de oportunidades. Sem rede, tudo falha na hora (`networkMode: 'always'`): um movimento parado à espera da conexão
+// pareceria gravado para quem fechasse a aba.
+export const NO_CONNECTION = 'Sem conexão com o servidor. Confira a internet e tente de novo.';
+const connectedApi = <S extends z.ZodType>(path: string, options: Parameters<typeof api<S>>[1]) =>
+  api(path, options).catch((error: unknown) => { throw error instanceof ApiError ? error : new Error(NO_CONNECTION); });
+const opportunityApi = <S extends z.ZodType>(path: string, options: Parameters<typeof api<S>>[1]) => connectedApi(`/api/crm/opportunities${path}`, options);
+const BOARD_REFETCH_MS = 30_000;
+const opportunityBoardKey = (closedDays: number) => [...keys.opportunities, 'board', closedDays] as const;
+const OPPORTUNITY_MOVE = ['opportunity-move'];
+/** Relê a cada 30 s e ao voltar para a aba: outra pessoa pode estar no mesmo quadro, e o site cria cartões sozinho. */
+export const opportunityBoardQuery = (closedDays: number, paused = false) => queryOptions({
+  queryKey: opportunityBoardKey(closedDays),
+  queryFn: () => opportunityApi(`?closedDays=${closedDays}`, { schema: opportunityBoardSchema, fallbackError: 'Não foi possível carregar as oportunidades.' }),
+  networkMode: 'always',
+  refetchInterval: paused ? false : BOARD_REFETCH_MS,
+  refetchOnWindowFocus: 'always',
+  refetchOnReconnect: true,
+  placeholderData: keepPreviousData,
+});
+export const opportunityQuery = (id: string) => queryOptions({
+  queryKey: [...keys.opportunities, 'detail', id] as const,
+  queryFn: () => opportunityApi(`/${id}`, { schema: opportunitySchema, fallbackError: 'Não foi possível abrir a oportunidade.' }),
+  networkMode: 'always',
+  staleTime: 0,
+  retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status < 500),
+});
+/** O cartão muda de lugar na hora e volta se a API recusar. Os movimentos saem um de cada vez, na ordem em que foram feitos. */
+export function useMoveOpportunity(closedDays: number) {
+  const queryClient = useQueryClient();
+  const queryKey = opportunityBoardQuery(closedDays).queryKey;
+  return useMutation({
+    mutationKey: OPPORTUNITY_MOVE,
+    scope: { id: OPPORTUNITY_MOVE[0]! },
+    networkMode: 'always',
+    mutationFn: ({ id, ...body }: OpportunityMove) => opportunityApi(`/${id}/move`, { method: 'POST', body, schema: opportunityMoveSchema, fallbackError: 'Não foi possível mover.' }),
+    onMutate: async (move) => {
+      await queryClient.cancelQueries({ queryKey });
+      const before = queryClient.getQueryData(queryKey);
+      queryClient.setQueryData(queryKey, (board) => board && moveCard(board, move));
+      return before;
+    },
+    // Só este cartão volta: outro movimento pode estar na fila.
+    onError: (_error, { id }, before) => queryClient.setQueryData(queryKey, (board) => board && before && putBack(board, before, id)),
+    // A releitura espera o último da fila, para não desfazer na tela o que ainda vai ser gravado.
+    onSettled: () => { if (queryClient.isMutating({ mutationKey: OPPORTUNITY_MOVE }) === 1) void queryClient.invalidateQueries({ queryKey: keys.opportunities }); },
+  });
+}
+/** Recusas que o formulário mostra no próprio campo. */
+export const OPPORTUNITY_FIELD_ERRORS = { CRM_NAME_INVALID: 'name', CRM_PHONE_INVALID: 'phone', CRM_VALUE_INVALID: 'value', CRM_PROCEDURE_NOT_FOUND: 'procedureId' } as const;
+export type OpportunityInput = { name: string; phone: string | null; interest: string | null; notes: string | null; procedureId: string | null; valueCents: number | null; origin: string };
+export const useSaveOpportunity = () => useApiMutation({
+  mutationFn: ({ id, ...body }: OpportunityInput & { id?: string; patientId?: string }) =>
+    opportunityApi(id ? `/${id}` : '', { method: id ? 'PATCH' : 'POST', body, schema: opportunitySchema, fallbackError: 'Não foi possível salvar a oportunidade.' }),
+  invalidate: [keys.opportunities],
+  success: (_, { id }) => id ? 'Oportunidade atualizada.' : 'Oportunidade criada em Novo.',
+  handledErrors: Object.keys(OPPORTUNITY_FIELD_ERRORS),
+  networkMode: 'always',
+});
+export const useDeleteOpportunity = () => useApiMutation({
+  mutationFn: (id: string) => opportunityApi(`/${id}`, { method: 'DELETE', schema: createdSchema, fallbackError: 'Não foi possível excluir a oportunidade.' }),
+  invalidate: [[...keys.opportunities, 'board']],
+  success: 'Oportunidade excluída.',
+  networkMode: 'always',
+});
+export type ConversionInput = { patientId?: string; createNew?: boolean; patient?: Record<string, string> };
+export const convertOpportunity = (id: string, body: ConversionInput) =>
+  opportunityApi(`/${id}/convert`, { method: 'POST', body, schema: conversionSchema, fallbackError: 'Não foi possível tornar paciente.' });
+export const createPatientRecord = (body: Record<string, string>) =>
+  connectedApi('/api/patients', { method: 'POST', body, schema: createdSchema, fallbackError: 'Não foi possível criar o cadastro.' });
+
+// Radar de recuperação e painel do dia: relidos ao abrir e ao voltar para a aba, que é o caminho de quem foi ao WhatsApp.
+export const RECOVERY_MAX_ITEMS = 100;
+export const recoveryQuery = (limit: number) => queryOptions({
+  queryKey: [...keys.recovery, limit] as const,
+  queryFn: () => connectedApi(`/api/crm/recovery?limit=${limit}`, { schema: recoverySchema, fallbackError: 'Não foi possível carregar o radar.' }),
+  networkMode: 'always',
+  staleTime: 0,
+  refetchOnWindowFocus: 'always',
+  refetchOnReconnect: true,
+  placeholderData: keepPreviousData,
+});
+export const RECOVERY_ALREADY_RECOVERED = 'RECOVERY_ALREADY_RECOVERED';
+export type RecoveryActionInput = { key: string; action: 'contacted' | 'recovered' | 'dismissed'; valueCents?: number; contactId?: string };
+/** Sem aviso próprio: a tela diz o que aconteceu, com o nome da pessoa e o Desfazer. A lista é relida mesmo na recusa. */
+export function useRecoveryAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (body: RecoveryActionInput) => connectedApi('/api/crm/recovery/actions', { method: 'POST', body, schema: recoveryActionSchema, fallbackError: 'Não foi possível registrar.' }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.recovery }),
+  });
+}
+export function useUndoRecoveryAction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: 'always',
+    mutationFn: (id: string) => connectedApi(`/api/crm/recovery/actions/${id}`, { method: 'DELETE', schema: createdSchema, fallbackError: 'Não foi possível desfazer.' }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.recovery }),
+  });
+}
+const DASHBOARD_REFETCH_MS = 60_000;
+export const dashboardQuery = queryOptions({
+  queryKey: keys.dashboard,
+  queryFn: () => connectedApi('/api/dashboard/today', { schema: dashboardSchema, fallbackError: 'Não foi possível carregar o dia.' }),
+  networkMode: 'always',
+  staleTime: 0,
+  refetchInterval: DASHBOARD_REFETCH_MS,
+  refetchOnWindowFocus: 'always',
+  refetchOnReconnect: true,
+});
+
 /** `customizable` (recurso no plano) faz parte da chave: quando o plano muda, os textos são relidos. */
 export const messageTemplatesQuery = (customizable: boolean) => queryOptions({
   queryKey: [...keys.messageTemplates, customizable] as const,
@@ -565,3 +780,46 @@ export const publicConfirmationQuery = (token: string) => queryOptions({
 });
 export const confirmPresence = (token: string) =>
   api(`/public/appointment-confirmations/${token}/confirm`, { method: 'POST', schema: z.looseObject({ confirmed: z.literal(true) }), fallbackError: 'Não foi possível confirmar.' });
+
+// Site da clínica. A própria tela explica cada falha ao lado do que falhou, sem toast; sem rede, tudo falha na hora.
+export const clinicSiteQuery = queryOptions({
+  queryKey: keys.clinicSite,
+  queryFn: () => connectedApi('/api/clinic/site', { schema: clinicSiteSchema, fallbackError: 'Não foi possível carregar o site da clínica.' }),
+  // A API não tem versão: reler ao voltar para a aba é o que mostra cedo que outra pessoa salvou.
+  staleTime: 0,
+  refetchOnWindowFocus: 'always',
+  networkMode: 'always',
+});
+export const siteSlugQuery = (slug: string) => queryOptions({
+  queryKey: ['clinic-site-slug', slug] as const,
+  queryFn: () => api(`/api/clinic/site/slug?value=${encodeURIComponent(slug)}`, { schema: siteSlugSchema }),
+  staleTime: 0, gcTime: 0, retry: false,
+});
+/** `content` é o corpo em JSON; `rest`, o que muda na página sem estar nele (fotos, nome e logo). */
+export const sitePreviewQuery = (content: string, rest: string) => queryOptions({
+  queryKey: ['clinic-site-preview', content, rest] as const,
+  queryFn: () => connectedApi('/api/clinic/site/preview', { method: 'POST', body: JSON.parse(content) as unknown, schema: sitePreviewSchema, fallbackError: 'Não foi possível montar a prévia.' }),
+  placeholderData: keepPreviousData, staleTime: 0, gcTime: 0, retry: false, networkMode: 'always',
+});
+function useSiteMutation<V, R>(mutationFn: (variables: V) => Promise<R>, apply: (current: ClinicSite, result: R) => ClinicSite) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    networkMode: 'always',
+    onSuccess: async (result) => {
+      // Uma releitura em voo, de antes da mudança, não pode desfazer o que acabou de ser gravado.
+      await queryClient.cancelQueries({ queryKey: keys.clinicSite });
+      queryClient.setQueryData<ClinicSite>(keys.clinicSite, (current) => current && apply(current, result));
+    },
+  });
+}
+export const useSaveClinicSite = () => useSiteMutation((body: unknown) => connectedApi('/api/clinic/site', { method: 'PUT', body, schema: clinicSiteSchema, fallbackError: 'Não foi possível salvar o site.' }), (_, saved) => saved);
+export const usePublishClinicSite = () => useSiteMutation((published: boolean) => connectedApi(`/api/clinic/site/${published ? 'publish' : 'unpublish'}`, { method: 'POST', schema: clinicSiteSchema, fallbackError: 'Não foi possível mudar o site.' }), (_, saved) => saved);
+type SitePhotoChange = { add: Blob } | { order: string[] } | { id: string; alt: string } | { remove: string };
+export const useChangeSitePhotos = () => useSiteMutation((change: SitePhotoChange) => {
+  const send = (path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown) => connectedApi(`/api/clinic/site/photos${path}`, { method, body, schema: sitePhotosSchema, fallbackError: 'Não foi possível mudar as fotos.' });
+  if ('add' in change) return send('', 'POST', change.add);
+  if ('order' in change) return send('/order', 'PUT', { ids: change.order });
+  if ('remove' in change) return send(`/${change.remove}`, 'DELETE');
+  return send(`/${change.id}`, 'PATCH', { alt: change.alt });
+}, (current, { photos }) => ({ ...current, photos }));

@@ -19,8 +19,9 @@ import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAgendaRouteImport } from './routes/_app/agenda'
 import { Route as AppConfiguracoesRouteImport } from './routes/_app/configuracoes'
 import { Route as AppDocumentosRouteImport } from './routes/_app/documentos'
-import { Route as AppFinanceiroRouteImport } from './routes/_app/financeiro'
+import { Route as AppOportunidadesRouteImport } from './routes/_app/oportunidades'
 import { Route as AppPlanosSaasRouteImport } from './routes/_app/planos-saas'
+import { Route as AppRadarRouteImport } from './routes/_app/radar'
 import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
 import { Route as ConfirmarTokenRouteImport } from './routes/confirmar.$token'
 import { Route as ConviteTokenRouteImport } from './routes/convite.$token'
@@ -30,6 +31,7 @@ import { Route as AppContratosContractIdRouteImport } from './routes/_app/contra
 import { Route as AppContratosNovoRouteImport } from './routes/_app/contratos/novo'
 import { Route as AppEventosIndexRouteImport } from './routes/_app/eventos/index'
 import { Route as AppEventosNovoRouteImport } from './routes/_app/eventos/novo'
+import { Route as AppFinanceiroIndexRouteImport } from './routes/_app/financeiro/index'
 import { Route as AppFormulariosAnamneseIndexRouteImport } from './routes/_app/formularios-anamnese/index'
 import { Route as AppFormulariosAnamneseAnamnesisIdRouteImport } from './routes/_app/formularios-anamnese/$anamnesisId'
 import { Route as AppFormulariosAnamneseNovaRouteImport } from './routes/_app/formularios-anamnese/nova'
@@ -41,6 +43,8 @@ import { Route as AppProcedimentosIndexRouteImport } from './routes/_app/procedi
 import { Route as AppProcedimentosProcedureIdRouteImport } from './routes/_app/procedimentos/$procedureId'
 import { Route as AppProcedimentosNovoRouteImport } from './routes/_app/procedimentos/novo'
 import { Route as AppDocumentosFollowupContractIdAssinarRouteImport } from './routes/_app/documentos.$followupContractId.assinar'
+import { Route as AppFinanceiroReciboPaymentIdRouteImport } from './routes/_app/financeiro/recibo.$paymentId'
+import { Route as AppFinanceiroRepasseUserIdRouteImport } from './routes/_app/financeiro/repasse.$userId'
 import { Route as AppPacientesPatientIdIndexRouteImport } from './routes/_app/pacientes/$patientId/index'
 import { Route as AppPacientesPatientIdRelacionamentoRouteImport } from './routes/_app/pacientes/$patientId/relacionamento'
 import { Route as AppProcedimentosCombosComboIdRouteImport } from './routes/_app/procedimentos/combos/$comboId'
@@ -100,14 +104,19 @@ const AppDocumentosRoute = AppDocumentosRouteImport.update({
   path: '/documentos',
   getParentRoute: () => AppRoute,
 } as any)
-const AppFinanceiroRoute = AppFinanceiroRouteImport.update({
-  id: '/financeiro',
-  path: '/financeiro',
+const AppOportunidadesRoute = AppOportunidadesRouteImport.update({
+  id: '/oportunidades',
+  path: '/oportunidades',
   getParentRoute: () => AppRoute,
 } as any)
 const AppPlanosSaasRoute = AppPlanosSaasRouteImport.update({
   id: '/planos-saas',
   path: '/planos-saas',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRadarRoute = AppRadarRouteImport.update({
+  id: '/radar',
+  path: '/radar',
   getParentRoute: () => AppRoute,
 } as any)
 const AssinaturaTokenRoute = AssinaturaTokenRouteImport.update({
@@ -153,6 +162,11 @@ const AppEventosIndexRoute = AppEventosIndexRouteImport.update({
 const AppEventosNovoRoute = AppEventosNovoRouteImport.update({
   id: '/eventos/novo',
   path: '/eventos/novo',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceiroIndexRoute = AppFinanceiroIndexRouteImport.update({
+  id: '/financeiro/',
+  path: '/financeiro/',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFormulariosAnamneseIndexRoute =
@@ -214,6 +228,18 @@ const AppDocumentosFollowupContractIdAssinarRoute =
     id: '/$followupContractId/assinar',
     path: '/$followupContractId/assinar',
     getParentRoute: () => AppDocumentosRoute,
+  } as any)
+const AppFinanceiroReciboPaymentIdRoute =
+  AppFinanceiroReciboPaymentIdRouteImport.update({
+    id: '/financeiro/recibo/$paymentId',
+    path: '/financeiro/recibo/$paymentId',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppFinanceiroRepasseUserIdRoute =
+  AppFinanceiroRepasseUserIdRouteImport.update({
+    id: '/financeiro/repasse/$userId',
+    path: '/financeiro/repasse/$userId',
+    getParentRoute: () => AppRoute,
   } as any)
 const AppPacientesPatientIdIndexRoute =
   AppPacientesPatientIdIndexRouteImport.update({
@@ -280,8 +306,9 @@ export interface FileRoutesByFullPath {
   '/agenda': typeof AppAgendaRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/documentos': typeof AppDocumentosRouteWithChildren
-  '/financeiro': typeof AppFinanceiroRoute
+  '/oportunidades': typeof AppOportunidadesRoute
   '/planos-saas': typeof AppPlanosSaasRoute
+  '/radar': typeof AppRadarRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
@@ -297,11 +324,14 @@ export interface FileRoutesByFullPath {
   '/procedimentos/novo': typeof AppProcedimentosNovoRoute
   '/contratos/': typeof AppContratosIndexRoute
   '/eventos/': typeof AppEventosIndexRoute
+  '/financeiro/': typeof AppFinanceiroIndexRoute
   '/formularios-anamnese/': typeof AppFormulariosAnamneseIndexRoute
   '/pacientes/': typeof AppPacientesIndexRoute
   '/planos/': typeof AppPlanosIndexRoute
   '/procedimentos/': typeof AppProcedimentosIndexRoute
   '/documentos/$followupContractId/assinar': typeof AppDocumentosFollowupContractIdAssinarRoute
+  '/financeiro/recibo/$paymentId': typeof AppFinanceiroReciboPaymentIdRoute
+  '/financeiro/repasse/$userId': typeof AppFinanceiroRepasseUserIdRoute
   '/pacientes/$patientId/relacionamento': typeof AppPacientesPatientIdRelacionamentoRoute
   '/procedimentos/combos/$comboId': typeof AppProcedimentosCombosComboIdRoute
   '/procedimentos/combos/novo': typeof AppProcedimentosCombosNovoRoute
@@ -321,8 +351,9 @@ export interface FileRoutesByTo {
   '/agenda': typeof AppAgendaRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/documentos': typeof AppDocumentosRouteWithChildren
-  '/financeiro': typeof AppFinanceiroRoute
+  '/oportunidades': typeof AppOportunidadesRoute
   '/planos-saas': typeof AppPlanosSaasRoute
+  '/radar': typeof AppRadarRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
@@ -339,11 +370,14 @@ export interface FileRoutesByTo {
   '/procedimentos/novo': typeof AppProcedimentosNovoRoute
   '/contratos': typeof AppContratosIndexRoute
   '/eventos': typeof AppEventosIndexRoute
+  '/financeiro': typeof AppFinanceiroIndexRoute
   '/formularios-anamnese': typeof AppFormulariosAnamneseIndexRoute
   '/pacientes': typeof AppPacientesIndexRoute
   '/planos': typeof AppPlanosIndexRoute
   '/procedimentos': typeof AppProcedimentosIndexRoute
   '/documentos/$followupContractId/assinar': typeof AppDocumentosFollowupContractIdAssinarRoute
+  '/financeiro/recibo/$paymentId': typeof AppFinanceiroReciboPaymentIdRoute
+  '/financeiro/repasse/$userId': typeof AppFinanceiroRepasseUserIdRoute
   '/pacientes/$patientId/relacionamento': typeof AppPacientesPatientIdRelacionamentoRoute
   '/procedimentos/combos/$comboId': typeof AppProcedimentosCombosComboIdRoute
   '/procedimentos/combos/novo': typeof AppProcedimentosCombosNovoRoute
@@ -365,8 +399,9 @@ export interface FileRoutesById {
   '/_app/agenda': typeof AppAgendaRoute
   '/_app/configuracoes': typeof AppConfiguracoesRoute
   '/_app/documentos': typeof AppDocumentosRouteWithChildren
-  '/_app/financeiro': typeof AppFinanceiroRoute
+  '/_app/oportunidades': typeof AppOportunidadesRoute
   '/_app/planos-saas': typeof AppPlanosSaasRoute
+  '/_app/radar': typeof AppRadarRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
@@ -383,11 +418,14 @@ export interface FileRoutesById {
   '/_app/procedimentos/novo': typeof AppProcedimentosNovoRoute
   '/_app/contratos/': typeof AppContratosIndexRoute
   '/_app/eventos/': typeof AppEventosIndexRoute
+  '/_app/financeiro/': typeof AppFinanceiroIndexRoute
   '/_app/formularios-anamnese/': typeof AppFormulariosAnamneseIndexRoute
   '/_app/pacientes/': typeof AppPacientesIndexRoute
   '/_app/planos/': typeof AppPlanosIndexRoute
   '/_app/procedimentos/': typeof AppProcedimentosIndexRoute
   '/_app/documentos/$followupContractId/assinar': typeof AppDocumentosFollowupContractIdAssinarRoute
+  '/_app/financeiro/recibo/$paymentId': typeof AppFinanceiroReciboPaymentIdRoute
+  '/_app/financeiro/repasse/$userId': typeof AppFinanceiroRepasseUserIdRoute
   '/_app/pacientes/$patientId/relacionamento': typeof AppPacientesPatientIdRelacionamentoRoute
   '/_app/procedimentos/combos/$comboId': typeof AppProcedimentosCombosComboIdRoute
   '/_app/procedimentos/combos/novo': typeof AppProcedimentosCombosNovoRoute
@@ -410,8 +448,9 @@ export interface FileRouteTypes {
     | '/agenda'
     | '/configuracoes'
     | '/documentos'
-    | '/financeiro'
+    | '/oportunidades'
     | '/planos-saas'
+    | '/radar'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
@@ -427,11 +466,14 @@ export interface FileRouteTypes {
     | '/procedimentos/novo'
     | '/contratos/'
     | '/eventos/'
+    | '/financeiro/'
     | '/formularios-anamnese/'
     | '/pacientes/'
     | '/planos/'
     | '/procedimentos/'
     | '/documentos/$followupContractId/assinar'
+    | '/financeiro/recibo/$paymentId'
+    | '/financeiro/repasse/$userId'
     | '/pacientes/$patientId/relacionamento'
     | '/procedimentos/combos/$comboId'
     | '/procedimentos/combos/novo'
@@ -451,8 +493,9 @@ export interface FileRouteTypes {
     | '/agenda'
     | '/configuracoes'
     | '/documentos'
-    | '/financeiro'
+    | '/oportunidades'
     | '/planos-saas'
+    | '/radar'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
@@ -469,11 +512,14 @@ export interface FileRouteTypes {
     | '/procedimentos/novo'
     | '/contratos'
     | '/eventos'
+    | '/financeiro'
     | '/formularios-anamnese'
     | '/pacientes'
     | '/planos'
     | '/procedimentos'
     | '/documentos/$followupContractId/assinar'
+    | '/financeiro/recibo/$paymentId'
+    | '/financeiro/repasse/$userId'
     | '/pacientes/$patientId/relacionamento'
     | '/procedimentos/combos/$comboId'
     | '/procedimentos/combos/novo'
@@ -494,8 +540,9 @@ export interface FileRouteTypes {
     | '/_app/agenda'
     | '/_app/configuracoes'
     | '/_app/documentos'
-    | '/_app/financeiro'
+    | '/_app/oportunidades'
     | '/_app/planos-saas'
+    | '/_app/radar'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
@@ -512,11 +559,14 @@ export interface FileRouteTypes {
     | '/_app/procedimentos/novo'
     | '/_app/contratos/'
     | '/_app/eventos/'
+    | '/_app/financeiro/'
     | '/_app/formularios-anamnese/'
     | '/_app/pacientes/'
     | '/_app/planos/'
     | '/_app/procedimentos/'
     | '/_app/documentos/$followupContractId/assinar'
+    | '/_app/financeiro/recibo/$paymentId'
+    | '/_app/financeiro/repasse/$userId'
     | '/_app/pacientes/$patientId/relacionamento'
     | '/_app/procedimentos/combos/$comboId'
     | '/_app/procedimentos/combos/novo'
@@ -613,11 +663,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppDocumentosRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/financeiro': {
-      id: '/_app/financeiro'
-      path: '/financeiro'
-      fullPath: '/financeiro'
-      preLoaderRoute: typeof AppFinanceiroRouteImport
+    '/_app/oportunidades': {
+      id: '/_app/oportunidades'
+      path: '/oportunidades'
+      fullPath: '/oportunidades'
+      preLoaderRoute: typeof AppOportunidadesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/planos-saas': {
@@ -625,6 +675,13 @@ declare module '@tanstack/react-router' {
       path: '/planos-saas'
       fullPath: '/planos-saas'
       preLoaderRoute: typeof AppPlanosSaasRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/radar': {
+      id: '/_app/radar'
+      path: '/radar'
+      fullPath: '/radar'
+      preLoaderRoute: typeof AppRadarRouteImport
       parentRoute: typeof AppRoute
     }
     '/assinatura/$token': {
@@ -688,6 +745,13 @@ declare module '@tanstack/react-router' {
       path: '/eventos/novo'
       fullPath: '/eventos/novo'
       preLoaderRoute: typeof AppEventosNovoRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/financeiro/': {
+      id: '/_app/financeiro/'
+      path: '/financeiro'
+      fullPath: '/financeiro/'
+      preLoaderRoute: typeof AppFinanceiroIndexRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/formularios-anamnese/': {
@@ -766,6 +830,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/documentos/$followupContractId/assinar'
       preLoaderRoute: typeof AppDocumentosFollowupContractIdAssinarRouteImport
       parentRoute: typeof AppDocumentosRoute
+    }
+    '/_app/financeiro/recibo/$paymentId': {
+      id: '/_app/financeiro/recibo/$paymentId'
+      path: '/financeiro/recibo/$paymentId'
+      fullPath: '/financeiro/recibo/$paymentId'
+      preLoaderRoute: typeof AppFinanceiroReciboPaymentIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/financeiro/repasse/$userId': {
+      id: '/_app/financeiro/repasse/$userId'
+      path: '/financeiro/repasse/$userId'
+      fullPath: '/financeiro/repasse/$userId'
+      preLoaderRoute: typeof AppFinanceiroRepasseUserIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/pacientes/$patientId/': {
       id: '/_app/pacientes/$patientId/'
@@ -865,8 +943,9 @@ interface AppRouteChildren {
   AppAgendaRoute: typeof AppAgendaRoute
   AppConfiguracoesRoute: typeof AppConfiguracoesRoute
   AppDocumentosRoute: typeof AppDocumentosRouteWithChildren
-  AppFinanceiroRoute: typeof AppFinanceiroRoute
+  AppOportunidadesRoute: typeof AppOportunidadesRoute
   AppPlanosSaasRoute: typeof AppPlanosSaasRoute
+  AppRadarRoute: typeof AppRadarRoute
   AppIndexRoute: typeof AppIndexRoute
   AppContratosContractIdRoute: typeof AppContratosContractIdRoute
   AppContratosNovoRoute: typeof AppContratosNovoRoute
@@ -879,10 +958,13 @@ interface AppRouteChildren {
   AppProcedimentosNovoRoute: typeof AppProcedimentosNovoRoute
   AppContratosIndexRoute: typeof AppContratosIndexRoute
   AppEventosIndexRoute: typeof AppEventosIndexRoute
+  AppFinanceiroIndexRoute: typeof AppFinanceiroIndexRoute
   AppFormulariosAnamneseIndexRoute: typeof AppFormulariosAnamneseIndexRoute
   AppPacientesIndexRoute: typeof AppPacientesIndexRoute
   AppPlanosIndexRoute: typeof AppPlanosIndexRoute
   AppProcedimentosIndexRoute: typeof AppProcedimentosIndexRoute
+  AppFinanceiroReciboPaymentIdRoute: typeof AppFinanceiroReciboPaymentIdRoute
+  AppFinanceiroRepasseUserIdRoute: typeof AppFinanceiroRepasseUserIdRoute
   AppPacientesPatientIdRelacionamentoRoute: typeof AppPacientesPatientIdRelacionamentoRoute
   AppProcedimentosCombosComboIdRoute: typeof AppProcedimentosCombosComboIdRoute
   AppProcedimentosCombosNovoRoute: typeof AppProcedimentosCombosNovoRoute
@@ -897,8 +979,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppAgendaRoute: AppAgendaRoute,
   AppConfiguracoesRoute: AppConfiguracoesRoute,
   AppDocumentosRoute: AppDocumentosRouteWithChildren,
-  AppFinanceiroRoute: AppFinanceiroRoute,
+  AppOportunidadesRoute: AppOportunidadesRoute,
   AppPlanosSaasRoute: AppPlanosSaasRoute,
+  AppRadarRoute: AppRadarRoute,
   AppIndexRoute: AppIndexRoute,
   AppContratosContractIdRoute: AppContratosContractIdRoute,
   AppContratosNovoRoute: AppContratosNovoRoute,
@@ -912,10 +995,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppProcedimentosNovoRoute: AppProcedimentosNovoRoute,
   AppContratosIndexRoute: AppContratosIndexRoute,
   AppEventosIndexRoute: AppEventosIndexRoute,
+  AppFinanceiroIndexRoute: AppFinanceiroIndexRoute,
   AppFormulariosAnamneseIndexRoute: AppFormulariosAnamneseIndexRoute,
   AppPacientesIndexRoute: AppPacientesIndexRoute,
   AppPlanosIndexRoute: AppPlanosIndexRoute,
   AppProcedimentosIndexRoute: AppProcedimentosIndexRoute,
+  AppFinanceiroReciboPaymentIdRoute: AppFinanceiroReciboPaymentIdRoute,
+  AppFinanceiroRepasseUserIdRoute: AppFinanceiroRepasseUserIdRoute,
   AppPacientesPatientIdRelacionamentoRoute:
     AppPacientesPatientIdRelacionamentoRoute,
   AppProcedimentosCombosComboIdRoute: AppProcedimentosCombosComboIdRoute,

@@ -89,6 +89,12 @@ export function useFeatureTitle(features: readonly string[] | string, planTitle:
   return reason === 'loading' ? 'Recursos do plano' : 'Recurso indisponível';
 }
 
+/** Marcar e alterar o mapa de aplicações; ler o que já foi registrado não depende dela. */
+export const APPLICATION_MAP_FEATURE = 'clinical.application_map';
+
+/** Site público da clínica e o seu editor. */
+export const CLINIC_SITE_FEATURE = 'clinic.website';
+
 export const FEATURE_UNAVAILABLE_TEXT = 'Este recurso não está disponível para esta clínica. Fale com o suporte.';
 export const FEATURE_UNKNOWN_TEXT = 'Este recurso não está disponível no momento.';
 

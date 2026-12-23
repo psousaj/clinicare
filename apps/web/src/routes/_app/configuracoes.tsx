@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { BadgeCheck, FileText, History, MessageCircle, PenLine, QrCode, Settings2, Stamp, UserRound, UsersRound } from 'lucide-react';
+import { BadgeCheck, Building2, FileText, History, MessageCircle, PenLine, QrCode, Settings2, Stamp, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
+import { ClinicProfilePanel } from '@/components/ClinicProfilePanel';
 import { Field } from '@/components/Field';
 import { IdentityImages } from '@/components/IdentityImages';
 import { PixSettingsPanel } from '@/components/pix/PixSettingsPanel';
@@ -18,7 +19,7 @@ import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { defaultSignatureQuery, professionalProfileQuery, sessionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
 
-const settingsTabs = ['account', 'identity', 'signature', 'team', 'pix', 'messages'] as const;
+const settingsTabs = ['account', 'clinic', 'identity', 'signature', 'team', 'pix', 'messages'] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 export const Route = createFileRoute('/_app/configuracoes')({
@@ -93,7 +94,7 @@ function Settings() {
   }
 
   const stampLine = council && number.trim() ? `${council} ${number.trim()}${state ? `/${state}` : ''}` : null;
-  const visibleTabs: Record<SettingsTab, boolean> = { account: true, identity: hasIdentity, signature: canSign, team: canManageClinic, pix: canManageClinic, messages: canManageClinic };
+  const visibleTabs: Record<SettingsTab, boolean> = { account: true, clinic: canManageClinic, identity: hasIdentity, signature: canSign, team: canManageClinic, pix: canManageClinic, messages: canManageClinic };
   const defaultTab: SettingsTab = hasIdentity ? 'identity' : 'account';
   const activeTab = tab && visibleTabs[tab] ? tab : defaultTab;
   // No celular a lista de abas rola na horizontal: a ativa precisa estar à vista ao abrir por link.
@@ -106,6 +107,7 @@ function Settings() {
     <Tabs value={activeTab} onValueChange={(value) => { void navigate({ search: { tab: value as SettingsTab } }); }} className="items-stretch">
       <TabsList ref={tabsList} aria-label="Seções de configurações">
         <TabsTrigger value="account"><Settings2 aria-hidden="true" /> {canManageClinic ? 'Clínica e conta' : 'Minha conta'}</TabsTrigger>
+        {canManageClinic && <TabsTrigger value="clinic"><Building2 aria-hidden="true" /> Dados da clínica</TabsTrigger>}
         {hasIdentity && <TabsTrigger value="identity"><UserRound aria-hidden="true" /> Identidade profissional</TabsTrigger>}
         {canSign && <TabsTrigger value="signature"><PenLine aria-hidden="true" /> Assinatura</TabsTrigger>}
         {canManageClinic && <TabsTrigger value="team"><UsersRound aria-hidden="true" /> Equipe</TabsTrigger>}
@@ -137,6 +139,7 @@ function Settings() {
       </section>
       </TabsContent>}
 
+      {canManageClinic && <TabsContent value="clinic"><ClinicProfilePanel /></TabsContent>}
       {canManageClinic && <TabsContent value="team"><TeamPanel /></TabsContent>}
       {canManageClinic && <TabsContent value="pix"><PixSettingsPanel /></TabsContent>}
       {canManageClinic && <TabsContent value="messages"><MessageTemplatesPanel /></TabsContent>}

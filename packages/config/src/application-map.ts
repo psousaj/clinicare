@@ -1,6 +1,6 @@
 /**
  * Regras do mapa de aplicações (spec L) que não dependem de banco nem de tela: listas aceitas, quantidade decimal,
- * totais e o lugar do ponto em palavras. As mesmas regras do editor do web: quem mudar uma, muda a outra.
+ * totais e o lugar do ponto em palavras. A API e o editor do web usam este mesmo módulo.
  */
 export const APPLICATION_VIEWS = ['face_front', 'face_right', 'face_left', 'body_front', 'body_back'] as const;
 export type ApplicationView = (typeof APPLICATION_VIEWS)[number];

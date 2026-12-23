@@ -224,11 +224,29 @@ nav {
   gap: 4px;
 }
 
-/* Em telas baixas só a lista rola: a pessoa e o Sair continuam à vista. */
+.nav-group {
+  display: grid;
+  gap: 2px;
+}
+.nav-group + .nav-group {
+  margin-top: 8px;
+}
+.nav-group > .nav-caption {
+  padding: 4px 14px 2px;
+}
+
+/* Em telas baixas só a lista rola, e a sombra na borda diz que há mais: a pessoa e o Sair continuam à vista. */
 .desktop-sidebar nav {
   min-height: 0;
+  align-content: start;
+  gap: 0;
   overflow-y: auto;
   scrollbar-width: thin;
+  background:
+    linear-gradient(#fff 40%, rgb(255 255 255 / 0%)) top / 100% 36px no-repeat local,
+    linear-gradient(rgb(255 255 255 / 0%), #fff 60%) bottom / 100% 36px no-repeat local,
+    linear-gradient(rgb(24 53 44 / 16%), rgb(24 53 44 / 0%)) top / 100% 10px no-repeat scroll,
+    linear-gradient(rgb(24 53 44 / 0%), rgb(24 53 44 / 16%)) bottom / 100% 10px no-repeat scroll;
 }
 
 .desktop-sidebar .sidebar-bottom {
@@ -272,6 +290,21 @@ nav {
   border-radius: 20px;
   padding: 2px 8px;
   font-size: 10px;
+}
+
+/* Com mouse, o menu do administrador cabe inteiro em 900 px de altura, com logo e um item a mais. */
+@media (min-width: 851px) {
+  .desktop-sidebar {
+    padding-top: 22px;
+  }
+  .desktop-sidebar .clinic-switch,
+  .desktop-sidebar .clinic-switch:has(> .clinic-logo) {
+    margin-block: 14px;
+    padding-block: 10px;
+  }
+  .desktop-sidebar .nav-link {
+    height: 34px;
+  }
 }
 
 /* Sidebar Bottom */
@@ -2199,7 +2232,6 @@ nav {
     display: flex;
     align-items: center;
     justify-content: space-around;
-    gap: 2px;
     padding: 6px;
     border: 1px solid rgb(233 237 232 / 90%);
     border-radius: 999px;
@@ -2208,13 +2240,13 @@ nav {
     backdrop-filter: blur(12px);
   }
   .mobile-dock-link {
-    min-width: 44px;
+    min-width: 40px;
     height: 50px;
     flex: 1;
     display: grid;
     place-items: center;
     border-radius: 999px;
-    color: #9aa39d;
+    color: #6f7d76;
     text-decoration: none;
     transition: background-color 160ms ease-out, color 160ms ease-out, transform 160ms ease-out;
   }
@@ -2259,7 +2291,7 @@ nav {
   .sidebar nav {
     display: grid;
     width: 100%;
-    gap: 4px;
+    gap: 0;
   }
   .sidebar .nav-link {
     flex: initial;

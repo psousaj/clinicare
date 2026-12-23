@@ -1,5 +1,5 @@
 import { createFileRoute, Link, Outlet, redirect, useMatches, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Layers, LayoutDashboard, LogOut, PartyPopper, Plus, Settings2, Sparkles, UsersRound, WalletCards, X } from 'lucide-react';
+import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Layers, LayoutDashboard, LogOut, Menu, PartyPopper, Plus, Radar, Settings2, Sparkles, SquareKanban, UsersRound, WalletCards, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BlockedAccess, type BlockedState } from '@/components/BlockedAccess';
 import { ClinicLogo } from '@/components/ClinicLogo';
@@ -11,27 +11,35 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTi
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UserAvatar } from '@/components/UserAvatar';
 import { onAccessBlocked, onPermissionRequired } from '@/lib/api';
+import { fullDate } from '@/lib/civilDate';
+import { capitalize, clinicToday } from '@/lib/finance';
 import { useEntitlements, useSaasSubscriptionPolling } from '@/lib/entitlements';
 import { usePermissions, type AccessRequirement } from '@/lib/permissions';
 import { useSignOut } from '@/lib/session';
 import { accountQuery, professionalProfileQuery, saasSubscriptionQuery, useUpdateInitialPasswordChoice } from '@/lib/queries';
 
+// O que se usa todo dia vem primeiro e sem título; o que se arruma de vez em quando fica embaixo, em grupos.
+const navigationGroups = { day: null, catalog: 'Cadastros', clinic: 'Clínica' } as const;
 const navigation = [
-  { to: '/', label: 'Visão geral', title: 'Sua clínica, em um só lugar.', icon: LayoutDashboard, access: 'patients.read' },
-  { to: '/pacientes', label: 'Pacientes', title: 'Pacientes', icon: UsersRound, access: 'patients.read' },
-  { to: '/agenda', label: 'Agenda', title: 'Agenda semanal', icon: CalendarDays, access: 'schedule' },
-  { to: '/procedimentos', label: 'Procedimentos', title: 'Procedimentos e combos', icon: Sparkles, access: 'catalog.read' },
-  { to: '/planos', label: 'Planos', title: 'Planos', icon: Layers, access: 'catalog.read' },
-  { to: '/eventos', label: 'Eventos', title: 'Eventos da clínica', icon: PartyPopper, access: 'catalog.read' },
-  { to: '/formularios-anamnese', label: 'Formulários de anamnese', title: 'Formulários de anamnese', icon: ClipboardList, access: 'catalog.read' },
-  { to: '/contratos', label: 'Contratos', title: 'Contratos da clínica', icon: FileText, access: 'catalog.read' },
-  { to: '/documentos', label: 'Documentos', title: 'Assinaturas do representante', icon: FileSignature, access: 'documents' },
-  { to: '/financeiro', label: 'Financeiro', title: 'Acompanhamentos e pagamentos', icon: WalletCards, access: 'payments' },
-  { to: '/planos-saas', label: 'Planos Clínicare', title: 'Assinatura e planos', icon: BadgeCheck, access: 'clinic.manage' },
-] as const satisfies ReadonlyArray<{ to: string; label: string; title: string; icon: unknown; access: AccessRequirement }>;
-// Atalhos do rodapé no celular, em ordem de prioridade: cabem quatro. Quem não vê documentos ganha o financeiro.
-const mobileShortcuts = ['/', '/pacientes', '/agenda', '/documentos', '/financeiro'];
-const MOBILE_SHORTCUTS_LIMIT = 4;
+  { to: '/', label: 'Visão geral', title: 'Hoje', icon: LayoutDashboard, access: 'patients.read', group: 'day' },
+  { to: '/pacientes', label: 'Pacientes', title: 'Pacientes', icon: UsersRound, access: 'patients.read', group: 'day' },
+  { to: '/agenda', label: 'Agenda', title: 'Agenda semanal', icon: CalendarDays, access: 'schedule', group: 'day' },
+  { to: '/oportunidades', label: 'Oportunidades', title: 'Oportunidades', icon: SquareKanban, access: 'crm', group: 'day' },
+  { to: '/radar', label: 'Radar', title: 'Radar de recuperação', icon: Radar, access: 'crm', group: 'day' },
+  { to: '/financeiro', label: 'Financeiro', title: 'Financeiro', icon: WalletCards, access: 'payments', group: 'day' },
+  { to: '/documentos', label: 'Documentos', title: 'Assinaturas do representante', icon: FileSignature, access: 'documents', group: 'day' },
+  { to: '/procedimentos', label: 'Procedimentos', title: 'Procedimentos e combos', icon: Sparkles, access: 'catalog.read', group: 'catalog' },
+  { to: '/planos', label: 'Planos', title: 'Planos', icon: Layers, access: 'catalog.read', group: 'catalog' },
+  { to: '/eventos', label: 'Eventos', title: 'Eventos da clínica', icon: PartyPopper, access: 'catalog.read', group: 'catalog' },
+  { to: '/formularios-anamnese', label: 'Formulários de anamnese', title: 'Formulários de anamnese', icon: ClipboardList, access: 'catalog.read', group: 'catalog' },
+  { to: '/contratos', label: 'Contratos', title: 'Contratos da clínica', icon: FileText, access: 'catalog.read', group: 'catalog' },
+  // O site da clínica (`clinic.manage`) entra aqui, no começo do grupo; o menu já tem altura reservada para ele.
+  { to: '/planos-saas', label: 'Planos Clínicare', title: 'Assinatura e planos', icon: BadgeCheck, access: 'clinic.manage', group: 'clinic' },
+] as const satisfies ReadonlyArray<{ to: string; label: string; title: string; icon: unknown; access: AccessRequirement; group: keyof typeof navigationGroups }>;
+// Atalhos do rodapé no celular, em ordem de prioridade: cabem cinco. Oportunidades só ocupa lugar se o plano a inclui; quem
+// não recebe pagamentos fica com documentos. O resto, incluindo o Radar, está no menu ao lado e no painel do dia.
+const mobileShortcuts = ['/', '/pacientes', '/agenda', '/oportunidades', '/financeiro', '/documentos'];
+const MOBILE_SHORTCUTS_LIMIT = 5;
 const settingsEntry = { to: '/configuracoes', label: 'Configurações', title: 'Preferências da conta e da clínica.' } as const;
 const planLabel = (id: 'free' | 'standard' | 'pro') => ({ free: 'Free', standard: 'Standard', pro: 'Pró' })[id];
 
@@ -76,6 +84,17 @@ function useAccessChanges() {
   }, [router, queryClient]);
 }
 
+/** Página nova começa do topo: sem isto, tocar num item do fim do painel abria a tela seguinte já rolada. O Voltar não mexe. */
+function useScrollTopOnNewPage() {
+  const router = useRouter();
+  useEffect(() => {
+    let forward = false;
+    const offHistory = router.history.subscribe(({ action }) => { forward = action.type === 'PUSH' || action.type === 'REPLACE'; });
+    const offResolved = router.subscribe('onResolved', ({ pathChanged }) => { if (pathChanged && forward) document.documentElement.scrollTop = 0; });
+    return () => { offHistory(); offResolved(); };
+  }, [router]);
+}
+
 function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: () => void; mobile?: boolean }) {
   const { account, can } = usePermissions();
   const profile = useQuery({ ...professionalProfileQuery, enabled: can('professional.self') });
@@ -102,17 +121,26 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
         <span className="clinic-label"><strong>{tenantName}</strong><small>{saas.data ? `${planLabel(saas.data.effectivePlan)} · ${council ?? account.data?.user.email ?? ''}` : council ?? account.data?.user.email ?? '…'}</small></span>
         <ChevronDown size={15} />
       </div>
-      <div className="nav-caption">MENU PRINCIPAL</div>
       <nav aria-label="Menu principal">
-        {navigation.filter(({ to, access }) => can(access) && (to !== '/eventos' || has('events'))).map(({ to, label, icon: Icon }) => (
-          <Link key={to} to={to} className="nav-link" activeProps={{ className: 'active' }} activeOptions={{ exact: to === '/' }} onClick={onNavigate}>
-            <Icon size={18} />
-            <span>{label}</span>
-          </Link>
-        ))}
+        {(Object.keys(navigationGroups) as Array<keyof typeof navigationGroups>).map((group) => {
+          const items = navigation.filter(({ to, access, group: own }) => own === group && can(access) && (to !== '/eventos' || has('events')));
+          const caption = navigationGroups[group];
+          if (!items.length && group !== 'clinic') return null;
+          return (
+            <div key={group} className="nav-group" role={caption ? 'group' : undefined} aria-label={caption ?? undefined}>
+              {caption && <div className="nav-caption" aria-hidden="true">{caption}</div>}
+              {items.map(({ to, label, icon: Icon }) => (
+                <Link key={to} to={to} className="nav-link" activeProps={{ className: 'active' }} activeOptions={{ exact: to === '/' }} onClick={onNavigate}>
+                  <Icon size={18} />
+                  <span>{label}</span>
+                </Link>
+              ))}
+              {group === 'clinic' && <Link to="/configuracoes" className="nav-link" activeProps={{ className: 'active' }} onClick={onNavigate}><Settings2 size={18} /><span>Configurações</span></Link>}
+            </div>
+          );
+        })}
       </nav>
       <div className="sidebar-bottom">
-        <Link to="/configuracoes" className="nav-link" activeProps={{ className: 'active' }} onClick={onNavigate}><Settings2 size={18} /><span>Configurações</span></Link>
         <button type="button" className="nav-link w-full text-left" onClick={() => { void signOut(); }} disabled={signingOut}>
           <LogOut size={18} aria-hidden="true" />
           <span>{signingOut ? 'Saindo…' : 'Sair'}</span>
@@ -133,6 +161,7 @@ function AppLayout() {
   const { has } = useEntitlements();
   useSaasSubscriptionPolling();
   useAccessChanges();
+  useScrollTopOnNewPage();
   const matches = useMatches();
   const initialPasswordChoice = useUpdateInitialPasswordChoice();
   const navigate = useNavigate();
@@ -140,11 +169,15 @@ function AppLayout() {
   const visibleNavigation = navigation.filter(({ to }) => to !== '/eventos' || has('events'));
   const current = pathname.startsWith('/configuracoes')
     ? settingsEntry
-    : (visibleNavigation.find(({ to }) => (to === '/' ? pathname === '/' : pathname.startsWith(to))) ?? navigation[0]);
+    : (visibleNavigation.find(({ to }) => (pathname === to || (to !== '/' && pathname.startsWith(`${to}/`)))) ?? navigation[0]);
   const path = pathname.replace(/(.)\/$/, '$1');
+  const subtitle = path === '/' ? capitalize(fullDate(clinicToday()))
+    : current.to === '/financeiro' ? can('finance') ? 'Recebimentos, visão do mês, despesas e repasse da equipe.' : 'Pagamentos dos acompanhamentos e recibos.'
+      : current.to === '/radar' ? 'Quem chamar hoje, e por quê.'
+        : 'Gestão de pacientes, procedimentos e cuidados.';
   const showNewPatient = path === '/pacientes' && can('patients.write');
   const allowed = matches.every(({ staticData }) => staticData.access === undefined || can(staticData.access));
-  const dockNavigation = navigation.filter(({ to, access }) => mobileShortcuts.includes(to) && can(access)).slice(0, MOBILE_SHORTCUTS_LIMIT);
+  const dockNavigation = mobileShortcuts.flatMap((path) => navigation.filter(({ to, access }) => to === path && can(access) && (to !== '/oportunidades' || has('crm.pipeline')))).slice(0, MOBILE_SHORTCUTS_LIMIT);
   const isSigning = pathname.includes('/assinar');
 
   async function chooseInitialPassword(choice: 'accepted' | 'declined') {
@@ -169,7 +202,7 @@ function AppLayout() {
             {!(isSigning && allowed) && <section className="welcome-row">
               <div>
                 <h1>{current.title}</h1>
-                <p className="welcome-subtitle">Gestão de pacientes, procedimentos e cuidados.</p>
+                <p className={path === '/' ? 'welcome-subtitle home-date' : 'welcome-subtitle'}>{subtitle}</p>
               </div>
               {path === '/' && <QuickActions />}
               {showNewPatient && <Button asChild><Link to="/pacientes/novo"><Plus size={17} /> Novo paciente</Link></Button>}
@@ -204,7 +237,7 @@ function AppLayout() {
           </div>
           <SheetTrigger asChild>
             <button type="button" className="mobile-menu-trigger" aria-label="Abrir menu">
-              <Plus size={21} />
+              <Menu size={21} aria-hidden="true" />
             </button>
           </SheetTrigger>
         </nav>

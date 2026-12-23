@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
+import { AttendanceApplicationMap } from '@/components/application-map/AttendanceApplicationMap';
 import { QueryError } from '@/components/QueryState';
 import { SchemaForm } from '@/components/SchemaForm';
 import { AttendancePhotos } from '@/components/AttendancePhotos';
@@ -53,6 +54,7 @@ function AttendanceFollowUp() {
             : <section className="panel" role="status"><h2>Fotos do atendimento</h2><p className="section-note">As fotos existentes foram preservadas. Fotos antes, durante e depois exigem Standard.</p></section>}
         </div>
       )}
+      {attendance.data && <AttendanceApplicationMap key={attendanceId} attendanceId={attendanceId} patientId={patientId} />}
     </div>
   );
 }

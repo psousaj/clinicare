@@ -1,9 +1,10 @@
-import { createIdempotencyKey } from '@/lib/idempotency';
-import { productKey } from './totals';
+import { applicationProductKey as productKey } from '@clinicare/config/application-map';
+import { randomUuid } from '@/lib/idempotency';
 import type { ApplicationPoint } from './types';
 import { SCALE, views } from './views';
 
-export const newPointId = () => createIdempotencyKey();
+/** Sempre UUID, que é o que a API aceita, inclusive fora de HTTPS. */
+export const newPointId = () => randomUuid();
 export const pointCount = (count: number) => `${count} ${count === 1 ? 'ponto' : 'pontos'}`;
 export const toScale = (fraction: number) => Math.min(SCALE, Math.max(0, Math.round(fraction * SCALE)));
 
