@@ -1,5 +1,5 @@
 import { createFileRoute, Link, Outlet, redirect, useMatches, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Layers, LayoutDashboard, LogOut, Menu, PartyPopper, Plus, Radar, Settings2, Sparkles, SquareKanban, UsersRound, WalletCards, X } from 'lucide-react';
+import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Globe, Layers, LayoutDashboard, LogOut, Menu, PartyPopper, Plus, Radar, Settings2, Sparkles, SquareKanban, UsersRound, WalletCards, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BlockedAccess, type BlockedState } from '@/components/BlockedAccess';
 import { ClinicLogo } from '@/components/ClinicLogo';
@@ -33,7 +33,7 @@ const navigation = [
   { to: '/eventos', label: 'Eventos', title: 'Eventos da clínica', icon: PartyPopper, access: 'catalog.read', group: 'catalog' },
   { to: '/formularios-anamnese', label: 'Formulários de anamnese', title: 'Formulários de anamnese', icon: ClipboardList, access: 'catalog.read', group: 'catalog' },
   { to: '/contratos', label: 'Contratos', title: 'Contratos da clínica', icon: FileText, access: 'catalog.read', group: 'catalog' },
-  // O site da clínica (`clinic.manage`) entra aqui, no começo do grupo; o menu já tem altura reservada para ele.
+  { to: '/site-da-clinica', label: 'Site da clínica', title: 'Site da clínica', icon: Globe, access: 'clinic.manage', group: 'clinic' },
   { to: '/planos-saas', label: 'Planos Clínicare', title: 'Assinatura e planos', icon: BadgeCheck, access: 'clinic.manage', group: 'clinic' },
 ] as const satisfies ReadonlyArray<{ to: string; label: string; title: string; icon: unknown; access: AccessRequirement; group: keyof typeof navigationGroups }>;
 // Atalhos do rodapé no celular, em ordem de prioridade: cabem cinco. Oportunidades só ocupa lugar se o plano a inclui; quem
@@ -174,7 +174,8 @@ function AppLayout() {
   const subtitle = path === '/' ? capitalize(fullDate(clinicToday()))
     : current.to === '/financeiro' ? can('finance') ? 'Recebimentos, visão do mês, despesas e repasse da equipe.' : 'Pagamentos dos acompanhamentos e recibos.'
       : current.to === '/radar' ? 'Quem chamar hoje, e por quê.'
-        : 'Gestão de pacientes, procedimentos e cuidados.';
+        : current.to === '/site-da-clinica' ? 'A página pública para divulgar no WhatsApp e no Instagram.'
+          : 'Gestão de pacientes, procedimentos e cuidados.';
   const showNewPatient = path === '/pacientes' && can('patients.write');
   const allowed = matches.every(({ staticData }) => staticData.access === undefined || can(staticData.access));
   const dockNavigation = mobileShortcuts.flatMap((path) => navigation.filter(({ to, access }) => to === path && can(access) && (to !== '/oportunidades' || has('crm.pipeline')))).slice(0, MOBILE_SHORTCUTS_LIMIT);

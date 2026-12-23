@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ClinicProfilePanel } from '@/components/ClinicProfilePanel';
+import { ClinicSiteShortcut } from '@/components/clinic-site/ClinicSiteShortcut';
 import { Field } from '@/components/Field';
 import { IdentityImages } from '@/components/IdentityImages';
 import { PixSettingsPanel } from '@/components/pix/PixSettingsPanel';
@@ -139,7 +140,7 @@ function Settings() {
       </section>
       </TabsContent>}
 
-      {canManageClinic && <TabsContent value="clinic"><ClinicProfilePanel /></TabsContent>}
+      {canManageClinic && <TabsContent value="clinic"><div className="grid gap-4"><ClinicProfilePanel /><ClinicSiteShortcut /></div></TabsContent>}
       {canManageClinic && <TabsContent value="team"><TeamPanel /></TabsContent>}
       {canManageClinic && <TabsContent value="pix"><PixSettingsPanel /></TabsContent>}
       {canManageClinic && <TabsContent value="messages"><MessageTemplatesPanel /></TabsContent>}

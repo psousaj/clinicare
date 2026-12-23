@@ -22,6 +22,8 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': apiTarget,
         '/public': apiTarget,
+        // Site público da clínica. Um `/c` simples pegaria também `/configuracoes`, `/contratos`…
+        '^/c/': apiTarget,
       },
     },
   };

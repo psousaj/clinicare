@@ -23,16 +23,19 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Repasse por profissional (plano Pró): percentual por pessoa com data de início e valor de cada sessão realizada no mês, sem gerar pagamento.
 - Recibo do pagamento com valor por extenso, em todos os planos.
 - CNPJ, endereço e telefone da clínica editáveis por quem a administra.
-- CRM em Kanban (plano Pró), na API: oportunidades com etapas fixas, ordem definida pelo cartão vizinho, motivo de perda, histórico e conversão em paciente que reaproveita o cadastro existente. A exportação dos dados do paciente passa a incluir as oportunidades ligadas a ele.
-- Radar de recuperação (plano Pró), na API: risco de falta, orçamento parado, retorno vencido e saldo em aberto, com o que foi chamado, recuperado ou dispensado e o valor recuperado no mês. Procedimentos ganham o intervalo de retorno em dias, e a exportação dos dados do paciente inclui as ações do radar.
+- CRM em Kanban (plano Pró), em Oportunidades: quadro para arrastar ou mover pelo menu, com etapas fixas, ordem definida pelo cartão vizinho, motivo de perda, histórico e conversão em paciente que reaproveita o cadastro existente. A exportação dos dados do paciente passa a incluir as oportunidades ligadas a ele.
+- Radar de recuperação (plano Pró): risco de falta, orçamento parado, retorno vencido e saldo em aberto, com o que foi chamado, recuperado ou dispensado e o valor recuperado no mês. Procedimentos ganham o intervalo de retorno em dias, e a exportação dos dados do paciente inclui as ações do radar.
 - Chamados recentes no radar: quem foi chamado nos últimos 30 dias e já saiu das listas continua à mão para marcar o recuperado ou dispensar.
-- Painel do dia, na API: agenda de hoje com quem atende e a confirmação do paciente, recebido e a receber do dia e o que fazer agora, cada pessoa vendo só o que o seu acesso alcança.
-- Site da clínica (plano Pró), na API e na página pública: endereço próprio em `/c/…`, procedimentos, até 8 fotos sem metadados, prévia antes de publicar e formulário “Tenho interesse” que funciona sem JavaScript e cria uma oportunidade no CRM.
-- Mapa de aplicações (plano Pró), na API: onde foi aplicado, qual produto e quanto em cada atendimento, com totais por produto e unidade, lista de produtos da clínica e o mapa da sessão anterior. Aparece no histórico do paciente e na exportação dos dados dele; a recepção não vê, e sem o recurso os mapas já feitos ficam só para leitura.
+- Painel do dia na tela inicial: agenda de hoje com quem atende e a confirmação do paciente, recebido e a receber do dia e o que fazer agora, cada pessoa vendo só o que o seu acesso alcança.
+- Site da clínica (plano Pró), com editor e prévia: endereço próprio em `/c/…`, procedimentos, seis paletas de cor, até 8 fotos sem metadados e formulário “Tenho interesse” que funciona sem JavaScript e cria uma oportunidade no CRM.
+- Mapa de aplicações (plano Pró), em cinco desenhos na tela do atendimento: onde foi aplicado, qual produto e quanto em cada atendimento, com totais por produto e unidade, lista de produtos da clínica e o mapa da sessão anterior. Aparece no histórico do paciente e na exportação dos dados dele; a recepção não vê, e sem o recurso os mapas já feitos ficam só para leitura.
 - Atualização sobre banco em uso: a migration espera pouco por cada trava, tenta de novo e, se não conseguir, a API não sobe e o banco fica como estava. A 1.x deve ser parada, com backup, antes de subir a 2.0.
 - Limites de acesso por IP no site público, retirada dos metadados também da logo e da foto de perfil, e arquivos acima de 50 MB listados, com o motivo, em vez de entrarem na exportação de dados do paciente.
 
 ### Alterado
+- A tela inicial mostra o que fazer hoje, no lugar dos contadores, da busca de pacientes e do painel de assinaturas.
+- O menu lateral põe o uso diário primeiro e agrupa Cadastros e Clínica; no celular, a barra leva também a Oportunidades e Financeiro, conforme o acesso.
+- Sair da conta com alterações por salvar pede confirmação.
 - Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.
 - Criar acompanhamento com contrato a gerar sem perfil profissional é recusado na hora, em vez de deixar o contrato com falha.
 - O estado da conta e a conclusão do cadastro devolvem da clínica apenas o identificador e o nome.

@@ -5,6 +5,7 @@
 export const IMAGE_ACCEPT = 'image/png,image/jpeg,image/webp';
 export const PHOTO_SIDE = 512;
 export const LOGO_MAX_SIDE = 1024;
+export const SITE_PHOTO_MAX_SIDE = 1600;
 /** Limite da API para o arquivo enviado. */
 export const MAX_UPLOAD_BYTES = 2_000_000;
 /** Acima disto a página nem abre o arquivo: decodificar custaria memória demais num celular. */
@@ -15,7 +16,9 @@ const WORKING_SIDE = 2048;
 const HEADER_BYTES = 1 << 20;
 
 /** Recusa com texto pronto para mostrar à pessoa. */
-export class ImageFileError extends Error {}
+export class ImageFileError extends Error {
+  constructor(message: string, readonly reason?: 'heic') { super(message); }
+}
 
 type Size = { width: number; height: number };
 const FORMATS_HINT = 'Escolha uma imagem PNG, JPEG ou WebP.';
@@ -65,11 +68,12 @@ function blankCanvas(width: number, height: number) {
   return { canvas, context };
 }
 
-/** Cópia que cabe em `side`, mantendo proporção e transparência. Nunca amplia. */
-function scaledCopy(source: CanvasImageSource & Size, side: number) {
+/** Cópia que cabe em `side`, mantendo proporção e transparência (ou sobre `background`). Nunca amplia. */
+function scaledCopy(source: CanvasImageSource & Size, side: number, background?: string) {
   const scale = Math.min(1, side / Math.max(source.width, source.height));
   const width = Math.max(1, Math.round(source.width * scale)), height = Math.max(1, Math.round(source.height * scale));
   const { canvas, context } = blankCanvas(width, height);
+  if (background) { context.fillStyle = background; context.fillRect(0, 0, width, height); }
   context.drawImage(source, 0, 0, width, height);
   return canvas;
 }
@@ -81,7 +85,7 @@ export async function openImage(file: Blob): Promise<HTMLCanvasElement> {
   // Raro: metadados maiores que o trecho lido empurram as dimensões para frente.
   if ('size' in header && !header.size && file.size > HEADER_BYTES) header = readImageHeader(new Uint8Array(await file.arrayBuffer()));
   if (header.format === 'svg') throw new ImageFileError('Arquivos SVG não são aceitos. Exporte a imagem em PNG, que também mantém a transparência.');
-  if (header.format === 'heic') throw new ImageFileError('Fotos HEIC, o formato do iPhone, não são aceitas aqui. Converta para JPEG ou use uma captura de tela da foto.');
+  if (header.format === 'heic') throw new ImageFileError('Fotos HEIC, o formato do iPhone, não são aceitas aqui. Converta para JPEG ou use uma captura de tela da foto.', 'heic');
   if (!('size' in header)) throw new ImageFileError(`Este arquivo não é uma imagem aceita. ${FORMATS_HINT}`);
   if (!header.size?.width || !header.size.height) throw unreadable();
   const { width, height } = header.size;
@@ -140,6 +144,16 @@ export async function exportPhoto(source: HTMLCanvasElement, crop: Crop): Promis
 export async function exportLogo(source: HTMLCanvasElement): Promise<Blob> {
   for (let side = LOGO_MAX_SIDE; ; side = Math.round(side * 0.75)) {
     const blob = await encode(scaledCopy(source, side), 0.95);
+    if (blob.size <= MAX_UPLOAD_BYTES) return blob;
+  }
+}
+
+/** Foto do site da clínica: JPEG, que todo navegador grava e a prévia do link no WhatsApp entende. */
+export async function exportSitePhoto(source: HTMLCanvasElement): Promise<Blob> {
+  for (let side = SITE_PHOTO_MAX_SIDE; ; side = Math.round(side * 0.75)) {
+    const canvas = scaledCopy(source, side, '#fff');
+    const blob = await new Promise<Blob | null>((resolve) => { canvas.toBlob(resolve, 'image/jpeg', 0.85); });
+    if (blob?.type !== 'image/jpeg') throw new ImageFileError('Este navegador não conseguiu preparar a imagem. Tente em outro navegador.');
     if (blob.size <= MAX_UPLOAD_BYTES) return blob;
   }
 }

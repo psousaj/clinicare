@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { centeredCrop, clampCrop, cropSide, exportLogo, exportPhoto, openImage, readImageHeader } from './imageFile';
+import { centeredCrop, clampCrop, cropSide, exportLogo, exportPhoto, exportSitePhoto, openImage, readImageHeader } from './imageFile';
 import { jpegFile, pngBytes, pngFile, stubCanvas } from '../test-images';
 
 const bytes = (...parts: Array<string | number[]>) => new Uint8Array(parts.flatMap((part) => typeof part === 'string' ? [...part].map((char) => char.charCodeAt(0)) : part));
@@ -89,6 +89,16 @@ describe('arquivo enviado', () => {
     const logo = await exportLogo(sourceOf(2048, 2048));
     expect(logo.size).toBe(900_000);
     expect(canvas.encoded.map(({ width }) => width)).toEqual([1024, 768, 576]);
+  });
+
+  it('a foto do site sai em JPEG, com até 1600 px, fundo branco e no limite de 2 MB', async () => {
+    canvas.type = 'image/jpeg';
+    canvas.sizes = [2_400_000, 900_000];
+    expect((await exportSitePhoto(sourceOf(2048, 1536))).type).toBe('image/jpeg');
+    expect(canvas.encoded).toEqual([{ width: 1600, height: 1200 }, { width: 1200, height: 900 }]);
+    expect(canvas.context.fillStyle).toBe('#fff');
+    canvas.type = 'image/png';
+    await expect(exportSitePhoto(sourceOf(10, 10))).rejects.toThrow(/não conseguiu preparar/);
   });
 
   it('aceita o PNG de navegadores que não gravam WebP e recusa qualquer outro formato', async () => {

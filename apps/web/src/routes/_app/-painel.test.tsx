@@ -104,7 +104,7 @@ describe('Navegação', () => {
     const menu = await screen.findByRole('navigation', { name: 'Menu principal' });
     await within(menu).findByRole('link', { name: 'Radar' });
     expect(within(menu).getAllByRole('link').slice(0, 7).map((link) => link.textContent)).toEqual(['Visão geral', 'Pacientes', 'Agenda', 'Oportunidades', 'Radar', 'Financeiro', 'Documentos']);
-    expect(within(within(menu).getByRole('group', { name: 'Clínica' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Planos Clínicare', 'Configurações']);
+    expect(within(within(menu).getByRole('group', { name: 'Clínica' })).getAllByRole('link').map((link) => link.textContent)).toEqual(['Site da clínica', 'Planos Clínicare', 'Configurações']);
     const dock = screen.getByRole('navigation', { name: 'Atalhos principais' });
     expect(within(dock).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Visão geral', 'Pacientes', 'Agenda', 'Oportunidades', 'Financeiro']);
   });

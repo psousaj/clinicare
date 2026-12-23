@@ -22,6 +22,7 @@ import { Route as AppDocumentosRouteImport } from './routes/_app/documentos'
 import { Route as AppOportunidadesRouteImport } from './routes/_app/oportunidades'
 import { Route as AppPlanosSaasRouteImport } from './routes/_app/planos-saas'
 import { Route as AppRadarRouteImport } from './routes/_app/radar'
+import { Route as AppSiteDaClinicaRouteImport } from './routes/_app/site-da-clinica'
 import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
 import { Route as ConfirmarTokenRouteImport } from './routes/confirmar.$token'
 import { Route as ConviteTokenRouteImport } from './routes/convite.$token'
@@ -117,6 +118,11 @@ const AppPlanosSaasRoute = AppPlanosSaasRouteImport.update({
 const AppRadarRoute = AppRadarRouteImport.update({
   id: '/radar',
   path: '/radar',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSiteDaClinicaRoute = AppSiteDaClinicaRouteImport.update({
+  id: '/site-da-clinica',
+  path: '/site-da-clinica',
   getParentRoute: () => AppRoute,
 } as any)
 const AssinaturaTokenRoute = AssinaturaTokenRouteImport.update({
@@ -309,6 +315,7 @@ export interface FileRoutesByFullPath {
   '/oportunidades': typeof AppOportunidadesRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/radar': typeof AppRadarRoute
+  '/site-da-clinica': typeof AppSiteDaClinicaRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
@@ -354,6 +361,7 @@ export interface FileRoutesByTo {
   '/oportunidades': typeof AppOportunidadesRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/radar': typeof AppRadarRoute
+  '/site-da-clinica': typeof AppSiteDaClinicaRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
@@ -402,6 +410,7 @@ export interface FileRoutesById {
   '/_app/oportunidades': typeof AppOportunidadesRoute
   '/_app/planos-saas': typeof AppPlanosSaasRoute
   '/_app/radar': typeof AppRadarRoute
+  '/_app/site-da-clinica': typeof AppSiteDaClinicaRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
@@ -451,6 +460,7 @@ export interface FileRouteTypes {
     | '/oportunidades'
     | '/planos-saas'
     | '/radar'
+    | '/site-da-clinica'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
@@ -496,6 +506,7 @@ export interface FileRouteTypes {
     | '/oportunidades'
     | '/planos-saas'
     | '/radar'
+    | '/site-da-clinica'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
@@ -543,6 +554,7 @@ export interface FileRouteTypes {
     | '/_app/oportunidades'
     | '/_app/planos-saas'
     | '/_app/radar'
+    | '/_app/site-da-clinica'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
@@ -682,6 +694,13 @@ declare module '@tanstack/react-router' {
       path: '/radar'
       fullPath: '/radar'
       preLoaderRoute: typeof AppRadarRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/site-da-clinica': {
+      id: '/_app/site-da-clinica'
+      path: '/site-da-clinica'
+      fullPath: '/site-da-clinica'
+      preLoaderRoute: typeof AppSiteDaClinicaRouteImport
       parentRoute: typeof AppRoute
     }
     '/assinatura/$token': {
@@ -946,6 +965,7 @@ interface AppRouteChildren {
   AppOportunidadesRoute: typeof AppOportunidadesRoute
   AppPlanosSaasRoute: typeof AppPlanosSaasRoute
   AppRadarRoute: typeof AppRadarRoute
+  AppSiteDaClinicaRoute: typeof AppSiteDaClinicaRoute
   AppIndexRoute: typeof AppIndexRoute
   AppContratosContractIdRoute: typeof AppContratosContractIdRoute
   AppContratosNovoRoute: typeof AppContratosNovoRoute
@@ -982,6 +1002,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppOportunidadesRoute: AppOportunidadesRoute,
   AppPlanosSaasRoute: AppPlanosSaasRoute,
   AppRadarRoute: AppRadarRoute,
+  AppSiteDaClinicaRoute: AppSiteDaClinicaRoute,
   AppIndexRoute: AppIndexRoute,
   AppContratosContractIdRoute: AppContratosContractIdRoute,
   AppContratosNovoRoute: AppContratosNovoRoute,
