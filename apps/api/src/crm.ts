@@ -304,6 +304,14 @@ export async function createSiteOpportunity(tenantId: string, body: { name?: unk
   });
 }
 
+/** Interessados do site que ninguém moveu de Novo. */
+export async function countNewSiteOpportunities(tenantId: string) {
+  const [row] = await getDatabase().select({ count: sql<string>`count(*)` }).from(crmOpportunities).where(and(
+    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), eq(crmOpportunities.origin, 'site'), eq(crmOpportunities.stage, 'new'),
+  ));
+  return Number(row!.count);
+}
+
 /** Troca só os campos enviados; `null` limpa. Etapa e paciente têm rotas próprias. */
 export async function updateOpportunity(actor: ClinicSession, id: string, body: unknown) {
   const input = asRecord(body);

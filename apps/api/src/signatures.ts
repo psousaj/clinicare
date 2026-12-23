@@ -631,6 +631,24 @@ export async function listPendingSignatures(tenantId: string) {
   return values.map((row: any) => ({ participantId: row.participant.id, role: row.participant.role, status: row.participant.status, followupId: row.contract.followupId, contractId: row.contract.id, title: row.contract.titleSnapshot, blocking: row.participant.role === 'patient' && row.contract.required, hasSignature: Boolean((row.contract.patientSignedAt ?? row.contract.professionalSignedAt ?? null) || row.contract.status === 'signed' || signedSet.has(row.contract.id)), contractStatus: row.contract.status, patient: { id: row.patient.id, fullName: row.patient.fullName } }));
 }
 
+/**
+ * Contratos esperando o representante da clínica. Mesmo recorte de `listPendingSignatures`, contado no banco: um por
+ * acompanhamento e contrato, ainda que haja mais de uma aplicação.
+ */
+export async function countPendingRepresentativeSignatures(tenantId: string) {
+  const [row] = await getDatabase().select({ count: sql<string>`count(distinct (${followupContracts.followupId}, ${followupContracts.contractId}))` })
+    .from(signatureParticipants)
+    .innerJoin(signatureProcesses, and(eq(signatureProcesses.tenantId, signatureParticipants.tenantId), eq(signatureProcesses.id, signatureParticipants.processId)))
+    .innerJoin(followupContracts, and(eq(followupContracts.tenantId, signatureProcesses.tenantId), eq(followupContracts.id, signatureProcesses.followupContractId)))
+    .innerJoin(followups, and(eq(followups.tenantId, followupContracts.tenantId), eq(followups.id, followupContracts.followupId)))
+    .innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId)))
+    .where(and(
+      eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.role, 'professional'), eq(signatureParticipants.status, 'pending'),
+      eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`,
+    ));
+  return Number(row!.count);
+}
+
 /* ------------------------------------------------------------------ */
 /* Assinatura externa (GOV.BR) — Issue #26                             */
 /*                                                                     */

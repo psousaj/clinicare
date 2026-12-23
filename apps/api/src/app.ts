@@ -40,6 +40,7 @@ import { getCommissionDetail, getCommissionSummary, listCommissionRates, removeC
 import { getReceipt } from './receipts';
 import { convertOpportunity, createOpportunity, deleteOpportunity, getOpportunity, getOpportunityBoard, moveOpportunity, updateOpportunity } from './crm';
 import { getRecovery, recordRecoveryAction, undoRecoveryAction } from './recovery';
+import { getDashboardToday } from './dashboard';
 import { getClinicProfile, updateClinicProfile } from './clinic-profile';
 import { clinicSiteEditor } from './clinic-site-editor';
 import { clinicSitePublic } from './clinic-site-public';
@@ -336,6 +337,7 @@ export const app = new Hono()
     await requireOfferMutationCapability(tenantId, body.followupId);
     return c.json(await createPixCharge(tenantId, body.followupId, body.amountCents));
   })
+  .get('/api/dashboard/today', async (c) => { noStore(c); return c.json(await getDashboardToday(clinicSession(c))); })
   .get('/api/crm/recovery', async (c) => c.json(await getRecovery(authTenant(c), c.req.query('limit'))))
   .post('/api/crm/recovery/actions', async (c) => {
     const result = await recordRecoveryAction(clinicSession(c), await c.req.json().catch(() => null));

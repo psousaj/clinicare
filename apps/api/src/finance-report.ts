@@ -1,5 +1,5 @@
 // Relatório mensal (spec 2.0, bloco E), por mês civil no fuso da clínica. Cálculo puro: o "agora" vem de quem chama.
-import { civilDateOf } from './civil-date';
+import { civilDateOf, civilDayStart } from './civil-date';
 
 /** Intervalo de datas civis AAAA-MM-DD, com as duas pontas incluídas. */
 export type CivilPeriod = { from: string; to: string };
@@ -32,20 +32,7 @@ const wholeMonth = (month: string): CivilPeriod => ({
   to: new Date(Date.parse(`${shiftMonth(month, 1)}-01T00:00:00Z`) - 24 * HOUR).toISOString().slice(0, 10),
 });
 
-// Primeiro instante do mês no fuso da clínica. Busca pelo dia civil em vez de somar um deslocamento fixo,
-// porque o horário de verão muda o deslocamento e pode até pular a meia-noite.
-function monthStart(month: string) {
-  const first = `${month}-01`;
-  const utcMidnight = Date.parse(`${first}T00:00:00Z`);
-  let before = utcMidnight - 36 * HOUR;
-  let after = utcMidnight + 36 * HOUR;
-  while (after - before > 1) {
-    const middle = Math.floor((before + after) / 2);
-    if (civilDateOf(new Date(middle)) < first) before = middle;
-    else after = middle;
-  }
-  return new Date(after);
-}
+const monthStart = (month: string) => civilDayStart(`${month}-01`);
 
 /** Instantes do mês para consulta ao banco: `start` incluído, `end` excluído. */
 export function monthBoundsUtc(month: string) {

@@ -14,5 +14,20 @@ function dateFormat(timeZone: string) {
 export const civilDateOf = (instant: Date) => dateFormat(clinicTimeZone()).format(instant);
 /** O dia civil seguinte a uma data AAAA-MM-DD. */
 export const nextCivilDate = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+/**
+ * Primeiro instante de um dia civil da clínica. Busca pelo dia em vez de somar um deslocamento fixo, porque o
+ * horário de verão muda o deslocamento e pode até pular a meia-noite.
+ */
+export function civilDayStart(date: string) {
+  const utcMidnight = Date.parse(`${date}T00:00:00Z`);
+  let before = utcMidnight - 36 * 3_600_000;
+  let after = utcMidnight + 36 * 3_600_000;
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2);
+    if (civilDateOf(new Date(middle)) < date) before = middle;
+    else after = middle;
+  }
+  return new Date(after);
+}
 /** Hora (HH:mm) de um instante no fuso da clínica. */
 export const civilTimeOf = (instant: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: clinicTimeZone(), hour: '2-digit', minute: '2-digit' }).format(instant);

@@ -123,6 +123,13 @@ export async function openExpenseTotals(tenantId: string) {
   return { count: Number(row!.count), amountCents: Number(row!.amountCents), overdueCount: Number(row!.overdueCount), overdueCents: Number(row!.overdueCents) };
 }
 
+/** Contas em aberto já vencidas ou que vencem no dia. */
+export async function countExpensesDue(tenantId: string, date: string) {
+  const [row] = await getDatabase().select({ count: sql<string>`count(*)` }).from(clinicExpenses)
+    .where(and(eq(clinicExpenses.tenantId, tenantId), isNull(clinicExpenses.deletedAt), isNull(clinicExpenses.paidOn), lte(clinicExpenses.dueOn, date)));
+  return Number(row!.count);
+}
+
 export async function createExpense(actor: ClinicSession, body: unknown) {
   const { description, ...fields } = parseFields(body);
   const input = (body ?? {}) as Record<string, unknown>;

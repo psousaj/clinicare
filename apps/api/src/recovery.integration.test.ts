@@ -109,6 +109,12 @@ const keysAt = async (tenantId: string, type: string, now: Date) => keysOf(await
 const act = (headers: Headers_, key: string, action: string, valueCents?: number) =>
   call(headers, 'POST', ACTIONS, { key, action, ...(valueCents === undefined ? {} : { valueCents }) });
 const undo = (headers: Headers_, id: string) => call(headers, 'DELETE', `${ACTIONS}/${id}`);
+/** Marca pelos chamados recentes, para a ocorrência do contato. */
+const close = (headers: Headers_, key: string, contactId: string, action: string, valueCents?: number) =>
+  call(headers, 'POST', ACTIONS, { key, action, contactId, ...(valueCents === undefined ? {} : { valueCents }) });
+const recentKeys = (body: any) => body.recentContacts.items.map((item: any) => item.key);
+const moveAppointment = (id: string, startsAt: Date) => getDatabase().update(appointments)
+  .set({ startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), status: 'rescheduled' }).where(eq(appointments.id, id));
 const actionsOf = (tenantId: string) => getDatabase().select().from(recoveryActions)
   .where(eq(recoveryActions.tenantId, tenantId)).orderBy(asc(recoveryActions.createdAt));
 
@@ -410,6 +416,122 @@ integration('Radar de recuperação com PostgreSQL', () => {
     await attend(own.tenantId, returning, procedureId, noon(0));
     expect((await act(own.headers(), keys.overdue_return, 'recovered', 15_000)).status).toBe(201);
     expect(await keysAt(own.tenantId, 'overdue_return', later(40))).toEqual([keys.overdue_return]);
+  });
+
+  it('guarda nos chamados recentes quem saiu das listas depois do contato, sem repetir quem continua nelas', async () => {
+    const world = await seeded('recent');
+    const { own, keys, returning, debtor, followupId, appointmentId, opportunityId, procedureId } = world;
+    const headers = own.headers();
+    const contacts: Record<string, string> = {};
+    for (const [type, key] of Object.entries(keys)) contacts[type] = (await act(headers, key, 'contacted')).body.id;
+    // Enquanto o item está na lista, o contato aparece só nela.
+    expect((await radar(headers)).recentContacts).toEqual({ total: 0, items: [] });
+
+    // Foi atendida, fechou o orçamento, agendou o retorno e pagou.
+    await getDatabase().update(appointments).set({ status: 'confirmed' }).where(eq(appointments.id, appointmentId));
+    await getDatabase().update(crmOpportunities).set({ stage: 'won' }).where(eq(crmOpportunities.id, opportunityId));
+    await schedule(own.tenantId, returning, noon(10));
+    await pay(own.tenantId, followupId, 40_000);
+
+    const body = await radar(headers);
+    expect(body.lists.map((list: any) => list.total)).toEqual([0, 0, 0, 0]);
+    expect(body.recentContacts.total).toBe(4);
+    // Do contato mais novo para o mais antigo, no formato dos itens das listas.
+    expect(body.recentContacts.items).toEqual([
+      expect.objectContaining({
+        type: 'open_balance', key: keys.open_balance, contactId: contacts.open_balance, followupId, valueCents: null,
+        person: { name: 'Davi Devedor', patientId: debtor, opportunityId: null }, referenceDate: civilDateOf(noon(-2)),
+        message: { templateKind: 'charge', amountCents: null },
+        lastAction: expect.objectContaining({ id: contacts.open_balance, action: 'contacted', actor: expect.objectContaining({ name: 'Integration Administrator' }) }),
+      }),
+      expect.objectContaining({
+        type: 'overdue_return', key: keys.overdue_return, contactId: contacts.overdue_return, procedureId, valueCents: 15_000,
+        referenceDate: civilDateOf(noon(-45)), dueOn: civilDateOf(noon(-15)), message: { templateKind: 'return' },
+      }),
+      expect.objectContaining({
+        type: 'stale_quote', key: keys.stale_quote, contactId: contacts.stale_quote, opportunityId, valueCents: 80_000,
+        phone: '85977770000', referenceDate: civilDateOf(noon(-10)),
+      }),
+      expect.objectContaining({
+        type: 'no_show_risk', key: keys.no_show_risk, contactId: contacts.no_show_risk, appointmentId, valueCents: null,
+        referenceDate: civilDateOf(noon(1)), procedureNames: ['Limpeza de pele'],
+      }),
+    ]);
+    const limited = (await radar(headers, '?limit=1')).recentContacts;
+    expect([limited.total, limited.items.map((item: any) => item.type)]).toEqual([4, ['open_balance']]);
+
+    // O contato vale 30 dias civis.
+    expect((await getRecovery(own.tenantId, undefined, later(29))).recentContacts.total).toBeGreaterThan(0);
+    expect((await getRecovery(own.tenantId, undefined, later(30))).recentContacts).toEqual({ total: 0, items: [] });
+
+    // Cada desfecho tira o item dos chamados recentes; desfazer o devolve.
+    const recovered = await close(headers, keys.open_balance, contacts.open_balance!, 'recovered', 40_000);
+    expect(recovered).toMatchObject({ status: 201, body: { action: 'recovered', valueCents: 40_000 } });
+    expect(await close(headers, keys.open_balance, contacts.open_balance!, 'recovered', 40_000)).toMatchObject({ status: 200, body: { id: recovered.body.id } });
+    expect((await close(headers, keys.no_show_risk, contacts.no_show_risk!, 'dismissed')).status).toBe(201);
+    let after = await radar(headers);
+    expect(recentKeys(after)).toEqual([keys.overdue_return, keys.stale_quote]);
+    expect(after.recovered).toMatchObject({ count: 1, valueCents: 40_000 });
+    // Um contato novo sobre o que já foi recuperado não o devolve.
+    expect((await act(headers, keys.open_balance, 'contacted')).status).toBe(201);
+    expect((await radar(headers)).recentContacts.total).toBe(2);
+    await getDatabase().delete(recoveryActions).where(and(eq(recoveryActions.itemKey, keys.open_balance), eq(recoveryActions.action, 'contacted'), eq(recoveryActions.tenantId, own.tenantId)));
+    expect((await undo(headers, recovered.body.id)).status).toBe(200);
+    expect((await radar(headers)).recentContacts.total).toBe(2);
+
+    // Paciente desativado, oportunidade excluída e funil fora do plano não voltam por aqui.
+    await deactivate(returning);
+    expect(recentKeys(await radar(headers))).toEqual([keys.stale_quote]);
+    await getDatabase().insert(clinicEntitlements).values({ tenantId: own.tenantId, featureId: 'crm.pipeline', mode: 'revoke', reason: 'Teste', createdByAdminId: adminId });
+    expect((await radar(headers)).recentContacts.total).toBe(0);
+    await getDatabase().delete(clinicEntitlements).where(eq(clinicEntitlements.tenantId, own.tenantId));
+    await getDatabase().update(crmOpportunities).set({ deletedAt: new Date() }).where(eq(crmOpportunities.id, opportunityId));
+    expect((await radar(headers)).recentContacts.total).toBe(0);
+  });
+
+  it('marca pelos chamados recentes a ocorrência em que a pessoa foi chamada, não a nova', async () => {
+    const { own, keys, returning, procedureId, appointmentId } = await seeded('recent-cycle');
+    const headers = own.headers();
+    const noShow = (await act(headers, keys.no_show_risk, 'contacted')).body.id;
+    const overdue = (await act(headers, keys.overdue_return, 'contacted')).body.id;
+
+    // Remarcou dentro do mesmo dia e, no outro caso, houve um atendimento que também já venceu: ocorrências novas.
+    await moveAppointment(appointmentId, new Date(noon(1).getTime() + 3_600_000));
+    await attend(own.tenantId, returning, procedureId, noon(-33));
+    let body = await radar(headers);
+    expect([keysOf(body, 'no_show_risk'), keysOf(body, 'overdue_return'), body.recentContacts.total]).toEqual([[keys.no_show_risk], [keys.overdue_return], 0]);
+
+    // A tela ainda tinha o contato antigo: o recuperado é dele, e as ocorrências novas continuam na lista.
+    expect((await close(headers, keys.no_show_risk, noShow, 'recovered', 1_000)).status).toBe(201);
+    expect((await close(headers, keys.overdue_return, overdue, 'recovered', 2_000)).status).toBe(201);
+    body = await radar(headers);
+    expect([keysOf(body, 'no_show_risk'), keysOf(body, 'overdue_return')]).toEqual([[keys.no_show_risk], [keys.overdue_return]]);
+    expect(body.recovered).toMatchObject({ count: 2, valueCents: 3_000 });
+    // Pela lista, marcar vale para a ocorrência atual.
+    expect((await act(headers, keys.overdue_return, 'recovered', 5_000)).status).toBe(201);
+    expect(keysOf(await radar(headers), 'overdue_return')).toEqual([]);
+  });
+
+  it('recusa um contato que não é do item, da clínica ou vigente', async () => {
+    const { own, keys } = await seeded('recent-refused');
+    const other = await seeded('recent-other');
+    const headers = own.headers();
+    const contact = (await act(headers, keys.open_balance, 'contacted')).body.id;
+    const dismissed = (await act(headers, keys.overdue_return, 'dismissed')).body.id;
+    const foreign = (await act(other.own.headers(), other.keys.open_balance, 'contacted')).body.id;
+
+    for (const [key, contactId, action] of [[keys.open_balance, 'abc', 'dismissed'], [keys.open_balance, contact, 'contacted']] as const) {
+      expect(await close(headers, key, contactId, action)).toMatchObject({ status: 400, body: { code: 'RECOVERY_CONTACT_INVALID' } });
+    }
+    for (const [key, contactId] of [
+      [keys.open_balance, crypto.randomUUID()], [keys.stale_quote, contact], [keys.overdue_return, dismissed],
+      [keys.open_balance, foreign], [other.keys.open_balance, foreign],
+    ] as const) {
+      expect({ key, ...await close(headers, key, contactId, 'dismissed') }).toMatchObject({ key, status: 404, body: { code: 'RECOVERY_CONTACT_NOT_FOUND' } });
+    }
+    await undo(headers, contact);
+    expect((await close(headers, keys.open_balance, contact, 'dismissed')).status).toBe(404);
+    expect((await actionsOf(own.tenantId)).map((row) => row.action).sort()).toEqual(['contacted', 'dismissed']);
   });
 
   it('conta o mês no fuso da clínica', async () => {

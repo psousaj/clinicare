@@ -450,6 +450,14 @@ _Avoid_: régua de cobrança, campanha, fila de tarefas
 O que a equipe registrou sobre um item do radar: chamado, recuperado (com o valor) ou dispensado. Dispensado some por 30 dias; recuperado sai até a situação acontecer de novo, e é o que soma no valor recuperado do mês. Só a última ação de um item se desfaz.
 _Avoid_: tarefa, baixa (o pagamento continua sendo registrado no acompanhamento), envio (a mensagem sai pelo WhatsApp da pessoa)
 
+**Chamados recentes**:
+Itens do radar cuja última ação é chamado, feito nos últimos 30 dias, e que já saíram das listas porque a pessoa agendou, pagou ou confirmou. É onde a clínica marca o recuperado ou dispensa depois; o que for marcado ali vale para a ocorrência em que a pessoa foi chamada.
+_Avoid_: quinta lista, histórico de contatos
+
+**Painel do dia**:
+A tela inicial: a agenda de hoje, o dinheiro do dia e o **que fazer agora**, no dia civil da clínica. Cada pessoa recebe só o que o seu acesso alcança: recebido hoje e somas são totais da clínica e ficam com o administrador; a lista de quem foi atendido hoje e deve fica com quem cobra. O que não pôde ser lido é avisado, nunca mostrado como zero.
+_Avoid_: dashboard, visão geral, relatório (o financeiro é outra coisa)
+
 ## Site da clínica
 
 **Site da clínica**:

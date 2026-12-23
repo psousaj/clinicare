@@ -1,6 +1,7 @@
 /**
  * Radar de recuperação (ADR 0015): quatro listas calculadas na leitura, sem job. Só o que a equipe fez com um item é
  * gravado. A resposta não leva observação nem dado de atendimento: do procedimento, só o nome, como na agenda.
+ * Quem foi chamado e já saiu das listas continua à mão em `recentContacts`, pelas mesmas consultas.
  */
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import {
@@ -27,9 +28,12 @@ export type RecoveryActionKind = (typeof RECOVERY_ACTIONS)[number];
 
 const STALE_QUOTE_DAYS = 3;
 const DISMISS_DAYS = 30;
+/** Dias civis em que um contato sem desfecho fica nos chamados recentes. */
+const CONTACT_DAYS = 30;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
 const MAX_VALUE_CENTS = 2_147_483_647;
+const NO_LIMIT = 2_147_483_647;
 /** Situações em que o agendamento ainda vai acontecer. */
 const OPEN = ['planned', 'rescheduled'];
 
@@ -44,6 +48,7 @@ const itemNotFound = () => notFound('Item do radar não encontrado.', 'RECOVERY_
 // Datas de negócio no fuso da clínica
 
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+const dueOn = (visitDate: string, intervalDays: number | null) => (intervalDays === null ? null : addDays(visitDate, intervalDays));
 /** Primeiro instante de um dia civil da clínica, calculado pelo banco. */
 const startOfDay = (date: string | SQL) => sql`((${date})::date::timestamp at time zone ${clinicTimeZone()})`;
 
@@ -71,23 +76,35 @@ function revealPatientPhone(tenantId: string, patientId: string, row: PatientPho
 }
 
 type Message = { templateKind: MessageTemplateKind; date?: string; time?: string; amountCents?: number | null };
-type Item = {
-  key: string;
+type ItemBody = {
   person: { name: string; patientId: string | null; opportunityId: string | null };
   phone: string | null;
   referenceDate: string;
   valueCents: number | null;
   message: Message;
 } & Record<string, unknown>;
+type Item = ItemBody & { key: string };
 
-type Scope = { tx: Executor; tenantId: string; now: Date; today: string; limit: number };
-/** `count` é o total da lista; `items` decifra o telefone só quando pedido, o que as contagens não fazem. */
-type ListResult = { count: number; items: () => Item[] } & Record<string, unknown>;
+type Scope = {
+  tx: Executor; tenantId: string; now: Date; today: string; limit: number;
+  /** Restringe aos registros destas chaves (os ids de cada uma). */
+  among?: Array<[string, string]>;
+  /** Traz os registros sem exigir que ainda estejam na situação da lista: é o item de quem já saiu dela. */
+  departed?: boolean;
+};
+/** `count` é o total da lista; `item` decifra o telefone só quando chamado, o que as contagens não fazem. */
+type ListResult = { count: number; entries: Array<{ key: string; item: () => Item }> } & Record<string, unknown>;
 
-const listed = <Row extends { total: string }>(rows: Row[], map: (row: Row) => Item) => ({ count: Number(rows[0]?.total ?? 0), items: () => rows.map(map) });
+const listed = <Row extends { total: string }>(rows: Row[], keyOf: (row: Row) => string, map: (row: Row) => ItemBody) => ({
+  count: Number(rows[0]?.total ?? 0),
+  entries: rows.map((row) => {
+    const key = keyOf(row);
+    return { key, item: (): Item => ({ key, ...map(row) }) };
+  }),
+});
 
 /** Agendamentos do dia a confirmar sem a confirmação do paciente, com quem já faltou primeiro. */
-async function noShowRisk({ tx, tenantId, now, today, limit }: Scope): Promise<ListResult> {
+async function noShowRisk({ tx, tenantId, now, today, limit, among, departed }: Scope): Promise<ListResult> {
   const { date, isTomorrow } = await confirmationDay(tenantId, now, tx);
   const previousNoShows = sql<number>`(select count(*)::int from appointments missed where missed.tenant_id = appointments.tenant_id
     and missed.patient_id = appointments.patient_id and missed.status = 'no_show' and missed.deleted_at is null)`;
@@ -102,17 +119,20 @@ async function noShowRisk({ tx, tenantId, now, today, limit }: Scope): Promise<L
   }).from(appointments)
     .innerJoin(patients, and(eq(patients.tenantId, appointments.tenantId), eq(patients.id, appointments.patientId), isNull(patients.deletedAt)))
     .where(and(
-      eq(appointments.tenantId, tenantId), isNull(appointments.deletedAt), inArray(appointments.status, OPEN), gte(appointments.startsAt, now),
-      sql`${appointments.startsAt} >= ${startOfDay(date)}`, sql`${appointments.startsAt} < ${startOfDay(nextCivilDate(date))}`,
-      sql`not exists (select 1 from appointment_confirmations c where c.tenant_id = appointments.tenant_id and c.appointment_id = appointments.id
-        and c.revoked_at is null and c.confirmed_at is not null and c.expires_at = appointments.starts_at)`,
-      stillOpen(tenantId, sql`'no_show_risk:' || ${appointments.id}::text`, appointmentCycle, today),
+      eq(appointments.tenantId, tenantId), isNull(appointments.deletedAt),
+      among && inArray(appointments.id, among.map(([id]) => id)),
+      ...(departed ? [] : [
+        inArray(appointments.status, OPEN), gte(appointments.startsAt, now),
+        sql`${appointments.startsAt} >= ${startOfDay(date)}`, sql`${appointments.startsAt} < ${startOfDay(nextCivilDate(date))}`,
+        sql`not exists (select 1 from appointment_confirmations c where c.tenant_id = appointments.tenant_id and c.appointment_id = appointments.id
+          and c.revoked_at is null and c.confirmed_at is not null and c.expires_at = appointments.starts_at)`,
+        stillOpen(tenantId, sql`'no_show_risk:' || ${appointments.id}::text`, appointmentCycle, today),
+      ]),
     ))
     .orderBy(desc(previousNoShows), asc(appointments.startsAt), asc(appointments.id)).limit(limit);
   return {
     confirmationDay: { date, isTomorrow },
-    ...listed(rows, (row) => ({
-      key: `no_show_risk:${row.id}`,
+    ...listed(rows, (row) => `no_show_risk:${row.id}`, (row) => ({
       person: { name: row.name, patientId: row.patientId, opportunityId: null },
       phone: revealPatientPhone(tenantId, row.patientId, row),
       referenceDate: civilDateOf(row.startsAt),
@@ -124,21 +144,23 @@ async function noShowRisk({ tx, tenantId, now, today, limit }: Scope): Promise<L
 }
 
 /** Oportunidades em orçamento sem movimento há 3 dias civis ou mais. */
-async function staleQuotes({ tx, tenantId, today, limit }: Scope): Promise<ListResult> {
+async function staleQuotes({ tx, tenantId, today, limit, among, departed }: Scope): Promise<ListResult> {
   const rows = await tx.select({
     total, opportunity: crmOpportunities, procedureName: procedures.name, patientId: patients.id, ...patientPhone,
   }).from(crmOpportunities)
     .leftJoin(patients, and(eq(patients.tenantId, crmOpportunities.tenantId), eq(patients.id, crmOpportunities.patientId)))
     .leftJoin(procedures, and(eq(procedures.tenantId, crmOpportunities.tenantId), eq(procedures.id, crmOpportunities.procedureId)))
     .where(and(
-      eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), eq(crmOpportunities.stage, 'quote'),
-      sql`${crmOpportunities.lastMovedAt} < ${startOfDay(addDays(today, 1 - STALE_QUOTE_DAYS))}`,
-      isNull(patients.deletedAt),
-      stillOpen(tenantId, sql`'stale_quote:' || ${crmOpportunities.id}::text`, quoteCycle, today),
+      eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), isNull(patients.deletedAt),
+      among && inArray(crmOpportunities.id, among.map(([id]) => id)),
+      ...(departed ? [] : [
+        eq(crmOpportunities.stage, 'quote'),
+        sql`${crmOpportunities.lastMovedAt} < ${startOfDay(addDays(today, 1 - STALE_QUOTE_DAYS))}`,
+        stillOpen(tenantId, sql`'stale_quote:' || ${crmOpportunities.id}::text`, quoteCycle, today),
+      ]),
     ))
     .orderBy(asc(crmOpportunities.lastMovedAt), asc(crmOpportunities.id)).limit(limit);
-  return listed(rows, ({ opportunity, ...row }) => ({
-    key: `stale_quote:${opportunity.id}`,
+  return listed(rows, ({ opportunity }) => `stale_quote:${opportunity.id}`, ({ opportunity, ...row }) => ({
     person: { name: opportunity.name, patientId: opportunity.patientId, opportunityId: opportunity.id },
     phone: revealOpportunityField(opportunity, 'phone') ?? (row.patientId ? revealPatientPhone(tenantId, row.patientId, row as PatientPhone) : null),
     referenceDate: civilDateOf(opportunity.lastMovedAt),
@@ -152,7 +174,7 @@ async function staleQuotes({ tx, tenantId, today, limit }: Scope): Promise<ListR
  * Por paciente e procedimento, o último atendimento realizado há mais dias que o intervalo de retorno, sem nenhum
  * agendamento em aberto de hoje em diante. O valor é o preço de catálogo da sessão.
  */
-async function overdueReturns({ tx, tenantId, today, limit }: Scope): Promise<ListResult> {
+async function overdueReturns({ tx, tenantId, today, limit, among, departed }: Scope): Promise<ListResult> {
   const visit = tx.selectDistinctOn([attendances.patientId, attendances.procedureId], {
     id: attendances.id, patientId: attendances.patientId, procedureId: attendances.procedureId, performedAt: attendances.performedAt,
   }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed')))
@@ -161,30 +183,35 @@ async function overdueReturns({ tx, tenantId, today, limit }: Scope): Promise<Li
     total, performedAt: visit.performedAt, patientId: patients.id, name: patients.fullName, ...patientPhone,
     procedureId: procedures.id, procedureName: procedures.name, priceCents: procedures.priceCents, intervalDays: procedures.returnIntervalDays,
   }).from(visit)
-    .innerJoin(procedures, and(eq(procedures.tenantId, tenantId), eq(procedures.id, visit.procedureId), isNotNull(procedures.returnIntervalDays), eq(procedures.active, true)))
+    .innerJoin(procedures, and(
+      eq(procedures.tenantId, tenantId), eq(procedures.id, visit.procedureId),
+      ...(departed ? [] : [isNotNull(procedures.returnIntervalDays), eq(procedures.active, true)]),
+    ))
     .innerJoin(patients, and(eq(patients.tenantId, tenantId), eq(patients.id, visit.patientId), isNull(patients.deletedAt)))
     .where(and(
-      // Passaram mais dias civis que o intervalo.
-      sql`${visit.performedAt} < ${startOfDay(sql`${today}::date - ${procedures.returnIntervalDays}`)}`,
-      sql`not exists (select 1 from appointments next where next.tenant_id = ${tenantId} and next.patient_id = patients.id
-        and next.deleted_at is null and next.status in ('planned', 'confirmed', 'rescheduled') and next.starts_at >= ${startOfDay(today)})`,
-      stillOpen(tenantId, sql`'overdue_return:' || patients.id::text || ':' || procedures.id::text`, sql`${visit.id}::text`, today),
+      among && inArray(patients.id, among.map(([patientId]) => patientId)),
+      ...(departed ? [] : [
+        // Passaram mais dias civis que o intervalo.
+        sql`${visit.performedAt} < ${startOfDay(sql`${today}::date - ${procedures.returnIntervalDays}`)}`,
+        sql`not exists (select 1 from appointments next where next.tenant_id = ${tenantId} and next.patient_id = patients.id
+          and next.deleted_at is null and next.status in ('planned', 'confirmed', 'rescheduled') and next.starts_at >= ${startOfDay(today)})`,
+        stillOpen(tenantId, sql`'overdue_return:' || patients.id::text || ':' || procedures.id::text`, sql`${visit.id}::text`, today),
+      ]),
     ))
     .orderBy(sql`${visit.performedAt} + make_interval(days => ${procedures.returnIntervalDays})`, asc(patients.id), asc(procedures.id)).limit(limit);
-  return listed(rows, (row) => ({
-    key: `overdue_return:${row.patientId}:${row.procedureId}`,
+  return listed(rows, (row) => `overdue_return:${row.patientId}:${row.procedureId}`, (row) => ({
     person: { name: row.name, patientId: row.patientId, opportunityId: null },
     phone: revealPatientPhone(tenantId, row.patientId, row),
     referenceDate: civilDateOf(row.performedAt),
     valueCents: row.priceCents || null,
     message: { templateKind: 'return' },
     procedureId: row.procedureId, procedureName: row.procedureName, intervalDays: row.intervalDays,
-    dueOn: addDays(civilDateOf(row.performedAt), row.intervalDays!),
+    dueOn: dueOn(civilDateOf(row.performedAt), row.intervalDays),
   }));
 }
 
 /** Acompanhamentos não cancelados com sessão realizada e saldo, pela mesma conta do "a receber" do financeiro. */
-async function openBalances({ tx, tenantId, today, limit }: Scope): Promise<ListResult> {
+async function openBalances({ tx, tenantId, today, limit, among, departed }: Scope): Promise<ListResult> {
   const paid = paidByFollowup(tx, tenantId);
   const balance = outstandingCents(paid);
   const session = tx.selectDistinctOn([attendances.followupId], {
@@ -199,17 +226,21 @@ async function openBalances({ tx, tenantId, today, limit }: Scope): Promise<List
     .innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId), isNull(patients.deletedAt)))
     .leftJoin(paid, eq(paid.followupId, followups.id))
     .where(and(
-      eq(followups.tenantId, tenantId), sql`${followups.status} <> 'cancelled'`, sql`${balance} > 0`,
-      stillOpen(tenantId, sql`'open_balance:' || ${followups.id}::text`, sql`${session.id}::text`, today),
+      eq(followups.tenantId, tenantId),
+      among && inArray(followups.id, among.map(([id]) => id)),
+      ...(departed ? [] : [
+        sql`${followups.status} <> 'cancelled'`, sql`${balance} > 0`,
+        stillOpen(tenantId, sql`'open_balance:' || ${followups.id}::text`, sql`${session.id}::text`, today),
+      ]),
     ))
     .orderBy(desc(balance), asc(followups.id)).limit(limit);
-  return listed(rows, (row) => ({
-    key: `open_balance:${row.id}`,
+  return listed(rows, (row) => `open_balance:${row.id}`, (row) => ({
     person: { name: row.name, patientId: row.patientId, opportunityId: null },
     phone: revealPatientPhone(tenantId, row.patientId, row),
     referenceDate: civilDateOf(row.performedAt),
-    valueCents: Number(row.balanceCents),
-    message: { templateKind: 'charge', amountCents: Number(row.balanceCents) },
+    // Quem já quitou não tem valor em jogo.
+    valueCents: Number(row.balanceCents) || null,
+    message: { templateKind: 'charge', amountCents: Number(row.balanceCents) || null },
     followupId: row.id, offerName: row.offerName,
   }));
 }
@@ -218,17 +249,70 @@ const LISTS: Record<RecoveryType, (scope: Scope) => Promise<ListResult>> = {
   no_show_risk: noShowRisk, stale_quote: staleQuotes, overdue_return: overdueReturns, open_balance: openBalances,
 };
 
+type ActionRow = typeof recoveryActions.$inferSelect;
+
+/**
+ * Contatos dos últimos 30 dias sem desfecho cujo item não está mais em nenhuma lista: a pessoa agendou, pagou,
+ * confirmou. Lê na mesma fotografia das listas, para nada aparecer nos dois lugares.
+ */
+async function departedContacts(scope: Scope, types: RecoveryType[]) {
+  const { tx, tenantId, today, limit } = scope;
+  // A última ação vigente, se for contato recente, é também a última dentro da janela.
+  const latest = tx.selectDistinctOn([recoveryActions.itemKey]).from(recoveryActions).where(and(
+    eq(recoveryActions.tenantId, tenantId), isNull(recoveryActions.undoneAt), inArray(recoveryActions.type, types),
+    sql`${recoveryActions.createdAt} >= ${startOfDay(addDays(today, 1 - CONTACT_DAYS))}`,
+  )).orderBy(recoveryActions.itemKey, desc(recoveryActions.createdAt), desc(recoveryActions.id)).as('latest');
+  const contacts: ActionRow[] = await tx.select().from(latest).where(and(
+    eq(latest.action, 'contacted'),
+    sql`not exists (select 1 from recovery_actions done where done.tenant_id = ${tenantId} and done.item_key = ${latest.itemKey}
+      and done.cycle = ${latest.cycle} and done.action = 'recovered' and done.undone_at is null)`,
+  )).orderBy(desc(latest.createdAt), desc(latest.id));
+
+  const items = new Map<string, () => Item>();
+  for (const type of types) {
+    const among = contacts.filter((row) => row.type === type).map((row) => parseKey(row.itemKey).ids);
+    if (!among.length) continue;
+    const all = { ...scope, limit: NO_LIMIT, among };
+    const current = new Set((await LISTS[type](all)).entries.map((entry) => entry.key));
+    for (const { key, item } of (await LISTS[type]({ ...all, departed: true })).entries) if (!current.has(key)) items.set(key, item);
+  }
+  // Registro excluído ou paciente desativado não volta por aqui.
+  const departed = contacts.filter((row) => items.has(row.itemKey));
+  const page = departed.slice(0, limit);
+
+  // A data de referência é a da ocorrência em que a pessoa foi chamada, não a de hoje.
+  const sessionIds = page.filter((row) => row.type === 'overdue_return' || row.type === 'open_balance').map((row) => row.cycle);
+  const sessions = new Map(sessionIds.length
+    ? (await tx.select({ id: attendances.id, performedAt: attendances.performedAt }).from(attendances)
+      .where(and(eq(attendances.tenantId, tenantId), inArray(attendances.id, sessionIds)))).map((row) => [row.id, row.performedAt])
+    : []);
+
+  return {
+    total: departed.length,
+    page: page.map((contact) => ({
+      contact,
+      item: (): Item => {
+        const item = items.get(contact.itemKey)!();
+        const session = contact.type === 'no_show_risk' || contact.type === 'stale_quote' ? new Date(Number(contact.cycle) * 1000) : sessions.get(contact.cycle);
+        const referenceDate = session ? civilDateOf(session) : item.referenceDate;
+        return { ...item, referenceDate, ...('dueOn' in item ? { dueOn: dueOn(referenceDate, item.intervalDays as number | null) } : {}) };
+      },
+    })),
+  };
+}
+
 /** Uma fotografia do banco, em série na mesma conexão. Sem `crm.pipeline`, o orçamento parado não é lido. */
-async function readLists(tenantId: string, now: Date, limit: number) {
+async function readRadar(tenantId: string, now: Date, limit: number, withContacts = false) {
   const pipeline = await hasEntitlement(tenantId, 'crm.pipeline');
+  const types = RECOVERY_TYPES.filter((type) => type !== 'stale_quote' || pipeline);
   return getDatabase().transaction(async (tx) => {
     const scope = { tx, tenantId, now, today: civilDateOf(now), limit };
     const lists: Array<{ type: RecoveryType; available: boolean; result: ListResult | null }> = [];
     for (const type of RECOVERY_TYPES) {
-      const available = type !== 'stale_quote' || pipeline;
+      const available = types.includes(type);
       lists.push({ type, available, result: available ? await LISTS[type](scope) : null });
     }
-    return lists;
+    return { lists, contacts: withContacts ? await departedContacts(scope, types) : { total: 0, page: [] } };
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }
 
@@ -238,7 +322,7 @@ async function readLists(tenantId: string, now: Date, limit: number) {
  */
 export async function getRecoveryCounts(tenantId: string, now = new Date()): Promise<Record<RecoveryType, number | null> | null> {
   if (!(await hasEntitlement(tenantId, 'crm.recovery'))) return null;
-  const lists = await readLists(tenantId, now, 1);
+  const { lists } = await readRadar(tenantId, now, 1);
   return Object.fromEntries(lists.map(({ type, result }) => [type, result?.count ?? null])) as Record<RecoveryType, number | null>;
 }
 
@@ -254,6 +338,11 @@ async function recoveredInMonth(tenantId: string, now: Date) {
   return { month, count: Number(row!.count), valueCents: Number(row!.valueCents) };
 }
 
+const lastActionView = (row: ActionRow, names: Map<string, string>) => ({
+  id: row.id, action: row.action, valueCents: row.valueCents, createdAt: row.createdAt,
+  actor: { userId: row.actorUserId, name: names.get(row.actorUserId) ?? '' },
+});
+
 /** Última ação vigente de cada item, numa consulta só. */
 async function lastActions(tenantId: string, keys: string[]) {
   const db = getDatabase();
@@ -263,10 +352,7 @@ async function lastActions(tenantId: string, keys: string[]) {
       .orderBy(recoveryActions.itemKey, desc(recoveryActions.createdAt), desc(recoveryActions.id))
     : [];
   const names = await memberNames(db, rows.map((row) => row.actorUserId));
-  return new Map(rows.map((row) => [row.itemKey, {
-    id: row.id, action: row.action, valueCents: row.valueCents, createdAt: row.createdAt,
-    actor: { userId: row.actorUserId, name: names.get(row.actorUserId) ?? '' },
-  }]));
+  return new Map(rows.map((row) => [row.itemKey, lastActionView(row, names)]));
 }
 
 function requireLimit(value: unknown) {
@@ -278,19 +364,22 @@ function requireLimit(value: unknown) {
 
 export async function getRecovery(tenantId: string, limitInput?: unknown, now = new Date()) {
   const limit = requireLimit(limitInput);
-  const [lists, recovered, confirmationLinks, [clinic]] = await Promise.all([
-    readLists(tenantId, now, limit),
+  const [{ lists, contacts }, recovered, confirmationLinks, [clinic]] = await Promise.all([
+    readRadar(tenantId, now, limit, true),
     recoveredInMonth(tenantId, now),
     hasEntitlement(tenantId, 'appointments.patient_confirmation'),
     getDatabase().select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId)),
   ]);
-  const built = lists.map((list) => ({ ...list, items: list.result?.items() ?? [] }));
-  const actions = await lastActions(tenantId, built.flatMap((list) => list.items.map((item) => item.key)));
+  const built = lists.map((list) => ({ ...list, items: list.result?.entries.map((entry) => entry.item()) ?? [] }));
+  const [actions, contactNames] = await Promise.all([
+    lastActions(tenantId, built.flatMap((list) => list.items.map((item) => item.key))),
+    memberNames(getDatabase(), contacts.page.map(({ contact }) => contact.actorUserId)),
+  ]);
   return {
     clinicName: clinic!.name,
     recovered,
     lists: built.map(({ type, available, result, items }) => {
-      const { count = 0, items: _items, ...extra } = result ?? {};
+      const { count = 0, entries: _entries, ...extra } = result ?? {};
       return {
         type, available, total: count,
         ...(type === 'no_show_risk' ? { confirmationLinkAvailable: confirmationLinks } : {}),
@@ -298,6 +387,12 @@ export async function getRecovery(tenantId: string, limitInput?: unknown, now = 
         items: items.map((item) => ({ type, ...item, lastAction: actions.get(item.key) ?? null })),
       };
     }),
+    recentContacts: {
+      total: contacts.total,
+      items: contacts.page.map(({ contact, item }) => ({
+        type: contact.type as RecoveryType, ...item(), contactId: contact.id, lastAction: lastActionView(contact, contactNames),
+      })),
+    },
   };
 }
 
@@ -306,10 +401,10 @@ export async function getRecovery(tenantId: string, limitInput?: unknown, now = 
 type Reference = {
   cycle: string;
   patientId: string | null;
-  appointmentId?: string;
-  opportunityId?: string;
-  followupId?: string;
-  procedureId?: string;
+  appointmentId?: string | null;
+  opportunityId?: string | null;
+  followupId?: string | null;
+  procedureId?: string | null;
 };
 
 function parseKey(value: unknown) {
@@ -353,6 +448,17 @@ async function findReference(tx: Transaction, tenantId: string, type: RecoveryTy
   return { cycle: session.id, patientId: session.patientId, followupId: first };
 }
 
+/** A ocorrência em que a pessoa foi chamada: marcar pelos chamados recentes vale para ela, não para uma nova. */
+async function contactReference(tx: Transaction, tenantId: string, key: string, contactId: string): Promise<Reference> {
+  const [row] = await tx.select().from(recoveryActions).where(and(
+    eq(recoveryActions.tenantId, tenantId), eq(recoveryActions.id, contactId), eq(recoveryActions.itemKey, key),
+    eq(recoveryActions.action, 'contacted'), isNull(recoveryActions.undoneAt),
+  ));
+  if (!row) throw notFound('Contato não encontrado.', 'RECOVERY_CONTACT_NOT_FOUND');
+  const { cycle, patientId, appointmentId, opportunityId, followupId, procedureId } = row;
+  return { cycle, patientId, appointmentId, opportunityId, followupId, procedureId };
+}
+
 /** Uma ação por item de cada vez: é o que impede o duplo clique de somar duas vezes. */
 const lockItem = (tx: Transaction, tenantId: string, key: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`recovery:${tenantId}:${key}`}, 0))`);
 
@@ -388,12 +494,18 @@ export async function recordRecoveryAction(actor: ClinicSession, body: unknown, 
   } else if (input.valueCents !== undefined && input.valueCents !== null) {
     throw invalidInput('O valor só acompanha a ação recuperado.', 'RECOVERY_VALUE_INVALID');
   }
+  const contactId = input.contactId ?? null;
+  if (contactId !== null && (action === 'contacted' || typeof contactId !== 'string' || !isUuid(contactId))) {
+    throw invalidInput('Contato inválido.', 'RECOVERY_CONTACT_INVALID');
+  }
   if (type === 'stale_quote') await requireEntitlement(actor.tenantId, 'crm.pipeline');
 
   return getDatabase().transaction(async (tx) => {
     await lockItem(tx, actor.tenantId, key);
     const today = civilDateOf(now);
-    const reference = await findReference(tx, actor.tenantId, type, ids, today);
+    const reference = contactId === null
+      ? await findReference(tx, actor.tenantId, type, ids, today)
+      : await contactReference(tx, actor.tenantId, key, contactId as string);
     if (action === 'recovered') {
       const [existing] = await tx.select().from(recoveryActions).where(and(
         eq(recoveryActions.tenantId, actor.tenantId), eq(recoveryActions.itemKey, key), eq(recoveryActions.cycle, reference.cycle),

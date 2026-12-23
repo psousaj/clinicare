@@ -25,6 +25,8 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - CNPJ, endereço e telefone da clínica editáveis por quem a administra.
 - CRM em Kanban (plano Pró), na API: oportunidades com etapas fixas, ordem definida pelo cartão vizinho, motivo de perda, histórico e conversão em paciente que reaproveita o cadastro existente. A exportação dos dados do paciente passa a incluir as oportunidades ligadas a ele.
 - Radar de recuperação (plano Pró), na API: risco de falta, orçamento parado, retorno vencido e saldo em aberto, com o que foi chamado, recuperado ou dispensado e o valor recuperado no mês. Procedimentos ganham o intervalo de retorno em dias, e a exportação dos dados do paciente inclui as ações do radar.
+- Chamados recentes no radar: quem foi chamado nos últimos 30 dias e já saiu das listas continua à mão para marcar o recuperado ou dispensar.
+- Painel do dia, na API: agenda de hoje com quem atende e a confirmação do paciente, recebido e a receber do dia e o que fazer agora, cada pessoa vendo só o que o seu acesso alcança.
 - Site da clínica (plano Pró), na API e na página pública: endereço próprio em `/c/…`, procedimentos, até 8 fotos sem metadados, prévia antes de publicar e formulário “Tenho interesse” que funciona sem JavaScript e cria uma oportunidade no CRM.
 - Mapa de aplicações (plano Pró), na API: onde foi aplicado, qual produto e quanto em cada atendimento, com totais por produto e unidade, lista de produtos da clínica e o mapa da sessão anterior. Aparece no histórico do paciente e na exportação dos dados dele; a recepção não vê, e sem o recurso os mapas já feitos ficam só para leitura.
 

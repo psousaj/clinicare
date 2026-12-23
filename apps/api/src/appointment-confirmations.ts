@@ -10,7 +10,7 @@ import { and, asc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import {
   appointmentConfirmations, appointments, authUsers, buildPatientAad, decryptValue, getDatabase, patients, tenants,
 } from '@clinicare/db';
-import { civilDateOf, civilTimeOf, clinicTimeZone, nextCivilDate } from './civil-date';
+import { civilDateOf, civilDayStart, civilTimeOf, clinicTimeZone, nextCivilDate } from './civil-date';
 import { appUrl } from './email-delivery';
 import { hasEntitlement, requireEntitlement } from './entitlements';
 import { logoUrl } from './identity-images';
@@ -84,6 +84,20 @@ export async function confirmationDay(tenantId: string, now = new Date(), execut
     .orderBy(asc(appointments.startsAt));
   const date = rows.map((row) => civilDateOf(row.startsAt)).find((candidate) => candidate >= tomorrow && candidate <= last) ?? tomorrow;
   return { date, isTomorrow: date === tomorrow };
+}
+
+/** Quantos do dia a confirmar ainda estão sem a confirmação do paciente: os mesmos do risco de falta do radar. */
+export async function countPendingConfirmations(tenantId: string, now = new Date()) {
+  const { date, isTomorrow } = await confirmationDay(tenantId, now);
+  const [row] = await getDatabase().select({ count: sql<string>`count(*)` }).from(appointments)
+    .innerJoin(patients, activePatientOf())
+    .where(and(
+      upcomingConfirmable(tenantId, now),
+      gte(appointments.startsAt, civilDayStart(date)), lt(appointments.startsAt, civilDayStart(nextCivilDate(date))),
+      sql`not exists (select 1 from appointment_confirmations c where c.tenant_id = appointments.tenant_id and c.appointment_id = appointments.id
+        and c.revoked_at is null and c.confirmed_at is not null and c.expires_at = appointments.starts_at)`,
+    ));
+  return { date, isTomorrow, count: Number(row!.count) };
 }
 
 /** Agendamentos do dia a confirmar, com o telefone para a mensagem. */

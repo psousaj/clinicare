@@ -188,6 +188,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/crm/opportunities/:id/convert': 'crm',
   'DELETE /api/crm/opportunities/:id': 'crm',
 
+  // Painel do dia: todos os papéis têm agenda; o restante a rota omite conforme a permissão de cada um.
+  'GET /api/dashboard/today': 'schedule',
+
   // Radar de recuperação. Exige também `crm.recovery` no plano.
   'GET /api/crm/recovery': 'crm',
   'POST /api/crm/recovery/actions': 'crm',
