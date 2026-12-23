@@ -15,7 +15,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Logo da clínica, enviada por quem administra, e foto de cada pessoa, em todos os planos: PNG, JPEG ou WebP de até 2 MB e 2048 px por lado, guardados em storage privado e servidos pela API.
 - Cobrança por Pix (planos Standard e Pró): chave da clínica cifrada, QR de teste para conferir o recebedor e copia e cola do saldo de um acompanhamento, sem provedor e sem baixa automática.
 - Mensagens prontas de WhatsApp para confirmação, cobrança, retorno e recuperação, com texto editável pela gestão e envio manual pelo `wa.me`.
-- Confirmação pelo paciente na véspera (planos Standard e Pró): lista dos agendamentos de amanhã, link público de confirmação e a resposta na agenda, sem mudar o status do agendamento.
+- Confirmação pelo paciente na véspera (planos Standard e Pró): lista dos agendamentos do próximo dia com agenda, link público de confirmação e a resposta na agenda, sem mudar o status do agendamento.
 - Agendamentos e atendimentos informam o nome de quem atende ou atendeu, mesmo com a pessoa desativada.
 - O convite avisa, antes do formulário, quando a clínica está sem o recurso de equipe.
 - Exportação dos dados do paciente (LGPD): o administrador baixa um ZIP com `dados.json`, um `resumo.html` que abre sem internet, as fotos e os contratos. O que foi cancelado ou excluído sai marcado, o que não pôde ser lido é avisado e cada exportação fica na auditoria da clínica.

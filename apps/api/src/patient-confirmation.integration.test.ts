@@ -7,7 +7,7 @@ import {
   patients, procedures, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { app } from './app';
-import { confirmPresence, createConfirmationLink, listTomorrowConfirmations, revokeAppointmentConfirmation } from './appointment-confirmations';
+import { confirmationDay, confirmPresence, createConfirmationLink, listTomorrowConfirmations, readConfirmation, revokeAppointmentConfirmation } from './appointment-confirmations';
 import { civilDateOf, nextCivilDate } from './civil-date';
 import {
   addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration,
@@ -148,8 +148,91 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
 
     expect((await createConfirmationLink(admin.tenantId, early.id, at('2031-05-09', '23:59'))).expiresAt).toEqual(at('2031-05-10', '00:05'));
     for (const [id, now] of [[early.id, at('2031-05-10', '00:01')], [early.id, at('2031-05-08', '23:59')], [dayAfter.id, at('2031-05-09', '23:59')]] as const) {
-      await expect(createConfirmationLink(admin.tenantId, id, now)).rejects.toMatchObject({ status: 409, code: 'APPOINTMENT_NOT_TOMORROW' });
+      await expect(createConfirmationLink(admin.tenantId, id, now)).rejects.toMatchObject({ status: 409, code: 'APPOINTMENT_NOT_IN_CONFIRMATION_DAY' });
     }
+  });
+
+  // 09/05/2031 é uma sexta-feira.
+  const friday = () => at('2031-05-09', '18:00');
+  const listedIds = async (admin: IntegrationClinic, now: Date) => (await listTomorrowConfirmations(admin.tenantId, now)).appointments.map((row) => row.id);
+  const refused = (admin: IntegrationClinic, id: string, now: Date) =>
+    expect(createConfirmationLink(admin.tenantId, id, now)).rejects.toMatchObject({ status: 409, code: 'APPOINTMENT_NOT_IN_CONFIRMATION_DAY' });
+
+  it('passa ao próximo dia com agenda quando não há ninguém a confirmar amanhã, sem olhar outras clínicas', async () => {
+    const admin = await clinic('weekend');
+    const neighbour = await clinic('weekend-neighbour');
+    const monday = await appointmentFor(admin, at('2031-05-12', '09:00'));
+    const tuesday = await appointmentFor(admin, at('2031-05-13', '09:00'));
+    const theirs = await appointmentFor(neighbour, at('2031-05-10', '09:00'));
+
+    // Sábado e domingo vazios: na sexta se confirma a segunda, apesar do sábado da outra clínica.
+    expect(await confirmationDay(admin.tenantId, friday())).toEqual({ date: '2031-05-12', isTomorrow: false });
+    expect(await confirmationDay(neighbour.tenantId, friday())).toEqual({ date: '2031-05-10', isTomorrow: true });
+    expect(await listTomorrowConfirmations(admin.tenantId, friday())).toMatchObject({ date: '2031-05-12', isTomorrow: false });
+    expect(await listedIds(admin, friday())).toEqual([monday.id]);
+    await refused(admin, tuesday.id, friday());
+    await expect(createConfirmationLink(admin.tenantId, theirs.id, friday())).rejects.toMatchObject({ status: 404, code: 'APPOINTMENT_NOT_FOUND' });
+    const token = (await createConfirmationLink(admin.tenantId, monday.id, friday())).url.split('/confirmar/')[1]!;
+
+    // Alguém marcado para o sábado passa a ter prioridade, e o link da segunda continua valendo.
+    const saturday = await appointmentFor(admin, at('2031-05-10', '09:00'));
+    expect(await confirmationDay(admin.tenantId, friday())).toEqual({ date: '2031-05-10', isTomorrow: true });
+    expect(await listedIds(admin, friday())).toEqual([saturday.id]);
+    await refused(admin, monday.id, friday());
+    expect(await readConfirmation(token, friday())).toMatchObject({ date: '2031-05-12', confirmed: false });
+    expect(await confirmPresence(token, friday())).toMatchObject({ confirmed: true });
+
+    // Cancelados, faltas, realizados, excluídos e pacientes desativados não seguram o dia.
+    for (const change of [{ status: 'cancelled' }, { status: 'no_show', noShowReason: 'não veio' }, { status: 'confirmed' }, { deletedAt: new Date() }]) {
+      await getDatabase().update(appointments).set({ status: 'planned', deletedAt: null, noShowReason: null, ...change }).where(eq(appointments.id, saturday.id));
+      expect([change, (await confirmationDay(admin.tenantId, friday())).date]).toEqual([change, '2031-05-12']);
+    }
+    await getDatabase().update(appointments).set({ status: 'rescheduled', deletedAt: null, noShowReason: null }).where(eq(appointments.id, saturday.id));
+    expect((await confirmationDay(admin.tenantId, friday())).date).toBe('2031-05-10');
+    await getDatabase().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, saturday.patientId));
+    expect((await confirmationDay(admin.tenantId, friday())).date).toBe('2031-05-12');
+    await expect(createConfirmationLink(admin.tenantId, saturday.id, friday())).rejects.toMatchObject({ status: 409, code: 'APPOINTMENT_NOT_CONFIRMABLE' });
+  });
+
+  it('procura só até sete dias civis à frente', async () => {
+    const admin = await clinic('horizon');
+    const last = await appointmentFor(admin, at('2031-05-16', '23:59'));
+    const beyond = await appointmentFor(admin, at('2031-05-17', '00:00'));
+
+    expect(await confirmationDay(admin.tenantId, at('2031-05-09', '00:00'))).toEqual({ date: '2031-05-16', isTomorrow: false });
+    expect(await listedIds(admin, at('2031-05-09', '00:00'))).toEqual([last.id]);
+    // Um minuto antes, o dia 16 está a oito dias: não há nada, e o dia volta a ser amanhã.
+    expect(await listTomorrowConfirmations(admin.tenantId, at('2031-05-08', '23:59'))).toMatchObject({ date: '2031-05-09', isTomorrow: true, appointments: [] });
+    for (const id of [last.id, beyond.id]) await refused(admin, id, at('2031-05-08', '23:59'));
+  });
+
+  it('muda de dia na meia-noite da clínica', async () => {
+    const admin = await clinic('weekend-midnight');
+    const saturday = await appointmentFor(admin, at('2031-05-10', '08:00'));
+    // Domingo 23:30 já é segunda em UTC.
+    const sunday = await appointmentFor(admin, at('2031-05-11', '23:30'));
+
+    expect(await confirmationDay(admin.tenantId, at('2031-05-09', '23:59'))).toEqual({ date: '2031-05-10', isTomorrow: true });
+    expect(await listedIds(admin, at('2031-05-09', '23:59'))).toEqual([saturday.id]);
+    await refused(admin, sunday.id, at('2031-05-09', '23:59'));
+    // Já é sábado: o horário de hoje não conta e amanhã é domingo.
+    expect(await confirmationDay(admin.tenantId, at('2031-05-10', '00:00'))).toEqual({ date: '2031-05-11', isTomorrow: true });
+    expect(await listedIds(admin, at('2031-05-10', '00:00'))).toEqual([sunday.id]);
+    await refused(admin, saturday.id, at('2031-05-10', '00:00'));
+  });
+
+  it('entrega o dia escolhido pela rota e gera o link dele', async () => {
+    const admin = await clinic('route-day');
+    const inThreeDays = nextCivilDate(nextCivilDate(tomorrow()));
+    const target = await appointmentFor(admin, at(inThreeDays, '10:00'));
+    const later = await appointmentFor(admin, at(nextCivilDate(inThreeDays), '10:00'));
+
+    const list = await call(admin.headers(), 'GET', '/api/appointments/tomorrow-confirmations');
+    expect(list).toMatchObject({ status: 200, body: { date: inThreeDays, isTomorrow: false } });
+    expect(list.body.appointments.map((row: any) => row.id)).toEqual([target.id]);
+    expect(await call(admin.headers(), 'POST', linkPath(later.id))).toMatchObject({ status: 409, body: { code: 'APPOINTMENT_NOT_IN_CONFIRMATION_DAY' } });
+    const token = await newToken(admin, target.id);
+    expect((await confirm(token)).status).toBe(200);
   });
 
   it('lista amanhã com telefone e situação, e gera o link só para quem pode', async () => {
@@ -160,7 +243,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
 
     for (const headers of [reception.headers, professional.headers]) {
       const list = await call(headers, 'GET', '/api/appointments/tomorrow-confirmations');
-      expect(list).toMatchObject({ status: 200, cache: 'no-store', body: { date: tomorrow() } });
+      expect(list).toMatchObject({ status: 200, cache: 'no-store', body: { date: tomorrow(), isTomorrow: true } });
       const ids = list.body.appointments.map((row: any) => row.id);
       expect(ids).toContain(target.id);
       expect(ids).not.toContain(cancelled.id);

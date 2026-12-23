@@ -287,7 +287,7 @@ Resposta do paciente, pelo link da véspera, de que vai comparecer. É um dado p
 _Avoid_: agendamento confirmado, atendimento confirmado, check-in
 
 **Link de confirmação**:
-Endereço público de uso do paciente, gerado em "Confirmar amanhã" para um agendamento do dia civil seguinte, válido até o início do atendimento. Gerar outro invalida o anterior. Abrir o link não confirma.
+Endereço público de uso do paciente, gerado em "Confirmar próximos" para um agendamento do dia a confirmar (amanhã ou, sem ninguém amanhã, o próximo dia com agenda, até 7 dias), válido até o início do atendimento. Gerar outro invalida o anterior. Abrir o link não confirma.
 _Avoid_: convite
 
 **Modelo de mensagem**:

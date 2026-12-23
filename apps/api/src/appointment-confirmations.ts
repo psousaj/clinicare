@@ -1,5 +1,5 @@
 /**
- * Confirmação de presença pelo paciente na véspera (ADR 0012). É um dado próprio: o status `confirmed` do
+ * Confirmação de presença pelo paciente na véspera ou no último dia aberto antes dela (ADR 0012). É um dado próprio: o status `confirmed` do
  * agendamento continua significando atendimento realizado.
  *
  * Gerar o link, confirmar e mudar o agendamento travam primeiro a linha do agendamento, nessa ordem: uma
@@ -18,6 +18,8 @@ import { logoUrl } from './identity-images';
 const FEATURE = 'appointments.patient_confirmation' as const;
 /** Só o que ainda vai acontecer e não foi encerrado pode ser confirmado. */
 const CONFIRMABLE = ['planned', 'rescheduled'];
+/** Até quantos dias civis à frente se procura o dia a confirmar. */
+const DAYS_AHEAD = 7;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -30,7 +32,6 @@ const appointmentNotFound = () => failure('Agendamento não encontrado.', 404, '
 // Inexistente, vencido, revogado, clínica inativa ou sem o recurso: a mesma resposta.
 const invalidLink = () => failure('Link inválido ou expirado.', 404, 'CONFIRMATION_LINK_INVALID');
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-const isTomorrow = (startsAt: Date, now: Date) => civilDateOf(startsAt) === nextCivilDate(civilDateOf(now));
 /** A linha vale para o horário em que foi gerada; horário diferente a ignora, mesmo sem revogação. */
 const sameSchedule = (confirmation: { expiresAt: Date }, appointment: { startsAt: Date }) => confirmation.expiresAt.getTime() === appointment.startsAt.getTime();
 
@@ -61,22 +62,43 @@ export async function patientConfirmations(executor: Executor, tenantId: string,
     .map((row) => [row.appointmentId, row.confirmedAt!]));
 }
 
-/** Agendamentos do dia civil seguinte, no fuso da clínica, com o telefone para a mensagem. */
+/** Confirmáveis da clínica daqui em diante, numa janela de instantes folgada: o dia civil é conferido por quem chama. */
+const upcomingConfirmable = (tenantId: string, now: Date) => and(
+  eq(appointments.tenantId, tenantId), isNull(appointments.deletedAt), inArray(appointments.status, CONFIRMABLE),
+  gte(appointments.startsAt, now), lt(appointments.startsAt, new Date(now.getTime() + (DAYS_AHEAD + 2) * 86400000)),
+);
+const activePatientOf = () => and(eq(patients.tenantId, appointments.tenantId), eq(patients.id, appointments.patientId), isNull(patients.deletedAt));
+
+/**
+ * O dia a confirmar, no fuso da clínica: o primeiro dia civil depois de hoje com agendamento confirmável, até
+ * `DAYS_AHEAD` dias à frente, para a clínica fechada no domingo confirmar a segunda antes. Sem nenhum, é amanhã.
+ * É a única regra: lista, link e quem mais precisar do dia passam por aqui.
+ */
+export async function confirmationDay(tenantId: string, now = new Date(), executor: Executor = getDatabase()) {
+  const tomorrow = nextCivilDate(civilDateOf(now));
+  let last = tomorrow;
+  for (let day = 1; day < DAYS_AHEAD; day++) last = nextCivilDate(last);
+  const rows = await executor.select({ startsAt: appointments.startsAt }).from(appointments)
+    .innerJoin(patients, activePatientOf())
+    .where(upcomingConfirmable(tenantId, now))
+    .orderBy(asc(appointments.startsAt));
+  const date = rows.map((row) => civilDateOf(row.startsAt)).find((candidate) => candidate >= tomorrow && candidate <= last) ?? tomorrow;
+  return { date, isTomorrow: date === tomorrow };
+}
+
+/** Agendamentos do dia a confirmar, com o telefone para a mensagem. */
 export async function listTomorrowConfirmations(tenantId: string, now = new Date()) {
-  const date = nextCivilDate(civilDateOf(now));
+  const { date, isTomorrow } = await confirmationDay(tenantId, now);
   const rows = (await getDatabase().select({ appointment: appointments, patient: patients, professionalName: authUsers.name }).from(appointments)
-    .innerJoin(patients, and(eq(patients.tenantId, appointments.tenantId), eq(patients.id, appointments.patientId), isNull(patients.deletedAt)))
+    .innerJoin(patients, activePatientOf())
     .leftJoin(authUsers, eq(authUsers.id, appointments.professionalUserId))
-    .where(and(
-      eq(appointments.tenantId, tenantId), isNull(appointments.deletedAt), inArray(appointments.status, CONFIRMABLE),
-      // Janela folgada em instantes; o dia civil é conferido abaixo.
-      gte(appointments.startsAt, now), lt(appointments.startsAt, new Date(now.getTime() + 3 * 86400000)),
-    ))
+    .where(upcomingConfirmable(tenantId, now))
     .orderBy(asc(appointments.startsAt), asc(appointments.id)))
     .filter((row) => civilDateOf(row.appointment.startsAt) === date);
   const confirmations = await activeConfirmations(getDatabase(), tenantId, rows.map((row) => row.appointment.id));
   return {
     date,
+    isTomorrow,
     timeZone: clinicTimeZone(),
     appointments: rows.map(({ appointment, patient, professionalName }) => {
       const confirmation = confirmations.find((row) => row.appointmentId === appointment.id && sameSchedule(row, appointment));
@@ -102,7 +124,7 @@ export async function listTomorrowConfirmations(tenantId: string, now = new Date
   };
 }
 
-/** Gera (ou troca) o link de um agendamento de amanhã. O token só é devolvido aqui. */
+/** Gera (ou troca) o link de um agendamento do dia a confirmar. O token só é devolvido aqui. */
 export async function createConfirmationLink(tenantId: string, appointmentId: string, now = new Date()) {
   if (!UUID.test(appointmentId)) throw appointmentNotFound();
   await requireEntitlement(tenantId, FEATURE);
@@ -111,8 +133,12 @@ export async function createConfirmationLink(tenantId: string, appointmentId: st
     const [appointment] = await tx.select().from(appointments)
       .where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId), isNull(appointments.deletedAt))).for('update');
     if (!appointment) throw appointmentNotFound();
-    if (!CONFIRMABLE.includes(appointment.status)) throw failure('Este agendamento não aceita confirmação.', 409, 'APPOINTMENT_NOT_CONFIRMABLE');
-    if (!isTomorrow(appointment.startsAt, now)) throw failure('O link de confirmação é gerado na véspera do atendimento.', 409, 'APPOINTMENT_NOT_TOMORROW');
+    const [patient] = await tx.select({ id: patients.id }).from(patients)
+      .where(and(eq(patients.tenantId, tenantId), eq(patients.id, appointment.patientId), isNull(patients.deletedAt)));
+    if (!patient || !CONFIRMABLE.includes(appointment.status)) throw failure('Este agendamento não aceita confirmação.', 409, 'APPOINTMENT_NOT_CONFIRMABLE');
+    if (civilDateOf(appointment.startsAt) !== (await confirmationDay(tenantId, now, tx)).date) {
+      throw failure(`O link só é gerado para o próximo dia com agendamento a confirmar, até ${DAYS_AHEAD} dias à frente. Este agendamento é de outro dia.`, 409, 'APPOINTMENT_NOT_IN_CONFIRMATION_DAY');
+    }
     const [current] = await tx.select().from(appointmentConfirmations).where(activeFor(tenantId, appointmentId));
     const values = { tokenHash: hashToken(token), updatedAt: now };
     let confirmedAt: Date | null = null;
