@@ -1,0 +1,261 @@
+/* Mapa de aplicações: desenhos, editor e versão só leitura. As cores são as do styles.css. */
+.amap {
+  --amap-tone: var(--green);
+  --amap-text: #5b6c62;
+  container-type: inline-size;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+.amap p, .amap h3, .amap ul, .amap ol, .amap figure { margin: 0; padding: 0; }
+.amap ul, .amap ol { list-style: none; }
+.amap small { color: var(--amap-text); font-size: 12px; }
+.amap [data-variant='ghost']:not(:hover) { background: transparent; }
+.amap-hint { margin: 0; color: #5b6c62; font-size: 12px; line-height: 1.5; }
+.amap-error { margin: 0; color: var(--destructive); font-size: 12px; font-weight: 500; line-height: 1.5; }
+
+/* Cor por produto: só apoio, o número e o nome sempre acompanham. */
+[data-tone] { --amap-tone: #26785f; }
+[data-tone='1'] { --amap-tone: #2a659c; }
+[data-tone='2'] { --amap-tone: #985317; }
+[data-tone='3'] { --amap-tone: #6b46b0; }
+[data-tone='4'] { --amap-tone: #4b5a53; }
+
+/* ----- Desenhos ----- */
+.amap-drawing { display: block; width: 100%; height: auto; overflow: visible; }
+.amap-drawing path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.amap-drawing .amap-skin { fill: #f4f7f3; }
+.amap-drawing .amap-hair { fill: #e3eae4; }
+.amap-drawing .amap-eye { fill: #fff; }
+.amap-drawing .amap-iris { fill: #9db0a6; }
+.amap-drawing .amap-pupil { fill: #3f574c; }
+.amap-drawing .amap-brow { fill: #8ba196; }
+.amap-drawing .amap-lip { fill: #dfe8e1; }
+.amap-drawing .amap-line { stroke: #4f6a5e; stroke-width: 2; }
+.amap-drawing .amap-detail { stroke: #9db0a6; stroke-width: 1.5; }
+/* No zoom o traço não engrossa: a linha fina é o que dá precisão. */
+.amap-stage .amap-drawing path { vector-effect: non-scaling-stroke; }
+
+/* ----- Totais, sempre à vista ----- */
+.amap-summary {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+.amap-summary > [data-slot='button'] { flex: none; }
+.amap-summary > [aria-disabled='true'] { opacity: .5; cursor: default; box-shadow: none; }
+.amap-totals { display: flex; flex-wrap: wrap; gap: 6px 20px; min-width: 0; max-height: 30vh; overflow-y: auto; }
+.amap-totals li { position: relative; padding-left: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.amap-totals li::before { content: ''; position: absolute; top: .4em; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--amap-tone); }
+.amap-totals strong { font: 800 15px Manrope, sans-serif; white-space: nowrap; }
+
+/* ----- Sessão anterior ----- */
+.amap-previous { display: grid; gap: 8px; padding: 12px; border: 1px dashed #b9c8bf; border-radius: 12px; }
+.amap-previous-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.amap-previous-head p { flex: 1 1 210px; }
+.amap-previous-head p span { color: var(--amap-text); margin-left: 6px; }
+.amap-previous-head [data-slot='label'] { min-height: 36px; font-size: 13px; font-weight: 500; }
+.amap-previous summary { width: fit-content; padding: 4px 0; color: var(--green); cursor: pointer; font-size: 12px; font-weight: 600; }
+.amap-previous summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+.amap-previous details[open] > * + * { margin-top: 10px; }
+
+/* ----- Desenho e lista ----- */
+.amap-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+.amap-board[data-slot='tabs'] { gap: 10px; min-width: 0; }
+.amap-views[data-slot='tabs-list'] { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+.amap-view-tab[data-slot='tabs-trigger'] {
+  position: relative;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 5px;
+  padding: 8px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--amap-text);
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+  white-space: normal;
+}
+.amap-view-tab[data-state='active'] { background: #fff; color: var(--deep); font-weight: 700; }
+.amap-view-art { display: grid; height: 48px; place-items: center; }
+.amap-view-art .amap-drawing { width: auto; height: 48px; }
+.amap-view-art .amap-line { stroke-width: 8; }
+.amap-view-art .amap-detail { display: none; }
+.amap-view-count { position: absolute; top: 4px; left: calc(50% + 12px); min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--deep); color: #fff; font-size: 11px; font-weight: 700; line-height: 20px; }
+
+.amap-panel { display: grid; gap: 10px; min-width: 0; }
+.amap-frame { container-type: inline-size; position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.amap-edge { position: absolute; z-index: 2; top: 6px; left: 6px; max-width: 34%; padding: 4px 6px; border-radius: 8px; background: rgb(255 255 255 / 82%); color: var(--amap-text); font-size: 11px; line-height: 1.3; pointer-events: none; }
+.amap-edge--right { right: 6px; left: auto; text-align: right; }
+.amap-edge b { display: block; color: var(--deep); font: 800 17px/1.2 Manrope, sans-serif; }
+
+.amap-viewport {
+  /* A figura inteira cabe na largura e na altura; o zoom multiplica daí. */
+  --amap-height: min(clamp(380px, 60svh, 640px), 100cqw / var(--amap-ratio));
+  height: var(--amap-height);
+  overflow: hidden;
+  scrollbar-width: thin;
+}
+.amap-viewport[data-zoomed] { overflow: auto; }
+.amap-stage {
+  position: relative;
+  width: calc(var(--amap-height) * var(--amap-ratio) * var(--amap-zoom));
+  margin-inline: auto;
+  cursor: crosshair;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+[data-locked] .amap-stage { cursor: default; }
+.amap-stage[data-dragging] { cursor: grabbing; }
+
+/* O alvo tem 44 px, mas quem decide o ponto tocado é a distância, no componente. No mouse só o número segura o cursor. */
+.amap-marker { position: absolute; display: grid; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; place-items: center; transform: translate(-50%, -50%); pointer-events: none; outline: none; scroll-margin: 96px; }
+.amap-dot, .amap-number { display: grid; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--amap-tone); color: #fff; font: 700 12px/1 'DM Sans', sans-serif; font-variant-numeric: tabular-nums; place-items: center; }
+.amap-dot { box-shadow: 0 0 0 1.5px #fff, 0 1px 3px rgb(24 35 31 / 35%); pointer-events: auto; cursor: grab; transition: transform 140ms cubic-bezier(.23, 1, .32, 1); }
+[data-locked] .amap-dot { cursor: pointer; }
+.amap-stage[data-dragging] .amap-dot { cursor: grabbing; }
+.amap-stage[data-moving] .amap-dot { cursor: crosshair; }
+.amap-marker[data-selected] { z-index: 1; }
+.amap-marker[data-selected] .amap-dot { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--amap-tone); }
+.amap-marker:focus-visible { z-index: 2; }
+.amap-marker:focus-visible .amap-dot { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink), 0 0 0 8px rgb(38 120 95 / 35%); }
+.amap-marker[data-dragging] .amap-dot { transform: scale(1.25); }
+.amap-ghost { position: absolute; display: grid; width: 22px; height: 22px; border: 1.5px dashed #6f7c76; border-radius: 50%; color: #5b6c62; font-size: 11px; font-weight: 600; place-items: center; transform: translate(-50%, -50%); pointer-events: none; }
+
+.amap-chooser-anchor { position: absolute; width: 0; height: 0; }
+.amap-chooser[data-slot='popover-content'] { display: grid; gap: 2px; width: min(290px, calc(100vw - 24px)); padding: 8px; }
+.amap-chooser p { margin: 0; padding: 4px 8px 6px; color: #5b6c62; font-size: 12px; }
+.amap-chooser button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; font-size: 13px; font-weight: 500; text-align: left; }
+.amap-chooser button:is(:hover, :focus-visible) { background: var(--accent); outline: none; }
+.amap-chooser button:focus-visible { box-shadow: inset 0 0 0 2px var(--green); }
+.amap-number--new { background: #e8f2ed; color: var(--deep); }
+
+.amap-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.amap-zoom { display: flex; align-items: center; gap: 4px; }
+.amap-zoom output { min-width: 40px; font-variant-numeric: tabular-nums; font-weight: 600; text-align: center; }
+.amap-next { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.amap-next small { display: block; }
+.amap-next p { min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.amap-next [data-slot='button'] { color: var(--green); }
+
+.amap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-height: 62px; padding: 8px 12px; border-radius: 12px; background: var(--soft); line-height: 1.45; }
+.amap-bar p { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
+.amap-bar p small { display: block; }
+.amap-bar .amap-actions { gap: 6px; }
+.amap-actions { display: flex; flex: none; }
+@media (pointer: coarse) { .amap-mouse-only { display: none; } }
+@media not (pointer: coarse) { .amap-touch-only { display: none; } }
+
+.amap-side { display: grid; gap: 10px; min-width: 0; }
+.amap-side-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.amap-side-head h3 { font: 700 16px Manrope, sans-serif; letter-spacing: -.01em; }
+.amap-list { display: grid; }
+.amap-list li { display: flex; align-items: center; gap: 4px; min-width: 0; border-bottom: 1px solid var(--line); }
+.amap-list li:last-child { border-bottom: 0; }
+.amap-list li[data-selected] { background: linear-gradient(90deg, var(--soft), transparent); border-radius: 8px; }
+.amap-list button.amap-item { display: flex; flex: 1; gap: 10px; min-width: 0; min-height: 52px; padding: 8px 4px; border: 0; border-radius: 8px; background: none; color: inherit; font-size: 13px; text-align: left; outline: none; }
+.amap-list button.amap-item:focus-visible { box-shadow: inset 0 0 0 2px var(--green); }
+.amap-item > span:last-child { min-width: 0; }
+.amap-item, .amap-item > span:last-child { overflow-wrap: anywhere; line-height: 1.4; }
+.amap-item small { display: block; }
+.amap-item-main { display: block; }
+.amap-item-main strong { font-weight: 600; }
+.amap-amount { font-weight: 700; white-space: nowrap; }
+.amap-note { font-style: italic; }
+.amap-list--static li { align-items: flex-start; gap: 10px; padding: 8px 0; }
+.amap-list--static .amap-item { flex: 1; min-width: 0; }
+
+/* ----- Diálogo ----- */
+.amap-form, .amap-field { display: grid; gap: 6px; min-width: 0; }
+.amap-form { gap: 16px; }
+.amap-form :is(select, textarea) { font-family: inherit; }
+.amap-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; align-items: start; }
+.amap-form-row > p { grid-column: 1 / -1; }
+.amap-product { position: relative; }
+.amap-suggestions { position: absolute; z-index: 2; top: 62px; right: 0; left: 0; display: grid; max-height: 232px; margin: 0; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgb(24 35 31 / 14%); list-style: none; overflow-y: auto; }
+.amap-suggestions[hidden] { display: none; }
+.amap-suggestions li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 10px; border-radius: 7px; cursor: pointer; font-size: 14px; }
+.amap-suggestions small { color: #5b6c62; white-space: nowrap; }
+.amap-suggestions li:is(:hover, [aria-selected='true']) { background: var(--accent); }
+
+@container (min-width: 600px) {
+  .amap-list--static { display: block; columns: 2; column-gap: 32px; }
+  .amap-list--static li { break-inside: avoid; }
+}
+@container (min-width: 780px) {
+  .amap-columns { grid-template-columns: minmax(0, 1fr) minmax(290px, 340px); gap: 24px; }
+  .amap-side .amap-list { max-height: min(76svh, 760px); overflow-y: auto; }
+}
+@container (max-width: 560px) {
+  /* Dedo: todo botão do mapa com 44 px. */
+  .amap-editor [data-slot='button'] { min-width: 44px; min-height: 44px; }
+  .amap-bar .amap-actions { flex: 1 1 100%; }
+  .amap-bar .amap-actions > * { flex: 1; padding-inline: 8px; }
+  .amap-previous-head [data-slot='label'] { flex: 1; min-height: 44px; }
+  .amap-previous-head p { flex-basis: 100%; }
+  .amap-summary { padding: 8px 8px 8px 12px; }
+  .amap-summary > [data-slot='button'] span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .amap-totals { gap: 2px 20px; }
+  .amap-tools { flex-wrap: nowrap; }
+  .amap-next p { flex: 1; }
+  .amap-next [data-slot='button'] { padding-inline: 8px; }
+  .amap-dot, .amap-ghost { width: 20px; height: 20px; font-size: 11px; }
+}
+
+/* ----- Só leitura ----- */
+.amap-view { gap: 0; }
+.amap-view > * + * { margin-top: 16px; }
+.amap-figures { display: flex; flex-wrap: wrap; gap: 20px 28px; align-items: flex-start; }
+.amap-figure { flex: 0 1 250px; min-width: 150px; }
+.amap-figure[data-body] { flex-basis: 190px; }
+.amap-figure figcaption { display: grid; gap: 2px; margin-top: 8px; }
+.amap-figure figcaption span { color: var(--amap-text); font-size: 11px; line-height: 1.4; }
+.amap-mark circle { fill: var(--amap-tone); stroke: #fff; stroke-width: 2; }
+.amap-mark line { stroke: var(--amap-tone); stroke-width: 1.5; }
+.amap-mark .amap-mark-spot { stroke-width: 1; }
+.amap-mark text { fill: #fff; font-family: 'DM Sans', sans-serif; font-weight: 700; }
+.amap-side-letter { fill: var(--deep); font-family: Manrope, sans-serif; font-weight: 800; }
+.amap-record { display: grid; gap: 10px; min-width: 0; }
+
+@container (max-width: 560px) {
+  /* No celular os desenhos ficam numa faixa que rola de lado; o pedaço do próximo mostra que há mais. */
+  .amap-figures { flex-wrap: nowrap; gap: 20px; overflow-x: auto; scrollbar-width: thin; }
+  .amap-figure { flex: 0 0 230px; }
+  /* Mais estreito, o corpo fica quase da altura do rosto. */
+  .amap-figure[data-body] { flex: 0 0 140px; min-width: 0; }
+}
+
+@media print {
+  .amap-figures { flex-wrap: wrap; overflow: visible; }
+  .amap-figure, .amap-list li { break-inside: avoid; }
+  .amap-drawing .amap-line { stroke: #000; }
+  .amap-drawing .amap-detail { stroke: #666; }
+  .amap-drawing :is(.amap-skin, .amap-hair, .amap-lip) { fill: #fff; }
+  .amap-mark-dot { fill: #fff !important; stroke: #000 !important; }
+  .amap-mark-spot { fill: #000 !important; }
+  .amap-mark line { stroke: #000; }
+  .amap-mark text, .amap-side-letter { fill: #000; }
+  .amap-number { border: 1px solid #000; background: #fff; color: #000; }
+  .amap-totals li { padding-left: 0; }
+  .amap-totals li::before { display: none; }
+  .amap-totals { max-height: none; overflow: visible; }
+  .amap small, .amap-figure figcaption span { color: #000; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .amap-dot { transition: none; }
+}
