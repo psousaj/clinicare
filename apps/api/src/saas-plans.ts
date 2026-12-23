@@ -34,7 +34,8 @@ export type SaasFeature =
   | 'team.members'
   | 'finance.pix_charge'
   | 'appointments.patient_confirmation'
-  | 'finance.reports';
+  | 'finance.reports'
+  | 'crm.pipeline';
 
 const planRank: Record<SaasPlanId, number> = { free: 0, standard: 1, pro: 2 };
 

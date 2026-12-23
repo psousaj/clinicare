@@ -901,7 +901,7 @@ integration('equipe e acessos com PostgreSQL', () => {
     const result = await getDatabase().execute(sql`select conname from pg_constraint where contype = 'f' and confrelid = 'user_tenant_memberships'::regclass`);
     expect(result.rows.map((row: any) => row.conname).sort()).toEqual([
       'appointments_professional_membership_fk', 'attendances_performer_membership_fk', 'clinic_expenses_creator_fk', 'clinic_invitations_inviter_fk',
-      'professional_commissions_creator_fk', 'professional_commissions_member_fk', 'professionals_user_tenant_membership_fk',
+      'crm_opportunities_creator_fk', 'crm_opportunity_events_actor_fk', 'professional_commissions_creator_fk', 'professional_commissions_member_fk', 'professionals_user_tenant_membership_fk',
     ]);
   });
 

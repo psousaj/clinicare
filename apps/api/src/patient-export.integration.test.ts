@@ -5,7 +5,7 @@ import PizZip from 'pizzip';
 import {
   anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
   appointments, attendancePhotos, attendances, authUsers, buildPatientAad, buildProtectedAad, clinicAuditLog, closeDatabase,
-  contracts, contractVersions, encryptValue, followupContracts, followupItems, followups, getDatabase, migrateDatabase,
+  contracts, contractVersions, crmOpportunities, crmOpportunityEvents, encryptValue, followupContracts, followupItems, followups, getDatabase, migrateDatabase,
   patientPendingOperations, patients, paymentRelations, payments, procedures, searchHmac, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, userTenantMemberships,
@@ -193,6 +193,19 @@ async function seedFull(tenantId: string, patientId: string, professionalId: str
     { tenantId, participantId: ids.participant, type: 'signed', metadata: { actor: { name: 'Representante Sigiloso' } } },
     { tenantId, participantId: ids.representative, type: 'rejected' },
   ]);
+  // Oportunidades: uma perdida, uma excluída e uma com o mesmo telefone mas sem vínculo, que não é do paciente.
+  const lost = randomUUID(), removed = randomUUID(), unlinked = randomUUID();
+  const lostNote = protect(tenantId, 'crm_opportunities', lost, 'lost_note', `Achou caro ${tag}`);
+  const opportunity = { tenantId, patientId, origin: 'instagram', createdByUserId: professionalId };
+  await db.insert(crmOpportunities).values([
+    { ...opportunity, id: lost, name: `Lead ${tag}`, stage: 'lost', position: 0, lostReason: 'price', procedureId: ids.procedure, valueCents: 45000, lostNoteCiphertext: lostNote.lost_noteCiphertext, lostNoteNonce: lostNote.lost_noteNonce, lostNoteKeyVersion: lostNote.lost_noteKeyVersion, createdAt: at('2026-02-01T12:00:00Z'), lastMovedAt: at('2026-02-03T12:00:00Z'), ...protect(tenantId, 'crm_opportunities', lost, 'phone', '5585977776666'), ...protect(tenantId, 'crm_opportunities', lost, 'interest', `Interesse ${tag}`), ...protect(tenantId, 'crm_opportunities', lost, 'notes', `Conversa ${tag}`) },
+    { ...opportunity, id: removed, name: `Lead excluído ${tag}`, position: 0, createdAt: at('2026-02-02T12:00:00Z'), lastMovedAt: at('2026-02-02T12:00:00Z'), deletedAt: at('2026-02-04T12:00:00Z') },
+    { ...opportunity, id: unlinked, patientId: null, name: `Terceiro sem vínculo ${tag}`, position: 1, ...protect(tenantId, 'crm_opportunities', unlinked, 'notes', `Terceiro ${tag}`) },
+  ]);
+  await db.insert(crmOpportunityEvents).values([
+    { tenantId, opportunityId: lost, type: 'created', toStage: 'new', actorUserId: professionalId, createdAt: at('2026-02-01T12:00:00Z') },
+    { tenantId, opportunityId: lost, type: 'stage_changed', fromStage: 'new', toStage: 'lost', actorUserId: professionalId, createdAt: at('2026-02-03T12:00:00Z') },
+  ]);
   return { ids, photos, photoKeys, original, signed, originalKey, signedKey };
 }
 
@@ -234,6 +247,7 @@ async function storedSecrets() {
 }
 
 const DATA_TABLES = [
+  'crm_opportunity_events', 'crm_opportunities',
   'signature_events', 'signature_preview_candidates', 'signature_evidence', 'signature_revisions', 'signature_external_receipts',
   'signature_external_attempts', 'signature_operations', 'signature_tokens', 'signature_participants', 'signature_processes',
   'applied_documents', 'applied_document_revisions', 'followup_contracts', 'contract_versions', 'contracts', 'payment_relations', 'payments',
@@ -299,7 +313,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.file(`${term}-1-assinado.pdf`).equals(Buffer.from(seeded.signed))).toBe(true);
 
     const data = zip.data();
-    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos']);
+    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades']);
     expect(data.sobre.geradoEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(data.clínica.nome).toBe(clinic.name);
     expect(data.cadastro).toMatchObject({ nomeCompleto: `Joana Titular ${ATTACK}`, email: 'joana.titular@example.test', telefone: '5585988887777', cpf: '52998224725', dataDeNascimento: '1990-04-05', observações: `Observações do cadastro ${ATTACK}`, situação: 'ativo' });
@@ -355,6 +369,19 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(signature.prévias).toHaveLength(1);
     expect(signature.eventos).toEqual([expect.objectContaining({ evento: 'assinatura confirmada' })]);
 
+    expect(data.oportunidades).toEqual([
+      {
+        número: 1, nome: 'Lead titular', telefone: '5585977776666', origem: 'Instagram', interesse: 'Interesse titular', procedimento: 'Limpeza de Pele titular',
+        valorEstimado: { centavos: 45000, formatado: 'R$ 450,00' }, observações: 'Conversa titular', etapa: 'perdido', motivoDaPerda: 'preço', observaçãoDaPerda: 'Achou caro titular',
+        situação: 'registrada', criadaEm: '2026-02-01T12:00:00.000Z', últimaMovimentaçãoEm: '2026-02-03T12:00:00.000Z', excluídaEm: null,
+        histórico: [
+          { evento: 'criação', de: null, para: 'novo', ocorridoEm: '2026-02-01T12:00:00.000Z' },
+          { evento: 'mudança de etapa', de: 'novo', para: 'perdido', ocorridoEm: '2026-02-03T12:00:00.000Z' },
+        ],
+      },
+      expect.objectContaining({ número: 2, nome: 'Lead excluído titular', situação: 'excluída', excluídaEm: '2026-02-04T12:00:00.000Z', telefone: null, histórico: [] }),
+    ]);
+
     const html = zip.text('resumo.html');
     expect(html).not.toContain('<script');
     expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;aspas&#39;');
@@ -362,7 +389,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
 
     const [audit] = await auditOf(clinic.tenantId, patientId);
     expect(audit).toMatchObject({ actorUserId: clinic.actor.userId, targetType: 'patient' });
-    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, arquivos: 6 });
+    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, oportunidades: 2, arquivos: 6 });
   }, 60_000);
 
   it('não leva segredo, e-mail da equipe, representante nem dado de outro paciente ou outra clínica', async () => {
@@ -375,7 +402,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
       professionalEmail, clinic.email, other.email, 'representante-titular@example.test', 'Representante Sigiloso', 'ACEITE DO REPRESENTANTE', '198.51.100.99', 'Plataforma-representante',
       'CREFITO-REGISTRO', 'OUTRA PESSOA QUALQUER', 'signer_mismatch', 'erro interno',
       'visitor-', 'canvas-', sha('9999-titular'),
-      'Vizinho De Cadastro', 'vizinho', '5585911112222', 'Segredo do vizinho',
+      'Vizinho De Cadastro', 'vizinho', 'Terceiro', '5585911112222', 'Segredo do vizinho',
       'Pessoa De Outra Clinica', 'forasteiro', 'outra.clinica@example.test', '5585933334444', other.name,
       clinic.tenantId, other.tenantId, patientId, neighborId, professionalId, clinic.actor.userId,
     ];
@@ -448,7 +475,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.names).toEqual(['dados.json', 'resumo.html']);
     const data = zip.data();
     expect(data.cadastro).toMatchObject({ nomeCompleto: 'Paciente Sem Nada', email: null, telefone: null, cpf: null, observações: null, situação: 'desativado' });
-    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos']) expect(data[key]).toEqual([]);
+    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades']) expect(data[key]).toEqual([]);
     expect(zip.text('resumo.html')).toContain('Nenhum registro.');
     expect((await auditOf(clinic.tenantId, emptyId))[0]!.detail).toMatchObject({ arquivos: 0 });
   });

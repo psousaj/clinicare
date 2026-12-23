@@ -420,6 +420,20 @@ _Avoid_: venda
 Cópia dos dados de um paciente, gerada pelo administrador para atender o direito de acesso da LGPD: um ZIP com os dados, um resumo legível e os arquivos. Não leva segredos do sistema nem dados de terceiros (de quem atendeu, só o nome), marca o que foi cancelado ou excluído, avisa o que não pôde ser lido e fica na auditoria da clínica.
 _Avoid_: backup, relatório do paciente, exportação da clínica
 
+## Funil comercial
+
+**Oportunidade**:
+Pessoa que demonstrou interesse e ainda está sendo acompanhada pela clínica até fechar ou desistir. Tem nome, contato, origem, interesse, valor estimado e uma posição no quadro. Pode não ser paciente; quando é, aponta para o cadastro. A que vem do site não tem autor. Excluir é lógico.
+_Avoid_: lead (na interface), paciente (antes da conversão), acompanhamento
+
+**Etapa**:
+Coluna do quadro em que a oportunidade está, de uma lista fixa: novo, em contato, avaliação marcada, orçamento, fechado e perdido. Perdido exige um motivo. A última movimentação é a criação ou a troca de etapa; reordenar dentro da coluna não conta.
+_Avoid_: status, fase, coluna (no domínio)
+
+**Conversão**:
+Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um e só cria cadastro quando não há nenhum. Paciente desativado não é vinculado. Não muda a etapa.
+_Avoid_: venda, fechamento (que é a etapa fechado), importação
+
 ## Documentos e coleta
 
 **Fingerprint técnico da operação**:

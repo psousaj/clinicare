@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
-  appointments, attendances, clinicAuditLog, clinicExpenses, clinicInvitations, getDatabase, professionalCommissions, professionals,
+  appointments, attendances, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, getDatabase, professionalCommissions, professionals,
   saasPlanRequests, saasSubscriptionEvents, signatureOperations, signatureParticipants,
 } from '@clinicare/db';
 
@@ -34,6 +34,10 @@ export async function membersWithHistory(executor: Pick<ReturnType<typeof getDat
       .where(and(eq(professionalCommissions.tenantId, tenantId), inArray(professionalCommissions.userId, userIds))),
     executor.select({ userId: professionalCommissions.createdByUserId }).from(professionalCommissions)
       .where(and(eq(professionalCommissions.tenantId, tenantId), inArray(professionalCommissions.createdByUserId, userIds))),
+    executor.select({ userId: crmOpportunities.createdByUserId }).from(crmOpportunities)
+      .where(and(eq(crmOpportunities.tenantId, tenantId), inArray(crmOpportunities.createdByUserId, userIds))),
+    executor.select({ userId: crmOpportunityEvents.actorUserId }).from(crmOpportunityEvents)
+      .where(and(eq(crmOpportunityEvents.tenantId, tenantId), inArray(crmOpportunityEvents.actorUserId, userIds))),
     executor.select({ userId: operationUser }).from(signatureOperations)
       .where(and(eq(signatureOperations.tenantId, tenantId), inArray(operationUser, userIds))),
     executor.select({ userId: participantUser }).from(signatureParticipants)

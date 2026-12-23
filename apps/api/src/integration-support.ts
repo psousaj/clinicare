@@ -1,6 +1,6 @@
 import { describe } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
-import { authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSubscriptions, getDatabase, professionalCommissions, professionals, tenants, userTenantMemberships } from '@clinicare/db';
+import { authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSubscriptions, crmOpportunities, crmOpportunityEvents, getDatabase, professionalCommissions, professionals, tenants, userTenantMemberships } from '@clinicare/db';
 import { hashClinicPassword, provisionClinic } from './admin-commands';
 
 type AppLike = { request(path: string, init?: RequestInit): Response | Promise<Response> };
@@ -99,6 +99,9 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   await database.delete(clinicPixSettings).where(inArray(clinicPixSettings.tenantId, tenantIds));
   await database.delete(clinicMessageTemplates).where(inArray(clinicMessageTemplates.tenantId, tenantIds));
   await database.delete(clinicExpenses).where(inArray(clinicExpenses.tenantId, tenantIds));
+  // Quem apaga pacientes ou procedimentos antes daqui precisa apagar as oportunidades primeiro.
+  await database.delete(crmOpportunityEvents).where(inArray(crmOpportunityEvents.tenantId, tenantIds));
+  await database.delete(crmOpportunities).where(inArray(crmOpportunities.tenantId, tenantIds));
   await database.delete(professionalCommissions).where(inArray(professionalCommissions.tenantId, tenantIds));
   const users = await database.select({ id: userTenantMemberships.userId })
     .from(userTenantMemberships)

@@ -23,6 +23,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Repasse por profissional (plano Pró): percentual por pessoa com data de início e valor de cada sessão realizada no mês, sem gerar pagamento.
 - Recibo do pagamento com valor por extenso, em todos os planos.
 - CNPJ, endereço e telefone da clínica editáveis por quem a administra.
+- CRM em Kanban (plano Pró), na API: oportunidades com etapas fixas, ordem definida pelo cartão vizinho, motivo de perda, histórico e conversão em paciente que reaproveita o cadastro existente. A exportação dos dados do paciente passa a incluir as oportunidades ligadas a ele.
 
 ### Alterado
 - Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.

@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, appointments,
-  attendancePhotos, attendances, buildProtectedAad, decryptValue, followupContracts, followupItems, followups,
+  attendancePhotos, attendances, buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
   getDatabase, patientPendingOperations, patients, paymentRelations, payments, procedures, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants,
@@ -20,6 +20,7 @@ import type { ClinicSession } from './auth-routes';
 import { civilDateOf, clinicTimeZone } from './civil-date';
 import { recordClinicAudit } from './clinic-audit';
 import { decryptMaterializationContext } from './contract-materialization';
+import { revealOpportunityField } from './crm';
 import { inspectImage } from './images';
 import { logger } from './logger';
 import { renderPatientHtml, type PatientExportData } from './patient-export-html';
@@ -546,6 +547,52 @@ async function contractRecords(ctx: Context) {
   });
 }
 
+const STAGES = { new: 'novo', contacted: 'em contato', evaluation_scheduled: 'avaliação marcada', quote: 'orçamento', won: 'fechado', lost: 'perdido' };
+const ORIGINS = { manual: 'cadastro manual', site: 'site', whatsapp: 'WhatsApp', instagram: 'Instagram', referral: 'indicação', other: 'outro' };
+const LOSS_REASONS = { price: 'preço', no_response: 'sem resposta', competitor: 'escolheu outro lugar', not_interested: 'desistiu', timing: 'momento inadequado', other: 'outro' };
+const OPPORTUNITY_EVENTS = { created: 'criação', stage_changed: 'mudança de etapa', converted: 'ligação ao cadastro de paciente' };
+
+/** Só as oportunidades ligadas ao paciente, inclusive as excluídas. Quem as moveu não sai. */
+async function opportunities(ctx: Context) {
+  const { tx, tenantId } = ctx;
+  const rows = await tx.select().from(crmOpportunities)
+    .where(and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.patientId, ctx.patient.id))).orderBy(asc(crmOpportunities.createdAt), asc(crmOpportunities.id));
+  const events = rows.length
+    ? await tx.select().from(crmOpportunityEvents).where(and(eq(crmOpportunityEvents.tenantId, tenantId), inArray(crmOpportunityEvents.opportunityId, rows.map((row) => row.id)))).orderBy(asc(crmOpportunityEvents.createdAt), asc(crmOpportunityEvents.id))
+    : [];
+  const procedureIds = [...new Set(rows.map((row) => row.procedureId).filter((id): id is string => !!id))];
+  const procedureNames = new Map(procedureIds.length
+    ? (await tx.select({ id: procedures.id, name: procedures.name }).from(procedures).where(and(eq(procedures.tenantId, tenantId), inArray(procedures.id, procedureIds)))).map((row) => [row.id, row.name])
+    : []);
+  // Como `open`: um dado que não abre interrompe a exportação.
+  const reveal = (row: (typeof rows)[number], field: Parameters<typeof revealOpportunityField>[1]) => {
+    try { return revealOpportunityField(row, field); } catch { throw unreadable(ctx, 'crm_opportunities', row.id, field); }
+  };
+  return rows.map((row, index) => ({
+    número: index + 1,
+    nome: row.name,
+    telefone: reveal(row, 'phone'),
+    origem: translate(ORIGINS, row.origin),
+    interesse: reveal(row, 'interest'),
+    procedimento: row.procedureId ? procedureNames.get(row.procedureId) ?? null : null,
+    valorEstimado: row.valueCents === null ? null : money(row.valueCents),
+    observações: reveal(row, 'notes'),
+    etapa: translate(STAGES, row.stage),
+    motivoDaPerda: translate(LOSS_REASONS, row.lostReason),
+    observaçãoDaPerda: reveal(row, 'lostNote'),
+    situação: row.deletedAt ? 'excluída' : 'registrada',
+    criadaEm: iso(row.createdAt),
+    últimaMovimentaçãoEm: iso(row.lastMovedAt),
+    excluídaEm: iso(row.deletedAt),
+    histórico: events.filter((event) => event.opportunityId === row.id).map((event) => ({
+      evento: translate(OPPORTUNITY_EVENTS, event.type),
+      de: translate(STAGES, event.fromStage),
+      para: translate(STAGES, event.toStage),
+      ocorridoEm: iso(event.createdAt),
+    })),
+  }));
+}
+
 /** Ordem das chaves no `dados.json` e no resumo. Para acrescentar uma seção, escreva a função e inclua-a aqui. */
 const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['cadastro', registration],
@@ -557,6 +604,7 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['acompanhamentos', treatments],
   ['pagamentos', paymentRecords],
   ['contratos', contractRecords],
+  ['oportunidades', opportunities],
 ];
 
 async function readPatient(tx: Transaction, actor: ClinicSession, patientId: string) {

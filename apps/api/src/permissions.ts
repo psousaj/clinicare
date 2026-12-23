@@ -179,6 +179,15 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PUT /api/finance/commission-rates/:userId/:startsOn': 'finance',
   'DELETE /api/finance/commission-rates/:userId/:startsOn': 'finance',
 
+  // CRM. Todas exigem também `crm.pipeline` no plano.
+  'GET /api/crm/opportunities': 'crm',
+  'POST /api/crm/opportunities': 'crm',
+  'GET /api/crm/opportunities/:id': 'crm',
+  'PATCH /api/crm/opportunities/:id': 'crm',
+  'POST /api/crm/opportunities/:id/move': 'crm',
+  'POST /api/crm/opportunities/:id/convert': 'crm',
+  'DELETE /api/crm/opportunities/:id': 'crm',
+
   // Dados da clínica (saem no recibo)
   'GET /api/clinic/profile': 'clinic.manage',
   'PUT /api/clinic/profile': 'clinic.manage',

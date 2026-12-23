@@ -37,6 +37,7 @@ import { createExpense, deleteExpense, listExpenses, setExpensePayment, updateEx
 import { getFinanceReport } from './finance-overview';
 import { getCommissionDetail, getCommissionSummary, listCommissionRates, removeCommissionRate, saveCommissionRate } from './commissions';
 import { getReceipt } from './receipts';
+import { convertOpportunity, createOpportunity, deleteOpportunity, getOpportunity, getOpportunityBoard, moveOpportunity, updateOpportunity } from './crm';
 import { getClinicProfile, updateClinicProfile } from './clinic-profile';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
@@ -239,6 +240,12 @@ export const app = new Hono()
     noStore(c);
     await next();
   })
+  // O CRM é do plano Pró, além de exigir `crm`.
+  .use('/api/crm/opportunities/*', async (c, next) => {
+    await requireEntitlement(authTenant(c), 'crm.pipeline');
+    noStore(c);
+    await next();
+  })
   .get('/api/saas/plans', async (c) => c.json(await listSaasPlans()))
   .get('/api/saas/subscription', requireClinicSession, async (c) => {
     const subscription = await getSaasSubscription(authTenant(c));
@@ -317,6 +324,16 @@ export const app = new Hono()
     await requireOfferMutationCapability(tenantId, body.followupId);
     return c.json(await createPixCharge(tenantId, body.followupId, body.amountCents));
   })
+  .get('/api/crm/opportunities', async (c) => c.json(await getOpportunityBoard(authTenant(c), c.req.query('closedDays'))))
+  .post('/api/crm/opportunities', async (c) => c.json(await createOpportunity(clinicSession(c), await c.req.json().catch(() => null)), 201))
+  .get('/api/crm/opportunities/:id', async (c) => c.json(await getOpportunity(authTenant(c), c.req.param('id'))))
+  .patch('/api/crm/opportunities/:id', async (c) => c.json(await updateOpportunity(clinicSession(c), c.req.param('id'), await c.req.json().catch(() => null))))
+  .post('/api/crm/opportunities/:id/move', async (c) => c.json(await moveOpportunity(clinicSession(c), c.req.param('id'), await c.req.json().catch(() => null))))
+  .post('/api/crm/opportunities/:id/convert', async (c) => {
+    const result = await convertOpportunity(clinicSession(c), c.req.param('id'), await c.req.json().catch(() => null));
+    return 'conflict' in result ? c.json(result.conflict, 409) : c.json(result);
+  })
+  .delete('/api/crm/opportunities/:id', async (c) => c.json(await deleteOpportunity(clinicSession(c), c.req.param('id'))))
   .get('/api/finance/expenses', async (c) => c.json(await listExpenses(authTenant(c), { month: c.req.query('month'), status: c.req.query('status') })))
   .post('/api/finance/expenses', async (c) => c.json(await createExpense(clinicSession(c), await c.req.json().catch(() => null)), 201))
   .put('/api/finance/expenses/:id', async (c) => c.json(await updateExpense(clinicSession(c), c.req.param('id'), await c.req.json().catch(() => null))))

@@ -351,6 +351,13 @@
       "when": 1795663000012,
       "tag": "0049_finance_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1795663000013,
+      "tag": "0050_crm_pipeline",
+      "breakpoints": true
     }
   ]
 }

@@ -455,4 +455,45 @@ export const attendances = pgTable('attendances', {
 
 export const attendancePhotos = pgTable('attendance_photos', { id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), attendanceId: uuid('attendance_id').notNull(), objectKey: text('object_key').notNull(), contentHash: text('content_hash'), phase: text('phase').notNull(), notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'), deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow() }, (t) => [foreignKey({ columns: [t.tenantId, t.attendanceId], foreignColumns: [attendances.tenantId, attendances.id], name: 'attendance_photos_tenant_attendance_fk' }), index('attendance_photos_attendance_idx').on(t.tenantId, t.attendanceId, t.createdAt), check('attendance_photos_phase_valid', sql`${t.phase} in ('before','during','after')`), check('attendance_photos_object_key_opaque', sql`${t.objectKey} !~ '[/:]'`), check('attendance_photos_notes_protected', sql`(${t.notesCiphertext} is null and ${t.notesNonce} is null and ${t.notesKeyVersion} is null) or (${t.notesCiphertext} is not null and ${t.notesNonce} is not null and ${t.notesKeyVersion} is not null)`)]);
 
+// CRM em Kanban (ADR 0014). `position` só ordena os cartões de uma etapa.
+export const crmOpportunities = pgTable('crm_opportunities', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), patientId: uuid('patient_id'), name: text('name').notNull(),
+  phoneCiphertext: text('phone_ciphertext'), phoneNonce: text('phone_nonce'), phoneKeyVersion: integer('phone_key_version'),
+  origin: text('origin').notNull(),
+  interestCiphertext: text('interest_ciphertext'), interestNonce: text('interest_nonce'), interestKeyVersion: integer('interest_key_version'),
+  procedureId: uuid('procedure_id'), valueCents: integer('value_cents'),
+  notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'),
+  stage: text('stage').notNull().default('new'), position: integer('position').notNull(), lostReason: text('lost_reason'),
+  lostNoteCiphertext: text('lost_note_ciphertext'), lostNoteNonce: text('lost_note_nonce'), lostNoteKeyVersion: integer('lost_note_key_version'),
+  lastMovedAt: timestamp('last_moved_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  createdByUserId: text('created_by_user_id'), deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('crm_opportunities_tenant_id_unique').on(t.tenantId, t.id),
+  foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id], name: 'crm_opportunities_patient_fk' }),
+  foreignKey({ columns: [t.tenantId, t.procedureId], foreignColumns: [procedures.tenantId, procedures.id], name: 'crm_opportunities_procedure_fk' }),
+  foreignKey({ columns: [t.createdByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'crm_opportunities_creator_fk' }),
+  index('crm_opportunities_board_idx').on(t.tenantId, t.stage, t.position).where(sql`${t.deletedAt} is null`),
+  index('crm_opportunities_movement_idx').on(t.tenantId, t.stage, t.lastMovedAt).where(sql`${t.deletedAt} is null`),
+  index('crm_opportunities_patient_idx').on(t.tenantId, t.patientId).where(sql`${t.patientId} is not null`),
+  check('crm_opportunities_name_not_empty', sql`length(trim(${t.name})) >= 2`),
+  check('crm_opportunities_origin_valid', sql`${t.origin} in ('manual','site','whatsapp','instagram','referral','other')`),
+  check('crm_opportunities_stage_valid', sql`${t.stage} in ('new','contacted','evaluation_scheduled','quote','won','lost')`),
+  check('crm_opportunities_value_nonnegative', sql`${t.valueCents} is null or ${t.valueCents} >= 0`),
+  check('crm_opportunities_lost_reason_valid', sql`${t.lostReason} in ('price','no_response','competitor','not_interested','timing','other')`),
+  check('crm_opportunities_lost_state_valid', sql`(${t.stage} = 'lost' and ${t.lostReason} is not null) or (${t.stage} <> 'lost' and ${t.lostReason} is null and ${t.lostNoteCiphertext} is null)`),
+  check('crm_opportunities_protected_values', sql`(${t.phoneCiphertext} is null) = (${t.phoneNonce} is null) and (${t.phoneCiphertext} is null) = (${t.phoneKeyVersion} is null) and (${t.interestCiphertext} is null) = (${t.interestNonce} is null) and (${t.interestCiphertext} is null) = (${t.interestKeyVersion} is null) and (${t.notesCiphertext} is null) = (${t.notesNonce} is null) and (${t.notesCiphertext} is null) = (${t.notesKeyVersion} is null) and (${t.lostNoteCiphertext} is null) = (${t.lostNoteNonce} is null) and (${t.lostNoteCiphertext} is null) = (${t.lostNoteKeyVersion} is null)`),
+]);
+
+export const crmOpportunityEvents = pgTable('crm_opportunity_events', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), opportunityId: uuid('opportunity_id').notNull(),
+  type: text('type').notNull(), fromStage: text('from_stage'), toStage: text('to_stage'), actorUserId: text('actor_user_id'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ columns: [t.tenantId, t.opportunityId], foreignColumns: [crmOpportunities.tenantId, crmOpportunities.id], name: 'crm_opportunity_events_opportunity_fk' }),
+  foreignKey({ columns: [t.actorUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'crm_opportunity_events_actor_fk' }),
+  index('crm_opportunity_events_opportunity_idx').on(t.tenantId, t.opportunityId, t.createdAt),
+  check('crm_opportunity_events_shape_valid', sql`(${t.type} = 'created' and ${t.fromStage} is null and ${t.toStage} is not null) or (${t.type} = 'stage_changed' and ${t.fromStage} is not null and ${t.toStage} is not null) or (${t.type} = 'converted' and ${t.fromStage} is null and ${t.toStage} is null)`),
+]);
+
 export type RelationalPlan = typeof plans.$inferSelect; export type RelationalPlanVersion = typeof planVersions.$inferSelect; export type RelationalAppointment = typeof appointments.$inferSelect; export type RelationalAppointmentItem = typeof appointmentItems.$inferSelect; export type RelationalAttendance = typeof attendances.$inferSelect;
