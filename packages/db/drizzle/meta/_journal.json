@@ -330,6 +330,20 @@
       "when": 1795663000009,
       "tag": "0046_identity_images",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1795663000010,
+      "tag": "0047_pix_charge",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795663000011,
+      "tag": "0048_patient_confirmation",
+      "breakpoints": true
     }
   ]
 }

@@ -1,9 +1,9 @@
 import { describe } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
-import { authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicInvitations, clinicSubscriptions, getDatabase, professionals, tenants, userTenantMemberships } from '@clinicare/db';
-import { provisionClinic } from './admin-commands';
+import { authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSubscriptions, getDatabase, professionals, tenants, userTenantMemberships } from '@clinicare/db';
+import { hashClinicPassword, provisionClinic } from './admin-commands';
 
-type AppLike = { request(path: string, init?: RequestInit): Promise<Response> };
+type AppLike = { request(path: string, init?: RequestInit): Response | Promise<Response> };
 
 export function assertSafeIntegrationDatabase() {
   const rawUrl = process.env.DATABASE_URL;
@@ -66,6 +66,23 @@ export async function confirmIntegrationUser(email: string) {
   await getDatabase().update(authUsers).set({ emailVerified: true }).where(eq(authUsers.email, email));
 }
 
+/** Pessoa da equipe já confirmada, com sessão aberta, sem passar pelo convite. */
+export async function addIntegrationMember(api: AppLike, tenantId: string, role: 'admin' | 'professional' | 'reception', name = `Integration ${role}`) {
+  const id = crypto.randomUUID(), email = `integration-${role}-${id}@example.test`, password = 'integration-password-123';
+  const database = getDatabase();
+  await database.insert(authUsers).values({ id, name, email, emailVerified: true, initialPasswordChoice: 'accepted' });
+  await database.insert(authAccounts).values({ id: crypto.randomUUID(), accountId: id, providerId: 'credential', userId: id, password: await hashClinicPassword(password) });
+  await database.insert(userTenantMemberships).values({ userId: id, tenantId, role });
+  const response = await api.request('/api/auth/sign-in/email', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-forwarded-for': `192.0.2.${Math.floor(Math.random() * 254) + 1}` },
+    body: JSON.stringify({ email, password }),
+  });
+  const cookie = response.headers.get('set-cookie')?.split(';', 1)[0];
+  if (!response.ok || !cookie) throw new Error(`Integration member authentication failed with status ${response.status}.`);
+  return { userId: id, email, headers: { 'content-type': 'application/json', cookie } };
+}
+
 export async function grantIntegrationPlan(tenantId: string, planId: 'standard' | 'pro') {
   await getDatabase().insert(clinicSubscriptions).values({ tenantId, planId, status: 'active', startedAt: new Date() });
 }
@@ -79,6 +96,8 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   // Convites e auditoria apontam para vínculos.
   await database.delete(clinicInvitations).where(inArray(clinicInvitations.tenantId, tenantIds));
   await database.delete(clinicAuditLog).where(inArray(clinicAuditLog.tenantId, tenantIds));
+  await database.delete(clinicPixSettings).where(inArray(clinicPixSettings.tenantId, tenantIds));
+  await database.delete(clinicMessageTemplates).where(inArray(clinicMessageTemplates.tenantId, tenantIds));
   const users = await database.select({ id: userTenantMemberships.userId })
     .from(userTenantMemberships)
     .where(inArray(userTenantMemberships.tenantId, tenantIds));

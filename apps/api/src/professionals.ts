@@ -36,3 +36,14 @@ export async function listProfessionals(tenantId: string) {
     .orderBy(asc(authUsers.name), asc(authUsers.id));
   return rows.map(({ photoObjectKey, ...row }) => ({ ...row, photoUrl: photoUrl(row.id, photoObjectKey) }));
 }
+
+/**
+ * Nome de cada pessoa citada em registros da clínica, mesmo que o vínculo esteja inativo. Passe só ids lidos de
+ * registros da própria clínica.
+ */
+export async function memberNames(executor: any, userIds: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter((id): id is string => !!id))];
+  if (!ids.length) return new Map();
+  const rows = await executor.select({ id: authUsers.id, name: authUsers.name }).from(authUsers).where(inArray(authUsers.id, ids));
+  return new Map(rows.map((row: { id: string; name: string }) => [row.id, row.name]));
+}

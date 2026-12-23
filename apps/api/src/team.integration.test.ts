@@ -401,6 +401,17 @@ integration('equipe e acessos com PostgreSQL', () => {
     expect((await signIn(email)).status).toBe(403);
   });
 
+  it('avisa no convite quando a clínica está sem o recurso de equipe, antes do formulário', async () => {
+    const admin = await clinic('invite-plan');
+    const email = newEmail('plan');
+    expect((await invite(admin, email, 'reception')).status).toBe(201);
+    const path = `/public/invitations/${emailTokenFor(email)}`;
+    expect(await call(null, 'GET', path)).toMatchObject({ status: 200, body: { teamAvailable: true } });
+    await getDatabase().update(clinicSubscriptions).set({ status: 'paused' }).where(eq(clinicSubscriptions.tenantId, admin.tenantId));
+    expect(await call(null, 'GET', path)).toMatchObject({ status: 200, body: { teamAvailable: false, email } });
+    expect(await call(null, 'POST', `${path}/accept`, { name: 'Pessoa', password: PASSWORD })).toMatchObject({ status: 403, body: { code: 'SAAS_CAPABILITY_REQUIRED' } });
+  });
+
   it('com conta existente exige o login do mesmo e-mail e recusa quem é de outra clínica', async () => {
     const email = newEmail('existing');
     looseEmails.push(email);

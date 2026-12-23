@@ -158,7 +158,20 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/payments': 'payments',
   'DELETE /api/payments/:id': 'payments',
 
+  // Pix: a chave é da gestão; quem cobra só descobre se está configurada (a resposta é cortada no handler).
+  'GET /api/clinic/pix-settings': 'payments',
+  'PUT /api/clinic/pix-settings': 'clinic.manage',
+  'DELETE /api/clinic/pix-settings': 'clinic.manage',
+  'POST /api/payments/pix-charge': 'payments',
+
+  // Mensagens prontas: lê quem usa a agenda ou cobra (todos têm a agenda).
+  'GET /api/message-templates': 'schedule',
+  'PUT /api/message-templates/:kind': 'clinic.manage',
+  'DELETE /api/message-templates/:kind': 'clinic.manage',
+
   // Agenda
+  'GET /api/appointments/tomorrow-confirmations': 'schedule',
+  'POST /api/appointments/:id/confirmation-link': 'schedule',
   'GET /api/appointments': 'schedule',
   'POST /api/appointments': 'schedule',
   'PATCH /api/appointments/:id': 'schedule',

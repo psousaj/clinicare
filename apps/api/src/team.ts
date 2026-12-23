@@ -343,7 +343,12 @@ export async function readInvitation(token: string) {
   const db = getDatabase();
   const { row, clinicName, logoObjectKey } = await usableInvitation(db, token);
   const email = invitationEmail(row);
-  return { clinicName, logoUrl: logoUrl(logoObjectKey, `/public/invitations/${token}/logo`), email, role: row.role as ClinicRole, expiresAt: row.expiresAt, accountExists: !!(await accountByEmail(db, email)) };
+  return {
+    clinicName, logoUrl: logoUrl(logoObjectKey, `/public/invitations/${token}/logo`), email, role: row.role as ClinicRole, expiresAt: row.expiresAt,
+    accountExists: !!(await accountByEmail(db, email)),
+    // Sem equipe no plano o aceite é recusado: a página avisa antes de pedir nome e senha.
+    teamAvailable: await hasEntitlement(row.tenantId, 'team.members'),
+  };
 }
 
 /** Pede ao Better Auth a confirmação normal de e-mail; `false` quando ela não saiu (o login permite pedir outra). */

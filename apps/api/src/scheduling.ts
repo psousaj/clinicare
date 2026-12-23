@@ -6,7 +6,8 @@ import {
 } from '@clinicare/db';
 import { downloadUrl, uploadUrl } from './storage';
 import { civilDateOf } from './civil-date';
-import { requireAttendingMember } from './professionals';
+import { memberNames, requireAttendingMember } from './professionals';
+import { patientConfirmations, revokeAppointmentConfirmation } from './appointment-confirmations';
 
 const invalid = (message: string) => Object.assign(new Error(message), { status: 400 });
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
@@ -41,17 +42,21 @@ function unprotect(row: any, tenantId: string, table: string, id: string, column
 }
 
 // `notes` é dado clínico: quem não tem a permissão recebe a resposta sem o campo (nem chega a ser decifrado).
-function appointmentResponse(row: any, items: any[], includeNotes = true) {
-  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
+function appointmentResponse(row: any, items: any[], extras: { names: Map<string, string>; confirmed: Map<string, Date> }, includeNotes = true) {
+  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
 }
 function attendanceShape(row: any) {
   return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, followupId: row.followupId, followupItemId: row.followupItemId, appointmentId: row.appointmentId, performedByUserId: row.performedByUserId, procedureId: row.procedureId, procedureName: row.procedureName, performedAt: row.performedAt, durationMinutes: row.durationMinutes, status: row.status, cancellationReason: row.cancellationReason, createdAt: row.createdAt, updatedAt: row.updatedAt };
 }
-async function attendanceResponse(row: any, executor = getDatabase(), includePhotoUrls = true, includeCustomFields = true) {
+async function appointmentExtras(executor: any, tenantId: string, rows: any[]) {
+  return { names: await memberNames(executor, rows.map((row) => row.professionalUserId)), confirmed: await patientConfirmations(executor, tenantId, rows) };
+}
+async function attendanceResponse(row: any, executor = getDatabase(), includePhotoUrls = true, includeCustomFields = true, names?: Map<string, string>) {
+  const performedByName = (names ?? await memberNames(executor, [row.performedByUserId])).get(row.performedByUserId) ?? null;
   const photos = await executor.select().from(attendancePhotos)
     .where(and(eq(attendancePhotos.tenantId, row.tenantId), eq(attendancePhotos.attendanceId, row.id), isNull(attendancePhotos.deletedAt)))
     .orderBy(asc(attendancePhotos.createdAt));
-  return { ...attendanceShape(row), ...(includeCustomFields ? { schemaSnapshot: row.schemaSnapshot, data: unprotect(row, row.tenantId, 'attendances', row.id, 'data') } : {}), notes: unprotect(row, row.tenantId, 'attendances', row.id, 'notes'), photos: await Promise.all(photos.map(async (photo: any) => ({ ...photoShape(row.tenantId, photo), ...(includePhotoUrls ? { url: await downloadUrl(photo.objectKey) } : {}) }))) };
+  return { ...attendanceShape(row), performedByName, ...(includeCustomFields ? { schemaSnapshot: row.schemaSnapshot, data: unprotect(row, row.tenantId, 'attendances', row.id, 'data') } : {}), notes: unprotect(row, row.tenantId, 'attendances', row.id, 'notes'), photos: await Promise.all(photos.map(async (photo: any) => ({ ...photoShape(row.tenantId, photo), ...(includePhotoUrls ? { url: await downloadUrl(photo.objectKey) } : {}) }))) };
 }
 
 async function readAppointment(tenantId: string, id: string, executor: any, includeNotes = true) {
@@ -60,7 +65,7 @@ async function readAppointment(tenantId: string, id: string, executor: any, incl
   const items = await executor.select().from(appointmentItems)
     .where(and(eq(appointmentItems.tenantId, tenantId), eq(appointmentItems.appointmentId, id)))
     .orderBy(asc(appointmentItems.createdAt));
-  return appointmentResponse(row, items, includeNotes);
+  return appointmentResponse(row, items, await appointmentExtras(executor, tenantId, [row]), includeNotes);
 }
 
 async function lockAppointment(tx: any, tenantId: string, id: string) {
@@ -90,7 +95,8 @@ export async function listAppointments(tenantId: string, from: Date, to: Date, i
     isNull(appointments.deletedAt), inArray(appointments.status, [...activeAppointmentStatuses]),
   )).orderBy(asc(appointments.startsAt));
   const items = rows.length ? await getDatabase().select().from(appointmentItems).where(and(eq(appointmentItems.tenantId, tenantId), inArray(appointmentItems.appointmentId, rows.map((row) => row.id)))) : [];
-  return rows.map((row) => appointmentResponse(row, items.filter((item) => item.appointmentId === row.id), includeNotes));
+  const extras = await appointmentExtras(getDatabase(), tenantId, rows);
+  return rows.map((row) => appointmentResponse(row, items.filter((item) => item.appointmentId === row.id), extras, includeNotes));
 }
 
 export async function createAppointment(tenantId: string, input: any, includeNotes = true) {
@@ -236,6 +242,8 @@ export async function updateAppointment(tenantId: string, id: string, input: any
     if (changesProfessional && ['cancelled', 'no_show'].includes(existing.status)) throw conflict('Agendamento encerrado: o profissional não pode mais ser trocado.');
     const professionalUserId = !changesProfessional ? undefined
       : requested === null ? null : await requireAttendingMember(tx, tenantId, requested);
+    // Horário novo, cancelamento ou falta invalidam o link e a confirmação do paciente; trocar o profissional não.
+    if (startsAt.getTime() !== existing.startsAt.getTime() || status === 'cancelled' || status === 'no_show') await revokeAppointmentConfirmation(tx, tenantId, id);
     await tx.update(appointments).set({ startsAt, endsAt, ...(professionalUserId !== undefined ? { professionalUserId } : {}), ...(status ? { status, noShowReason: status === 'no_show' ? input.reason.trim() : null } : {}), updatedAt: new Date() }).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)));
     return readAppointment(tenantId, id, tx, includeNotes);
   });
@@ -244,7 +252,8 @@ export async function deleteAppointment(tenantId: string, id: string, includeNot
 
 export async function listAttendances(tenantId: string, includePhotoUrls = true, includeCustomFields = true) {
   const rows = await getDatabase().select().from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'))).orderBy(desc(attendances.performedAt));
-  return Promise.all(rows.map((row) => attendanceResponse(row, getDatabase(), includePhotoUrls, includeCustomFields)));
+  const names = await memberNames(getDatabase(), rows.map((row) => row.performedByUserId));
+  return Promise.all(rows.map((row) => attendanceResponse(row, getDatabase(), includePhotoUrls, includeCustomFields, names)));
 }
 
 export async function getAttendance(tenantId: string, id: string, includePhotoUrls = true, includeCustomFields = true) {

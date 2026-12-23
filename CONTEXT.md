@@ -282,6 +282,18 @@ _Avoid_: disponibilidade de sala (controle futuro separado)
 Controle de salas, recursos e conflitos de espaço para agendamentos. Fica fora do MVP e pode ser considerado futuramente.
 _Avoid_: agenda do profissional (são recursos distintos)
 
+**Confirmação pelo paciente**:
+Resposta do paciente, pelo link da véspera, de que vai comparecer. É um dado próprio do agendamento, distinto do status e da confirmação de atendimento: não prova presença nem consome sessão. Vale para o horário em que o link foi gerado; remarcar, cancelar, marcar falta ou excluir a invalida (ADR 0012).
+_Avoid_: agendamento confirmado, atendimento confirmado, check-in
+
+**Link de confirmação**:
+Endereço público de uso do paciente, gerado em "Confirmar amanhã" para um agendamento do dia civil seguinte, válido até o início do atendimento. Gerar outro invalida o anterior. Abrir o link não confirma.
+_Avoid_: convite
+
+**Modelo de mensagem**:
+Texto de WhatsApp da clínica para confirmação, cobrança, retorno ou recuperação, com variáveis de uma lista fechada e um padrão embutido. O envio é sempre manual, pelo `wa.me`.
+_Avoid_: template (como termo oficial), notificação, disparo
+
 **Status do agendamento**:
 Estado operacional de um agendamento, como planejado, confirmado, remarcado, cancelado ou não compareceu. O status não prova que uma sessão foi realizada.
 _Avoid_: status da sessão
@@ -356,6 +368,14 @@ _Avoid_: método financeiro
 **Pagamento parcelado**:
 Pagamento em cartão de crédito cuja quantidade de parcelas é informada pelo profissional ao registrar o valor recebido. O sistema não processa o cartão nem acompanha parcelas junto à operadora no MVP.
 _Avoid_: sessão parcelada, plano parcelado
+
+**Cobrança por Pix**:
+Código "copia e cola" (e o QR dele) do Pix estático da clínica, com o valor que a pessoa quer cobrar até o saldo do acompanhamento. Não é um registro de pagamento e o sistema não sabe se foi pago: quem cobra confere no banco e registra o recebimento (ADR 0012). Disponível nos planos pagos.
+_Avoid_: cobrança automática, boleto, gateway
+
+**Chave Pix da clínica**:
+Chave cadastrada por quem gerencia a clínica, com o nome e a cidade do recebedor como aparecem no código. Fica cifrada; quem apenas cobra só sabe que está configurada.
+_Avoid_: conta bancária
 
 **Saldo do acompanhamento**:
 Diferença entre o preço contratado e a soma dos pagamentos registrados. Permite acompanhar valores pendentes sem processar cobranças ou parcelas automaticamente.

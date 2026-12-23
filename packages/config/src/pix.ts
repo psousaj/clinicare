@@ -37,7 +37,7 @@ const DICT_EMAIL =
   /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const DICT_RANDOM = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const BRAZIL_AREA_CODES = new Set(
+export const BRAZIL_AREA_CODES: ReadonlySet<string> = new Set(
   (
     '11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 ' +
     '51 53 54 55 61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99'
@@ -139,6 +139,16 @@ function toPayloadText(value: string): string {
     .trim();
 }
 
+/** Nome do recebedor como vai no código: sem acentos e cortado em 25 caracteres. Pode ficar vazio. */
+export function pixMerchantName(value: string): string {
+  return toPayloadText(value).slice(0, MERCHANT_NAME_MAX_LENGTH).trimEnd();
+}
+
+/** Cidade do recebedor como vai no código: sem acentos e cortada em 15 caracteres. Pode ficar vazia. */
+export function pixMerchantCity(value: string): string {
+  return toPayloadText(value).slice(0, MERCHANT_CITY_MAX_LENGTH).trimEnd();
+}
+
 function tlv(id: string, value: string): string {
   return `${id}${String(value.length).padStart(2, '0')}${value}`;
 }
@@ -190,9 +200,9 @@ export function buildPixPayload(input: PixPayloadInput): string {
   if (!isDictKey) invalidKey('Chave Pix fora do formato esperado. Cadastre a chave novamente.');
 
   // Nome e cidade longos são cortados no tamanho máximo do campo.
-  const name = toPayloadText(input.merchantName).slice(0, MERCHANT_NAME_MAX_LENGTH).trimEnd();
+  const name = pixMerchantName(input.merchantName);
   if (!name) throw new PixError('PIX_MERCHANT_NAME_INVALID', 'Informe o nome do recebedor.');
-  const city = toPayloadText(input.merchantCity).slice(0, MERCHANT_CITY_MAX_LENGTH).trimEnd();
+  const city = pixMerchantCity(input.merchantCity);
   if (!city) throw new PixError('PIX_MERCHANT_CITY_INVALID', 'Informe a cidade do recebedor.');
 
   if (txid !== undefined && !/^[A-Za-z0-9]{1,25}$/.test(txid)) {

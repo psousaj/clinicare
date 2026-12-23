@@ -13,6 +13,10 @@ import { createFollowup, getFollowup, listFollowups, cancelFollowup, cancelFollo
 import { cancelExternalAttempt, cancelExternalAttemptAsClinicRepresentative, confirmExternalReturn, confirmExternalReturnAsClinicRepresentative, downloadExternalExport, downloadExternalExportAsClinicRepresentative, exportExternalRevision, exportExternalRevisionAsClinicRepresentative, getSignatureHistory, importExternalReturn, importExternalReturnAsClinicRepresentative, listPendingSignatures, previewSignature, previewSignatureAsClinicRepresentative, readSignatureHistoryByToken, readSignaturePdf, readSignaturePdfForParticipant, readSignatureRevisionPdf, readSignatureToken, refreshSignatureToken, signAsClinicRepresentative, signWithToken, verifySignaturePhone } from './signatures';
 import { addAttendancePhoto, cancelAttendance, confirmAppointment, createAppointment, createAttendance, deleteAppointment, getAttendance, listAppointments, listAttendances, presignAttendancePhoto, removeAttendancePhoto, updateAppointment, updateAttendance } from './scheduling';
 import { createPayment, deletePayment, listPayments } from './payments';
+import { createPixCharge, getPixSettings, removePixSettings, savePixSettings } from './pix-charges';
+import { listMessageTemplates, resetMessageTemplate, saveMessageTemplate } from './message-templates';
+import { confirmationClinicId, confirmPresence, createConfirmationLink, listTomorrowConfirmations, readConfirmation } from './appointment-confirmations';
+import { ipRateLimit } from './public-rate-limit';
 import { deleteObject } from './storage';
 import { addAnamnesisNote, answerAppliedAnamnesis, createAnamnesisRequest, createAppliedAnamnesis, deleteAppliedDocument, getAppliedDocument, listAnamnesisNotes, listAppliedDocuments, materializeAppliedDocumentResult, presignAppliedDocument, readAppliedAnamnesis, readPublicAnamnesis, refreshAnamnesisRequest, retryDocumentCleanupJobs, saveAnamnesisDraft, submitPublicAnamnesis } from './clinical';
 import { authHandler, clinicSession, requireClinicSession } from './auth-routes';
@@ -288,6 +292,28 @@ export const app = new Hono()
   .get('/public/invitations/:token', async (c) => { noStore(c); return c.json(await readInvitation(c.req.param('token'))); })
   .get('/public/invitations/:token/logo', async (c) => clinicLogoResponse(c, await invitationClinicId(c.req.param('token'))))
   .post('/public/invitations/:token/accept', async (c) => { noStore(c); return c.json(await acceptInvitation(c.req.raw, c.req.param('token'), await c.req.json().catch(() => null)), 201); })
+  .get('/api/clinic/pix-settings', async (c) => { noStore(c); return c.json(await getPixSettings(authTenant(c), canSee(c, 'clinic.manage'))); })
+  .put('/api/clinic/pix-settings', async (c) => { noStore(c); return c.json(await savePixSettings(clinicSession(c), await c.req.json().catch(() => null))); })
+  .delete('/api/clinic/pix-settings', async (c) => c.json(await removePixSettings(clinicSession(c))))
+  .post('/api/payments/pix-charge', async (c) => {
+    noStore(c);
+    const tenantId = authTenant(c);
+    await requireEntitlement(tenantId, 'finance.pix_charge');
+    const body = await c.req.json().catch(() => null);
+    if (!isRecord(body) || !isUuid(body.followupId) || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0) return fail(c, 'Cobrança inválida.');
+    // As mesmas exigências do registro do pagamento: não se cobra o que não se poderia registrar.
+    await requireOfferMutationCapability(tenantId, body.followupId);
+    return c.json(await createPixCharge(tenantId, body.followupId, body.amountCents));
+  })
+  .get('/api/message-templates', async (c) => c.json(await listMessageTemplates(authTenant(c))))
+  .put('/api/message-templates/:kind', async (c) => c.json(await saveMessageTemplate(authTenant(c), c.req.param('kind'), await c.req.json().catch(() => null))))
+  .delete('/api/message-templates/:kind', async (c) => c.json(await resetMessageTemplate(authTenant(c), c.req.param('kind'))))
+  .get('/api/appointments/tomorrow-confirmations', async (c) => { noStore(c); return c.json(await listTomorrowConfirmations(authTenant(c))); })
+  .post('/api/appointments/:id/confirmation-link', async (c) => { noStore(c); return c.json(await createConfirmationLink(authTenant(c), c.req.param('id')), 201); })
+  .use('/public/appointment-confirmations/*', ipRateLimit({ limit: 60, windowMs: 60_000 }))
+  .get('/public/appointment-confirmations/:token', async (c) => { noStore(c); return c.json(await readConfirmation(c.req.param('token'))); })
+  .get('/public/appointment-confirmations/:token/logo', async (c) => clinicLogoResponse(c, await confirmationClinicId(c.req.param('token'))))
+  .post('/public/appointment-confirmations/:token/confirm', async (c) => { noStore(c); return c.json(await confirmPresence(c.req.param('token'))); })
   .get('/api/patients', async (c) => {
     const tenantId = authTenant(c);
     return c.json(await listPatients(tenantId, c.req.query('query') ?? c.req.query('q'), clinicSession(c).userId, canSee(c, 'clinical')));

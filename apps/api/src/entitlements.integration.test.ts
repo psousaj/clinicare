@@ -10,9 +10,10 @@ import { listSaasPlans } from './saas-plans';
 const FREE_0037 = ['dashboard.upcoming_sessions', 'dashboard.recent_patients', 'patients.crud', 'attendances.single_sessions', 'appointments.single_sessions', 'catalog.single_procedures', 'anamnesis.in_clinic', 'finance.single_session_payments', 'contracts.docx_import', 'documents.historical_read', 'settings.clinic_account'];
 const STANDARD_0037 = [...FREE_0037, 'dashboard.document_tasks', 'patient.session_photos', 'patient.custom_fields', 'followups', 'appointments.followup_sessions', 'catalog.combos', 'catalog.clinical_plans', 'anamnesis.public_links', 'contracts.generation', 'contracts.patient_signatures', 'finance.followups'];
 const PRO_0037 = [...STANDARD_0037, 'events', 'patient.relationship_indicators', 'signatures.govbr'];
-// Planos depois das migrations posteriores: 0043 (editor de contratos) e 0044 (equipe, Standard e Pró).
-const STANDARD_CURRENT = [...STANDARD_0037, 'contracts.editor', 'team.members'];
-const PRO_CURRENT = [...PRO_0037, 'contracts.editor', 'team.members'];
+// Planos depois das migrations posteriores: 0043 (editor de contratos), 0044 (equipe), 0047 (Pix) e 0048 (confirmação), em Standard e Pró.
+const ADDED = ['contracts.editor', 'team.members', 'finance.pix_charge', 'appointments.patient_confirmation'];
+const STANDARD_CURRENT = [...STANDARD_0037, ...ADDED];
+const PRO_CURRENT = [...PRO_0037, ...ADDED];
 
 integration('Entitlements by feature with PostgreSQL', () => {
   let free: IntegrationClinic;

@@ -2,6 +2,8 @@ import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { appliedAnamneses, appointments, attendances, attendancePhotos, followupItems, followups, getDatabase, patients, payments, decryptValue, buildProtectedAad } from '@clinicare/db';
 import { paymentResponse as readPayment } from './payments';
 import { patientResponse } from './patients';
+import { patientConfirmations } from './appointment-confirmations';
+import { memberNames } from './professionals';
 import { downloadUrl } from './storage';
 
 const idShape = (row: any) => ({ ...row, _id: row.id });
@@ -50,8 +52,11 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
       }))));
     }),
   );
+  const names = await memberNames(db, [...appointmentRows.map((row) => row.professionalUserId), ...attendanceRows.map((row) => row.performedByUserId)]);
+  const confirmed = await patientConfirmations(db, tenantId, appointmentRows);
   const attendanceDetails = (row: any) => ({
     id: row.id, _id: row.id, patientId: row.patientId, appointmentId: row.appointmentId, performedByUserId: row.performedByUserId,
+    performedByName: names.get(row.performedByUserId) ?? null,
     followupId: row.followupId, followupItemId: row.followupItemId, procedureId: row.procedureId,
     procedureName: row.procedureName, performedAt: row.performedAt, durationMinutes: row.durationMinutes,
     status: row.status, cancellationReason: row.cancellationReason,
@@ -74,7 +79,7 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
 const anamnesisDetails = (row: any) => ({ id: row.id, _id: row.id, patientId: row.patientId, followupId: row.followupId, procedureId: row.procedureId, anamnesisId: row.anamnesisId, version: row.version, title: row.titleSnapshot, titleSnapshot: row.titleSnapshot, schemaSnapshot: row.schemaSnapshot, required: row.required, submittedAt: row.submittedAt, validUntil: row.validUntil, createdAt: row.createdAt, answers: answers(row) });
   const events: any[] = [
     ...followupRows.map((row) => ({ type: 'followup', at: row.createdAt, title: `Acompanhamento: ${row.offerNameSnapshot}`, details: { ...idShape(row), offerName: row.offerNameSnapshot, items: itemRows.filter((item) => item.followupId === row.id).map(idShape) } })),
-    ...appointmentRows.map((row) => ({ type: 'appointment', at: row.startsAt, title: `Agendamento · ${({ planned: 'agendado', confirmed: 'confirmado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'faltou' } as Record<string, string>)[row.status] ?? row.status}`, details: idShape(row) })),
+    ...appointmentRows.map((row) => ({ type: 'appointment', at: row.startsAt, title: `Agendamento · ${({ planned: 'agendado', confirmed: 'confirmado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'faltou' } as Record<string, string>)[row.status] ?? row.status}`, details: { ...idShape(row), professionalName: names.get(row.professionalUserId!) ?? null, patientConfirmedAt: confirmed.get(row.id) ?? null } })),
     ...attendanceRows.map((row) => {
       const label = row.status === 'cancelled' ? 'cancelado' : 'realizado';
       return { type: 'attendance', at: row.performedAt, title: `${row.procedureName} ${label}`, details: attendanceDetails(row) };
