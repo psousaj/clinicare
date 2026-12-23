@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { authUsers, getDatabase, professionals, userTenantMemberships } from '@clinicare/db';
+import { photoUrl } from './identity-images';
 
 /** Papéis que podem ser escolhidos como quem atende. */
 const ATTENDING_ROLES = ['admin', 'professional'];
@@ -29,8 +30,9 @@ export async function findProfessionalProfile(executor: any, tenantId: string, u
 }
 
 export async function listProfessionals(tenantId: string) {
-  return getDatabase().select({ id: authUsers.id, name: authUsers.name }).from(userTenantMemberships)
+  const rows = await getDatabase().select({ id: authUsers.id, name: authUsers.name, photoObjectKey: authUsers.photoObjectKey }).from(userTenantMemberships)
     .innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
     .where(and(eq(userTenantMemberships.tenantId, tenantId), eq(userTenantMemberships.active, true), inArray(userTenantMemberships.role, ATTENDING_ROLES)))
     .orderBy(asc(authUsers.name), asc(authUsers.id));
+  return rows.map(({ photoObjectKey, ...row }) => ({ ...row, photoUrl: photoUrl(row.id, photoObjectKey) }));
 }

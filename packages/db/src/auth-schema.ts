@@ -8,6 +8,8 @@ export const authUsers = pgTable('user', {
   email: text('email').notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
+  // Fora dos campos do Better Auth de propósito: as rotas nativas não o gravam nem o devolvem.
+  photoObjectKey: text('photo_object_key'),
   defaultSignaturePng: text('default_signature_png'),
   initialPasswordChoice: text('initial_password_choice').notNull().default('pending'),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),

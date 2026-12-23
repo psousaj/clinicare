@@ -17,6 +17,7 @@ import {
   provisionIntegrationClinic, type IntegrationClinic,
 } from './integration-support';
 import { permissionsFor, ROUTE_PERMISSIONS, roleAllows, type ClinicRole } from './permissions';
+import { principalAdminUserId } from './team-access';
 import { uploadObjectBytes } from './storage';
 
 type Headers_ = Record<string, string>;
@@ -313,7 +314,7 @@ integration('equipe e acessos com PostgreSQL', () => {
     const listed = await call(reception.headers, 'GET', '/api/professionals');
     expect(listed.status).toBe(200);
     expect(listed.body.map((row: any) => row.id).sort()).toEqual([adminId, professional.userId].sort());
-    expect(Object.keys(listed.body[0]).sort()).toEqual(['id', 'name']);
+    expect(Object.keys(listed.body[0]).sort()).toEqual(['id', 'name', 'photoUrl']);
 
     const outsider = await adminUserId(other.email);
     for (const invalidId of [reception.userId, outsider, 'ninguem']) {
@@ -892,7 +893,7 @@ integration('equipe e acessos com PostgreSQL', () => {
     ]);
   });
 
-  it('sem team.members entra só o administrador ativo mais antigo, e os outros voltam com o plano', async () => {
+  it('sem team.members entra só o administrador mais antigo de e-mail confirmado, e os outros voltam com o plano', async () => {
     const db = getDatabase();
     const space = await clinic('principal', 'pro');
     const firstId = await adminUserId(space.email);
@@ -950,6 +951,19 @@ integration('equipe e acessos com PostgreSQL', () => {
         .where(eq(userTenantMemberships.tenantId, space.tenantId)).orderBy(userTenantMemberships.userId);
       const [winner, loser] = ordered.map((row) => actors.find((actor) => actor.userId === row.userId)!);
       await onlyOne(winner!.headers, loser!.headers);
+
+      // Um administrador mais antigo que nunca confirmou o e-mail não tranca a clínica: vale o confirmado.
+      const unverified = (userId: string, value: boolean) => db.update(authUsers).set({ emailVerified: !value }).where(eq(authUsers.id, userId));
+      await db.update(userTenantMemberships).set({ createdAt: new Date('2025-01-01T00:00:00Z') }).where(and(eq(userTenantMemberships.tenantId, space.tenantId), eq(userTenantMemberships.userId, loser!.userId)));
+      await onlyOne(loser!.headers, winner!.headers);
+      await unverified(loser!.userId, true);
+      expect((await call(winner!.headers, 'GET', '/api/auth/me')).status).toBe(200);
+      expect(await blockedFlags(winner!.headers)).toEqual({ [winner!.userId]: false, [loser!.userId]: true });
+      // Sem ninguém confirmado, vale o ativo mais antigo.
+      await unverified(winner!.userId, true);
+      expect(await principalAdminUserId(space.tenantId)).toBe(loser!.userId);
+      await unverified(winner!.userId, false);
+      await unverified(loser!.userId, false);
     } finally {
       await clearOverride();
       await db.delete(platformAdmins).where(eq(platformAdmins.id, operator!.id));

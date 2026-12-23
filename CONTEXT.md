@@ -63,7 +63,7 @@ Pessoa com vínculo de administrador na clínica: tem acesso completo, cuida da 
 _Avoid_: usuário compartilhado, dono (quando se referir apenas à permissão sem mencionar a pessoa responsável pela clínica)
 
 **Administrador principal**:
-O administrador ativo com o vínculo mais antigo da clínica (desempate pelo identificador da pessoa). Só tem efeito quando o plano não inclui equipe: é o único que continua entrando. Não é um papel nem é escolhido: se o vínculo for desativado, o próximo mais antigo ocupa o lugar.
+Entre os administradores ativos com e-mail confirmado, o de vínculo mais antigo (desempate pelo identificador da pessoa); se nenhum confirmou, o ativo mais antigo. Só tem efeito quando o plano não inclui equipe: é o único que continua entrando. Não é um papel nem é escolhido: se o vínculo for desativado, o próximo ocupa o lugar.
 _Avoid_: dono, superadministrador
 
 **Remoção da equipe**:

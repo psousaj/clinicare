@@ -32,6 +32,9 @@ function validate(input: ClinicOnboardingInput) {
   return { name, cnpj, address, phone };
 }
 
+/** O que as telas de entrada usam da clínica; a linha inteira teria dados e chaves que não precisam sair. */
+const publicClinic = ({ id, name }: { id: string; name: string }) => ({ id, name });
+
 export async function createClinicForUser(userId: string, input: ClinicOnboardingInput) {
   const values = validate(input);
   return getDatabase().transaction(async (tx) => {
@@ -50,12 +53,12 @@ export async function createClinicForUser(userId: string, input: ClinicOnboardin
       if (existing.name !== values.name || existing.cnpj !== values.cnpj || existing.address !== values.address || existing.phone !== values.phone) {
         throw Object.assign(new Error('O onboarding já foi concluído com outros dados; recarregue o estado da clínica.'), { status: 409 });
       }
-      return { tenant: existing, recovered: true };
+      return { tenant: publicClinic(existing), recovered: true };
     }
     const [tenant] = await tx.insert(tenants).values({ ...values, active: true }).returning();
     await tx.insert(userTenantMemberships).values({ userId, tenantId: tenant!.id, role: 'admin' });
     // No paid subscription is created: absence of a subscription resolves to Free.
-    return { tenant: tenant!, recovered: false };
+    return { tenant: publicClinic(tenant!), recovered: false };
   });
 }
 
@@ -78,10 +81,10 @@ export async function getPersonalAccountState(request: Request) {
   if (membership && !membership.memberActive) return { kind: 'member-inactive' as const };
   // Sem equipe no plano, quem não é o administrador principal continua vinculado e logado, mas não entra: nada da clínica além do nome.
   if (membership && membership.tenant.active && await blockedByTeamPlan(membership.tenant.id, { userId: user.id, role: membership.role })) {
-    return { kind: 'team-plan-required' as const, user: { id: user.id, name: user.name, email: user.email }, tenant: { id: membership.tenant.id, name: membership.tenant.name } };
+    return { kind: 'team-plan-required' as const, user: { id: user.id, name: user.name, email: user.email }, tenant: publicClinic(membership.tenant) };
   }
   if (membership) return membership.tenant.active
-    ? { kind: 'clinic' as const, user: { id: user.id, name: user.name, email: user.email }, tenant: membership.tenant }
+    ? { kind: 'clinic' as const, user: { id: user.id, name: user.name, email: user.email }, tenant: publicClinic(membership.tenant) }
     : { kind: 'inactive' as const };
   return { kind: 'onboarding' as const, user: { id: user.id, name: user.name, email: user.email } };
 }

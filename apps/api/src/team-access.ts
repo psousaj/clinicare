@@ -1,12 +1,16 @@
-import { and, asc, eq } from 'drizzle-orm';
-import { getDatabase, userTenantMemberships } from '@clinicare/db';
+import { and, asc, desc, eq } from 'drizzle-orm';
+import { authUsers, getDatabase, userTenantMemberships } from '@clinicare/db';
 import { hasEntitlement } from './entitlements';
 
-/** O administrador que continua entrando quando o plano não inclui equipe: o ativo com o vínculo mais antigo. */
+/**
+ * O administrador que continua entrando quando o plano não inclui equipe: entre os ativos com e-mail confirmado, o de
+ * vínculo mais antigo. Só se nenhum confirmou vale o ativo mais antigo, para um convite não confirmado não trancar a clínica.
+ */
 export async function principalAdminUserId(tenantId: string): Promise<string | undefined> {
   const [member] = await getDatabase().select({ userId: userTenantMemberships.userId }).from(userTenantMemberships)
+    .innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
     .where(and(eq(userTenantMemberships.tenantId, tenantId), eq(userTenantMemberships.role, 'admin'), eq(userTenantMemberships.active, true)))
-    .orderBy(asc(userTenantMemberships.createdAt), asc(userTenantMemberships.userId))
+    .orderBy(desc(authUsers.emailVerified), asc(userTenantMemberships.createdAt), asc(userTenantMemberships.userId))
     .limit(1);
   return member?.userId;
 }

@@ -81,6 +81,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PUT /api/auth/professional-profile': 'professional.self',
   'GET /api/auth/default-signature': 'professional.self',
   'PUT /api/auth/default-signature': 'professional.self',
+  'PUT /api/auth/me/photo': 'member',
+  'DELETE /api/auth/me/photo': 'member',
+
+  // Imagens: a logo é da gestão; todos da clínica veem a logo e as fotos.
+  'GET /api/users/:userId/photo': 'member',
+  'GET /api/clinic/logo': 'member',
+  'PUT /api/clinic/logo': 'clinic.manage',
+  'DELETE /api/clinic/logo': 'clinic.manage',
 
   // Assinatura do SaaS. A leitura das funcionalidades é de todos; os dados comerciais são cortados no handler.
   'GET /api/saas/subscription': 'member',

@@ -13,6 +13,7 @@ import { renderInvitationEmail } from './email-templates';
 import { hasEntitlement, requireEntitlement } from './entitlements';
 import { logger } from './logger';
 import { principalAdminUserId } from './team-access';
+import { logoUrl, photoUrl } from './identity-images';
 import { membersWithHistory } from './team-history';
 import { CLINIC_ROLES, isClinicRole, permissionError, permissionsFor, roleAllows, type ClinicRole } from './permissions';
 
@@ -103,17 +104,18 @@ const alreadyMember = () => failure('Esta pessoa já faz parte da equipe. Se o a
 const memberColumns = {
   userId: userTenantMemberships.userId, name: authUsers.name, email: authUsers.email,
   role: userTenantMemberships.role, active: userTenantMemberships.active, createdAt: userTenantMemberships.createdAt,
-  emailVerified: authUsers.emailVerified,
+  emailVerified: authUsers.emailVerified, photoObjectKey: authUsers.photoObjectKey,
 };
 
 /** Acrescenta a cada vínculo se é a própria pessoa, se pode ser removido e se o plano atual o deixa sem acesso. */
-async function describeMembers<T extends { userId: string; emailVerified: boolean }>(actor: ClinicSession, members: T[]) {
+async function describeMembers<T extends { userId: string; emailVerified: boolean; photoObjectKey: string | null }>(actor: ClinicSession, members: T[]) {
   const candidates = members.filter((member) => !member.emailVerified && member.userId !== actor.userId).map((member) => member.userId);
   const withHistory = await membersWithHistory(getDatabase(), actor.tenantId, candidates);
   const hasTeam = await hasEntitlement(actor.tenantId, 'team.members');
   const principal = hasTeam ? undefined : await principalAdminUserId(actor.tenantId);
-  return members.map((member) => ({
+  return members.map(({ photoObjectKey, ...member }) => ({
     ...member,
+    photoUrl: photoUrl(member.userId, photoObjectKey),
     isSelf: member.userId === actor.userId,
     removable: candidates.includes(member.userId) && !withHistory.has(member.userId),
     planBlocked: !hasTeam && member.userId !== principal,
@@ -320,10 +322,10 @@ async function usableInvitation(executor: Pick<Database, 'select'>, token: strin
     .where(and(or(eq(clinicInvitations.emailTokenHash, hash), eq(clinicInvitations.linkTokenHash, hash)), pending, gt(clinicInvitations.expiresAt, new Date())));
   const [row] = await (lock ? query.for('update') : query);
   if (!row) throw invalidInvitation();
-  const [clinic] = await executor.select({ name: tenants.name, active: tenants.active }).from(tenants).where(eq(tenants.id, row.tenantId));
+  const [clinic] = await executor.select({ name: tenants.name, active: tenants.active, logoObjectKey: tenants.logoObjectKey }).from(tenants).where(eq(tenants.id, row.tenantId));
   if (!clinic?.active || !(await isActiveAdmin(executor, row.tenantId, row.invitedByUserId))) throw invalidInvitation();
   // Só o token que foi por e-mail prova a posse do endereço.
-  return { row, clinicName: clinic.name, provesEmail: row.emailTokenHash === hash };
+  return { row, clinicName: clinic.name, logoObjectKey: clinic.logoObjectKey, provesEmail: row.emailTokenHash === hash };
 }
 
 async function accountByEmail(executor: Pick<Database, 'select'>, email: string) {
@@ -332,11 +334,16 @@ async function accountByEmail(executor: Pick<Database, 'select'>, email: string)
   return user;
 }
 
+/** A clínica de um convite ainda válido, para o que a página pública mostra dela. */
+export async function invitationClinicId(token: string) {
+  return (await usableInvitation(getDatabase(), token)).row.tenantId;
+}
+
 export async function readInvitation(token: string) {
   const db = getDatabase();
-  const { row, clinicName } = await usableInvitation(db, token);
+  const { row, clinicName, logoObjectKey } = await usableInvitation(db, token);
   const email = invitationEmail(row);
-  return { clinicName, email, role: row.role as ClinicRole, expiresAt: row.expiresAt, accountExists: !!(await accountByEmail(db, email)) };
+  return { clinicName, logoUrl: logoUrl(logoObjectKey, `/public/invitations/${token}/logo`), email, role: row.role as ClinicRole, expiresAt: row.expiresAt, accountExists: !!(await accountByEmail(db, email)) };
 }
 
 /** Pede ao Better Auth a confirmação normal de e-mail; `false` quando ela não saiu (o login permite pedir outra). */

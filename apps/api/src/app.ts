@@ -17,8 +17,9 @@ import { deleteObject } from './storage';
 import { addAnamnesisNote, answerAppliedAnamnesis, createAnamnesisRequest, createAppliedAnamnesis, deleteAppliedDocument, getAppliedDocument, listAnamnesisNotes, listAppliedDocuments, materializeAppliedDocumentResult, presignAppliedDocument, readAppliedAnamnesis, readPublicAnamnesis, refreshAnamnesisRequest, retryDocumentCleanupJobs, saveAnamnesisDraft, submitPublicAnamnesis } from './clinical';
 import { authHandler, clinicSession, requireClinicSession } from './auth-routes';
 import { authorizeApiRoutes, roleAllows } from './permissions';
+import { clinicLogoResponse, imageBodyLimit, setClinicLogo, setOwnPhoto, userPhotoResponse } from './identity-images';
 import { listProfessionals } from './professionals';
-import { acceptInvitation, createInvitation, listTeam, readInvitation, removeMember, resendInvitation, revokeInvitation, updateMember } from './team';
+import { acceptInvitation, createInvitation, invitationClinicId, listTeam, readInvitation, removeMember, resendInvitation, revokeInvitation, updateMember } from './team';
 import { changeOwnEmail, changeOwnPassword, getAccount, getDefaultSignature, getProfessionalProfile, updateAccount, updateDefaultSignature, updateInitialPasswordChoice, updateProfessionalProfile } from './account-routes';
 import { getContractDraftEditor, listContractPlaceholders, presignContractDraft, publishContractDraft, saveContractDraft, saveContractDraftConfiguration } from './contract-authoring';
 import { generateFollowupContract, reprocessFollowupContract, retryFollowupContract } from './contract-generation';
@@ -31,12 +32,13 @@ import { logApiRequest, logger, redactPath } from './logger';
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
 const expiry = (days: number) => new Date(Date.now() + days * 86400000);
+const bodyBytes = async (c: Context) => new Uint8Array(await c.req.arrayBuffer());
 const observedClientIp = (c: Context) => resolveObservedClientIp(c.req.raw);
 const handleError = (c: Context, error: unknown) => {
   const explicitStatus = error && typeof error === 'object' && 'status' in error ? (error as { status: number }).status : undefined;
-  if (explicitStatus && [400, 401, 403, 404, 409, 410, 429, 503].includes(explicitStatus) && error instanceof Error) {
+  if (explicitStatus && [400, 401, 403, 404, 409, 410, 413, 429, 503].includes(explicitStatus) && error instanceof Error) {
     const details = error as Error & { code?: string; currentRevisionId?: string; currentVersion?: number };
-    return c.json({ error: error.message, ...(details.code ? { code: details.code } : {}), ...(details.currentRevisionId ? { currentRevisionId: details.currentRevisionId } : {}), ...(details.currentVersion !== undefined ? { currentVersion: details.currentVersion } : {}) }, explicitStatus as 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503);
+    return c.json({ error: error.message, ...(details.code ? { code: details.code } : {}), ...(details.currentRevisionId ? { currentRevisionId: details.currentRevisionId } : {}), ...(details.currentVersion !== undefined ? { currentVersion: details.currentVersion } : {}) }, explicitStatus as 400 | 401 | 403 | 404 | 409 | 410 | 413 | 429 | 503);
   }
   const errorCode = error && typeof error === 'object' && 'code' in error ? (error as { code: string | number }).code : undefined;
   const causeCode = error instanceof Error && error.cause && typeof error.cause === 'object' && 'code' in error.cause ? (error.cause as { code: string | number }).code : undefined;
@@ -264,6 +266,13 @@ export const app = new Hono()
   .put('/api/auth/professional-profile', requireClinicSession, updateProfessionalProfile)
   .get('/api/auth/default-signature', requireClinicSession, async (c) => { try { await requireEntitlement(authTenant(c), 'contracts.patient_signatures'); return await getDefaultSignature(c); } catch (error) { return handleError(c, error); } })
   .put('/api/auth/default-signature', requireClinicSession, async (c) => { try { await requireEntitlement(authTenant(c), 'contracts.patient_signatures'); return await updateDefaultSignature(c); } catch (error) { return handleError(c, error); } })
+  // Logo e foto: o corpo do envio é o próprio arquivo.
+  .put('/api/auth/me/photo', imageBodyLimit, async (c) => c.json(await setOwnPhoto(clinicSession(c).userId, await bodyBytes(c))))
+  .delete('/api/auth/me/photo', async (c) => c.json(await setOwnPhoto(clinicSession(c).userId, null)))
+  .get('/api/users/:userId/photo', (c) => userPhotoResponse(c, authTenant(c), c.req.param('userId')))
+  .get('/api/clinic/logo', (c) => clinicLogoResponse(c, authTenant(c)))
+  .put('/api/clinic/logo', imageBodyLimit, async (c) => c.json(await setClinicLogo(clinicSession(c), await bodyBytes(c))))
+  .delete('/api/clinic/logo', async (c) => c.json(await setClinicLogo(clinicSession(c), null)))
   .on(['POST', 'GET'], '/api/auth/*', (c) => authHandler(c.req.raw))
   .get('/api/health', async (c) => {
     try { await getDatabasePool().query('select 1'); return c.json({ status: 'ok', service: 'clinicare-api', database: 'connected' }); }
@@ -277,6 +286,7 @@ export const app = new Hono()
   .delete('/api/team/members/:userId', async (c) => c.json(await removeMember(clinicSession(c), c.req.param('userId'))))
   .get('/api/professionals', async (c) => c.json(await listProfessionals(authTenant(c))))
   .get('/public/invitations/:token', async (c) => { noStore(c); return c.json(await readInvitation(c.req.param('token'))); })
+  .get('/public/invitations/:token/logo', async (c) => clinicLogoResponse(c, await invitationClinicId(c.req.param('token'))))
   .post('/public/invitations/:token/accept', async (c) => { noStore(c); return c.json(await acceptInvitation(c.req.raw, c.req.param('token'), await c.req.json().catch(() => null)), 201); })
   .get('/api/patients', async (c) => {
     const tenantId = authTenant(c);

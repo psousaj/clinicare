@@ -8,6 +8,8 @@ export const tenants = pgTable('tenants', {
   cnpj: text('cnpj'),
   address: text('address'),
   phone: text('phone'),
+  // Chave do objeto privado: nunca vai numa resposta da API.
+  logoObjectKey: text('logo_object_key'),
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
