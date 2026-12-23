@@ -112,6 +112,30 @@ describe('Cobrar no Pix', () => {
     expect(second).toBe(first);
   });
 
+  it('a chave do Recebi sobrevive a fechar o diálogo; depois do sucesso, o próximo leva outra', async () => {
+    let attempts = 0;
+    const { called } = stubSession('reception', { ...base, 'POST /api/payments': () => { if (++attempts === 1) throw new TypeError('Failed to fetch'); return reply(201, { id: `pay${attempts}` }); } });
+    renderAt('/financeiro');
+    async function receive() {
+      const opened = await openCharge();
+      await opened.user.click(await within(opened.dialog).findByRole('button', { name: 'Gerar QR' }));
+      await opened.user.click(await within(opened.dialog).findByRole('button', { name: /^Recebi/ }));
+      return opened;
+    }
+    const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const { user, dialog } = await receive();
+    expect(await within(dialog).findByText(/ele não entra duas vezes/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
+    await closed();
+    await receive();
+    await closed();
+    await receive();
+    await closed();
+    const [first, again, next] = called('POST', '/api/payments').map((call) => (call.body as { idempotencyKey: string }).idempotencyKey);
+    expect(again).toBe(first);
+    expect(next).not.toBe(first);
+  });
+
   it.each([
     ['admin', /Cadastre uma vez/, true], ['reception', /Peça a um administrador/, false],
   ] as const)('sem chave, %s é orientado', async (role, text, link) => {

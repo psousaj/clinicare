@@ -41,6 +41,8 @@ export type ApplicationMapEditorProps = {
   readOnly?: boolean;
   disabled?: boolean;
   onSaveProduct?: (product: Pick<ApplicationProduct, 'name' | 'unit'>) => void;
+  /** Há uma edição começada e ainda não confirmada (diálogo aberto ou ponto sendo movido): não troque `value` por baixo. */
+  onHold?: (holding: boolean) => void;
   /** Salvar e o estado da gravação, na faixa que fica sempre à vista. */
   actions?: ReactNode;
 };
@@ -49,7 +51,7 @@ const FULL = `O mapa aceita até ${APPLICATION_LIMITS.points} pontos. Apague um 
 
 const same = (a: ApplicationPoint[], b: ApplicationPoint[]) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-export function ApplicationMapEditor({ value, onChange, products, previous, readOnly = false, disabled = false, onSaveProduct, actions }: ApplicationMapEditorProps) {
+export function ApplicationMapEditor({ value, onChange, products, previous, readOnly = false, disabled = false, onSaveProduct, onHold, actions }: ApplicationMapEditorProps) {
   const locked = readOnly || disabled;
   const [view, setView] = useState<ApplicationView>(() => (value[0] ?? previous?.points[0])?.view ?? 'face_front');
   const [selectedId, setSelectedId] = useState<string>();
@@ -63,6 +65,13 @@ export function ApplicationMapEditor({ value, onChange, products, previous, read
   const [message, setMessage] = useState('');
   const [drag, setDrag] = useState<{ id: string; x: number; y: number }>();
   const [history, setHistory] = useState<{ points: ApplicationPoint[]; tag: string }[]>([]);
+
+  const holding = !!dialog || !!movingId || !!drag;
+  useEffect(() => {
+    if (!holding) return;
+    onHold?.(true);
+    return () => onHold?.(false);
+  }, [holding]);
 
   const viewport = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), undoButton = useRef<HTMLButtonElement>(null);
   const gesture = useRef<Gesture>(undefined), pan = useRef<Pan>(undefined), ignoreClick = useRef(false), touch = useRef(false), reveal = useRef<string>(undefined);

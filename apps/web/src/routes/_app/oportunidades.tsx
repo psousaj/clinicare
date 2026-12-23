@@ -57,18 +57,15 @@ function Pipeline() {
   const countIn = (current: typeof totals) => current?.columns.reduce((total, column) => total + column.count, 0) ?? 0;
   const closeDetails = () => void navigate({ search: (previous) => ({ ...previous, oportunidade: undefined }), replace: true });
 
-  async function save(card: OpportunityCard, change: Move) {
+  async function send(card: OpportunityCard, change: Move) {
     const from = stageLabels[card.stage], to = stageLabels[change.stage], changesStage = change.stage !== card.stage;
-    try {
-      const { placement } = await move.mutateAsync({ id: card.id, ...change });
-      if (placement === 'end_fallback') toast.message(`${card.name} foi para o fim de ${to}.`, { description: 'O quadro tinha mudado: outra pessoa mexeu no cartão vizinho.' });
-      // No celular o cartão some da vista ao trocar de etapa.
-      else if (changesStage && isOneStageLayout()) toast.success(`${card.name} foi para ${to}.`, { action: { label: 'Ver', onClick: () => setActive(change.stage) } });
-      else setAnnouncement(changesStage ? `${card.name} foi de ${from} para ${to}.` : `${card.name} mudou de posição em ${to}.`);
-    } catch (error) {
-      toast.error(`${card.name} voltou para ${from}. ${(error as Error).message}`);
-    }
+    const { placement } = await move.mutateAsync({ id: card.id, ...change });
+    if (placement === 'end_fallback') toast.message(`${card.name} foi para o fim de ${to}.`, { description: 'O quadro tinha mudado: outra pessoa mexeu no cartão vizinho.' });
+    // No celular o cartão some da vista ao trocar de etapa.
+    else if (changesStage && isOneStageLayout()) toast.success(`${card.name} foi para ${to}.`, { action: { label: 'Ver', onClick: () => setActive(change.stage) } });
+    else setAnnouncement(changesStage ? `${card.name} foi de ${from} para ${to}.` : `${card.name} mudou de posição em ${to}.`);
   }
+  const save = (card: OpportunityCard, change: Move) => send(card, change).catch((error: unknown) => { toast.error(`${card.name} voltou para ${stageLabels[card.stage]}. ${(error as Error).message}`); });
   const requestMove: MoveRequest = (card, change) => {
     setAnnouncement('');
     if (change.stage === 'lost' && card.stage !== 'lost') setLosing({ card, move: change });
@@ -120,7 +117,8 @@ function Pipeline() {
       {losing && (
         <LostReasonDialog
           name={losing.card.name} onClose={() => setLosing(null)}
-          onConfirm={(lostReason, lostNote) => { void save(losing.card, { ...losing.move, lostReason, ...(lostNote && { lostNote }) }); setLosing(null); }}
+          // Só fecha depois de gravado: na falha, o motivo e a observação continuam no diálogo.
+          onConfirm={async (lostReason, lostNote) => { await send(losing.card, { ...losing.move, lostReason, ...(lostNote && { lostNote }) }); setLosing(null); }}
           onCloseAutoFocus={(event) => { event.preventDefault(); if (!oportunidade) focusCard(losing.card.id, 'menu', active); }}
         />
       )}

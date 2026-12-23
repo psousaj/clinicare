@@ -41,6 +41,9 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - O estado da conta e a conclusão do cadastro devolvem da clínica apenas o identificador e o nome.
 - O histórico do paciente devolve dos agendamentos apenas os campos usados, sem as colunas cifradas das notas.
 
+### Corrigido
+- Pagamento não é registrado em dobro quando a conexão cai: sem rede o envio falha na hora, em vez de sair depois sem aviso, e repetir a mesma tentativa, mesmo depois de fechar o diálogo, não lança outro pagamento.
+
 ## 1.x
 
 Versões anteriores à 2.0 não foram numeradas. A base da 2.0 é o commit `a3b64b4`, de 2026-12-21.

@@ -87,6 +87,23 @@ describe('quadro de oportunidades', () => {
     expect(await screen.findByText('Caio Reis foi de Novo para Orçamento.')).toBeInTheDocument();
   });
 
+  it('se o movimento para Perdido falhar, o motivo e a observação continuam no diálogo', async () => {
+    let attempts = 0;
+    const { called } = start({ 'POST /api/crm/opportunities/o1/move': () => { if (++attempts === 1) throw new TypeError('Failed to fetch'); return { placement: 'end', opportunity: { ...bia, stage: 'lost', lostReason: 'timing' } }; } });
+    const user = userEvent.setup();
+    await move(user, 'Bia Moreira', 'Perdido');
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('radio', { name: 'Momento inadequado' }));
+    await user.type(dialog.getByLabelText('Observação (opcional)'), 'Volta em março');
+    await user.click(dialog.getByRole('button', { name: 'Mover para Perdido' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Sem conexão com o servidor');
+    expect(dialog.getByLabelText('Observação (opcional)')).toHaveValue('Volta em março');
+    expect(dialog.getByRole('radio', { name: 'Momento inadequado' })).toBeChecked();
+    await user.click(dialog.getByRole('button', { name: 'Mover para Perdido' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(called('POST', '/api/crm/opportunities/o1/move')[1]!.body).toEqual({ stage: 'lost', beforeId: null, lostReason: 'timing', lostNote: 'Volta em março' });
+  });
+
   it('Perdido pede o motivo antes de gravar, e cancelar devolve o cartão', async () => {
     const { called } = start({ 'POST /api/crm/opportunities/o1/move': () => ({ placement: 'end', opportunity: { ...bia, stage: 'lost', lostReason: 'timing' } }) });
     const user = userEvent.setup();

@@ -209,6 +209,35 @@ integration('financeiro e repasse com PostgreSQL', () => {
     for (const word of ['Aluguel', 'Quitéria', 'duplicidade', 'Ana']) expect(JSON.stringify(audit)).not.toContain(word);
   });
 
+  it('repetir o envio com o mesmo id não cria outra despesa nem audita de novo', async () => {
+    const own = await clinic('expense-replay'), other = await clinic('expense-replay-other');
+    const headers = own.headers(), id = crypto.randomUUID();
+    const body = { ...expense({ paidOn: '2025-03-10' }), id: id.toUpperCase() };
+    const [first, second] = await Promise.all([ok(headers, 'POST', '/api/finance/expenses', body), ok(headers, 'POST', '/api/finance/expenses', body)]);
+    expect(first).toEqual(second);
+    expect(first).toMatchObject({ id, description: body.description });
+    expect(await ok(headers, 'POST', '/api/finance/expenses', body)).toEqual(first);
+    expect(await ok(headers, 'GET', '/api/finance/expenses?month=2025-03')).toHaveLength(1);
+    expect((await ok(headers, 'GET', '/api/finance/report?month=2025-03')).expensesCents).toBe(10_000);
+    const audit = () => getDatabase().select().from(clinicAuditLog).where(eq(clinicAuditLog.targetId, id));
+    expect(await audit()).toHaveLength(1);
+
+    const refused = await call(headers, 'POST', '/api/finance/expenses', { ...body, amountCents: 1 });
+    expect(refused).toMatchObject({ status: 409, body: { code: 'EXPENSE_ID_CONFLICT' } });
+    for (const change of [{ description: 'Outra' }, { category: 'staff' }, { dueOn: '2025-03-11' }, { paidOn: null }]) {
+      expect((await call(headers, 'POST', '/api/finance/expenses', { ...body, ...change })).status).toBe(409);
+    }
+    // Outra clínica recebe a mesma recusa, com o mesmo conteúdo ou não, sem ver nada.
+    const foreign = await call(other.headers(), 'POST', '/api/finance/expenses', body);
+    expect(foreign.status).toBe(409);
+    expect(foreign.body).toEqual(refused.body);
+    expect(await ok(other.headers(), 'GET', '/api/finance/expenses?month=2025-03')).toEqual([]);
+    await ok(headers, 'DELETE', `/api/finance/expenses/${id}`, { reason: 'duplicada' });
+    expect((await call(headers, 'POST', '/api/finance/expenses', body)).status).toBe(409);
+    expect((await audit()).map((entry) => entry.action).sort()).toEqual(['finance.expense.create', 'finance.expense.delete']);
+    expect((await call(headers, 'POST', '/api/finance/expenses', { ...expense(), id: 'abc' })).status).toBe(400);
+  });
+
   it('relatório separa os meses no fuso da clínica e soma o que há a receber hoje', async () => {
     const own = await clinic('report');
     const headers = own.headers();

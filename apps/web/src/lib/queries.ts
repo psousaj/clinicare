@@ -1,11 +1,12 @@
 import type { ApplicationUnit } from '@clinicare/config/application-map';
-import { keepPreviousData, queryOptions, useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, useMutation, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { api, ApiError } from './api';
+import { api, ApiError, fetchOrExplain } from './api';
 import { moveCard, putBack, type OpportunityMove } from './opportunities';
+import { createIdempotencyKey, randomUuid } from './idempotency';
 import { sha256Hex } from './sha256';
-import { clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type ClinicSite } from './schemas';
+import { clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type ClinicSite, type Expense } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -200,26 +201,59 @@ type MutationConfig<V, R> = {
   success?: string | ((result: R, variables: V) => string);
   /** Códigos de erro que a própria tela explica (ex.: com um link), sem o toast. */
   handledErrors?: readonly string[];
-  /** `always`: sem rede, falha na hora em vez de esperar a conexão voltar. */
-  networkMode?: 'always';
 };
 
 // Invalida as listas afetadas e mostra o resultado (ou o erro da API) como toast.
-export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [], networkMode }: MutationConfig<V, R>) {
+export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [] }: MutationConfig<V, R>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
-    networkMode,
     onSuccess: async (result, variables) => {
       await Promise.all(invalidate.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       if (success) toast.success(typeof success === 'function' ? success(result, variables) : success);
     },
     onError: (error: Error) => {
       if (error instanceof ApiError && error.code && handledErrors.includes(error.code)) return;
-      toast.error(error.message);
+      toast.error(error.message, { id: error.message });
     },
   });
 }
+
+/**
+ * Chave de uma gravação que não pode entrar duas vezes. A mesma tentativa (mesmo conteúdo) repete a chave até dar certo,
+ * mesmo fechando o diálogo ou trocando de tela; mudar um campo, ou gravar de novo depois do sucesso, gera outra.
+ * Fica no cache do app: sair ou entrar numa conta (`queryClient.clear()`) apaga.
+ */
+async function withAttemptKey<R>(client: QueryClient, content: object, createKey: () => string, run: (key: string) => Promise<R>, discardOn?: string): Promise<R> {
+  client.setQueryDefaults(['attempt'], { gcTime: Infinity });
+  const account = client.getQueryData(accountQuery.queryKey);
+  const queryKey = ['attempt', account?.tenant.id, account?.user.id, content] as const;
+  const key = client.getQueryData<string>(queryKey) ?? createKey();
+  client.setQueryData(queryKey, key);
+  const forget = () => client.removeQueries({ queryKey, exact: true });
+  try {
+    const result = await run(key);
+    forget();
+    return result;
+  } catch (error) {
+    if (discardOn && error instanceof ApiError && error.code === discardOn) forget();
+    throw error;
+  }
+}
+
+export type PaymentInput = { followupId: string; amountCents: number; method: 'cash' | 'pix' | 'credit_card'; installments?: number };
+const paymentResultSchema = z.looseObject({ id: z.string(), deletedAt: z.string().nullish() });
+/** `repeated`: a API devolveu um pagamento que a tela já mostrava antes deste envio; nada novo entrou. */
+export async function registerPayment(client: QueryClient, body: PaymentInput) {
+  const shown = client.getQueryData(followupsQuery.queryKey)?.find(({ id }) => id === body.followupId)?.payments ?? [];
+  const { followupId, amountCents, method, installments = 1 } = body;
+  const payment = await withAttemptKey(client, { followupId, amountCents, method, installments }, createIdempotencyKey, (idempotencyKey) =>
+    api('/api/payments', { method: 'POST', body: { ...body, idempotencyKey }, schema: paymentResultSchema, fallbackError: 'Não foi possível registrar o pagamento.' }));
+  // A chave já foi descartada: o próximo envio lança um pagamento novo.
+  if (payment.deletedAt) throw new ApiError('Este pagamento foi registrado antes e depois excluído, então nada entrou agora. Se ele deve entrar, registre de novo.', 409);
+  return { repeated: shown.some(({ id }) => id === payment.id) };
+}
+export const PAYMENT_REPEATED = 'Esse pagamento já estava registrado e não entrou de novo. Se for outro pagamento, registre mais uma vez.';
 
 const post = <S extends z.ZodType>(path: string, body: unknown, schema: S = anySchema as unknown as S) => api(path, { method: 'POST', body, schema });
 const patientRefresh = [keys.patients];
@@ -270,7 +304,7 @@ export const useSaveContractDraft = () =>
     mutationFn: async ({ id, file, contexts, allowedPlaceholders, requiredPlaceholders }: { id: string; file: Blob; contexts: Record<string, { enabled: boolean; required: boolean }>; allowedPlaceholders: string[]; requiredPlaceholders: string[] }) => {
       const contentHash = await sha256Hex(file);
       const presign = await post(`/api/contracts/${id}/draft/presign`, {}, z.looseObject({ objectKey: z.string(), uploadUrl: z.string() }));
-      const upload = await fetch(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, body: file });
+      const upload = await fetchOrExplain(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, body: file });
       if (!upload.ok) throw new Error('Não foi possível enviar o DOCX.');
       return api(`/api/contracts/${id}/draft`, { method: 'PUT', body: { objectKey: presign.objectKey, contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', contentHash, size: file.size, contexts, allowedPlaceholders, requiredPlaceholders }, schema: anySchema });
     },
@@ -316,7 +350,7 @@ export const usePresignContractVersionPdf = () =>
     mutationFn: async ({ id, file }: { id: string; file: File }) => {
       const contentHash = await sha256Hex(file);
       const presign = await post(`/api/contracts/${id}/versions/rendered-pdf/presign`, { contentType: 'application/pdf', contentHash, size: file.size }, z.looseObject({ uploadIntentId: z.string(), uploadUrl: z.string() }));
-      const upload = await fetch(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: file });
+      const upload = await fetchOrExplain(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body: file });
       if (!upload.ok) throw new Error('Não foi possível enviar o PDF.');
       return api(`/api/contracts/${id}/versions/rendered-pdf`, { method: 'POST', body: { uploadIntentId: presign.uploadIntentId }, schema: anySchema });
     },
@@ -371,7 +405,18 @@ export const useAnswerAnamnesis = () =>
   useApiMutation({ mutationFn: ({ id, answers }: { id: string; answers: Record<string, unknown> }) => post(`/api/patient-anamneses/${id}/answers`, { answers }), invalidate: [keys.followups, keys.patients], success: 'Anamnese registrada.' });
 export const useCreateAppointment = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/appointments', body), invalidate: [keys.appointments, keys.patients], success: 'Agendamento criado.' });
 export const useUpdateAppointment = () => useApiMutation({ mutationFn: ({ id, ...body }: { id: string; startsAt?: string; endsAt?: string; professionalUserId?: string | null }) => api(`/api/appointments/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento atualizado.' });
-export const useCreatePayment = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/payments', body), invalidate: [keys.followups, keys.patients], success: 'Pagamento registrado.' });
+export function useCreatePayment() {
+  const client = useQueryClient(), invalidate = [keys.followups, keys.patients];
+  return useApiMutation({
+    // Também na falha a lista é relida: a resposta pode ter se perdido depois de o pagamento ser gravado.
+    mutationFn: (body: PaymentInput) => registerPayment(client, body).catch((error: unknown) => {
+      for (const queryKey of invalidate) void client.invalidateQueries({ queryKey });
+      throw error;
+    }),
+    invalidate,
+    success: ({ repeated }) => repeated ? PAYMENT_REPEATED : 'Pagamento registrado.',
+  });
+}
 export const useDeleteAppointment = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/appointments/${id}`, { method: 'DELETE', schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento cancelado.' });
 export const useConfirmAppointment = () => useApiMutation({ mutationFn: ({ id, selectedItemIds }: { id: string; selectedItemIds?: string[] }) => post(`/api/appointments/${id}/confirm`, { selectedItemIds }), invalidate: everything, success: 'Atendimento confirmado.' });
@@ -405,7 +450,7 @@ export const useAddAttendancePhoto = (id: string) =>
     mutationFn: async ({ file, phase, notes }: { file: File; phase: 'before' | 'during' | 'after'; notes: string }) => {
       const contentHash = `sha256:${await sha256Hex(file)}`;
       const presign = await post('/api/uploads/presign', { attendanceId: id, contentType: file.type, size: file.size, contentHash }, z.looseObject({ uploadUrl: z.string(), objectKey: z.string(), uploadToken: z.string() }));
-      const upload = await fetch(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': file.type }, body: file });
+      const upload = await fetchOrExplain(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': file.type }, body: file });
       if (!upload.ok) throw new Error('Não foi possível enviar a imagem.');
       return post(`/api/attendances/${id}/photos`, { objectKey: presign.objectKey, uploadToken: presign.uploadToken, contentHash, phase, notes: notes.trim() || null });
     },
@@ -449,7 +494,7 @@ export const useReprocessFollowupContract = () =>
 // evidência do fluxo do paciente (documentId, baseRevisionId, PNG, posição,
 // idempotência, fingerprint, aceite). A prévia devolve bytes, não JSON.
 async function postParticipantPdf(participantId: string, action: 'preview' | 'confirm', body: Record<string, unknown>) {
-  const response = await fetch(`/api/signature-participants/${participantId}/${action}`, {
+  const response = await fetchOrExplain(`/api/signature-participants/${participantId}/${action}`, {
     method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error((await response.json().catch(() => null) as { error?: string } | null)?.error ?? 'Não foi possível concluir.');
@@ -480,7 +525,7 @@ export const useConfirmProfessionalSignature = () =>
   });
 
 export async function fetchProfessionalPdf(participantId: string): Promise<string> {
-  const response = await fetch(`/api/signature-participants/${participantId}/pdf`, { credentials: 'include' });
+  const response = await fetchOrExplain(`/api/signature-participants/${participantId}/pdf`, { credentials: 'include' });
   if (!response.ok) throw new Error('Não foi possível carregar o PDF do contrato.');
   return URL.createObjectURL(await response.blob());
 }
@@ -587,12 +632,23 @@ export const commissionSummaryQuery = (month: string) => finance(['commissions',
 export const commissionDetailQuery = (userId: string, month: string) => finance(['commissions', month, userId], `commissions/${userId}?month=${month}`, commissionDetailSchema, 'Não foi possível carregar as sessões.');
 export const commissionRatesQuery = finance(['commission-rates'], 'commission-rates', z.array(commissionMemberSchema), 'Não foi possível carregar os percentuais.');
 export type ExpenseInput = { description: string; category: string; amountCents: number; dueOn: string };
-export const useSaveExpense = () => useApiMutation({
-  mutationFn: ({ id, paidOn, ...body }: ExpenseInput & { id?: string; paidOn?: string | null }) =>
-    api(`/api/finance/expenses${id ? `/${id}` : ''}`, { method: id ? 'PUT' : 'POST', body: id ? body : { ...body, paidOn }, schema: expenseSchema, fallbackError: 'Não foi possível salvar a despesa.' }),
-  invalidate: [keys.finance],
-  success: (_, { id }) => id ? 'Despesa atualizada.' : 'Despesa registrada.',
-});
+export function useSaveExpense() {
+  const client = useQueryClient();
+  const send = (path: string, method: 'POST' | 'PUT', body: unknown) => api(`/api/finance/expenses${path}`, { method, body, schema: expenseSchema, fallbackError: 'Não foi possível salvar a despesa.' });
+  return useApiMutation({
+    mutationFn: async ({ id, paidOn, ...body }: ExpenseInput & { id?: string; paidOn?: string | null }) => {
+      if (id) { await send(`/${id}`, 'PUT', body); return { repeated: false }; }
+      const content = { ...body, paidOn: paidOn ?? null };
+      const shown = client.getQueriesData<Expense[]>({ queryKey: [...keys.finance, 'expenses'] }).flatMap(([, list]) => list ?? []);
+      // O `id` da despesa vai daqui: repetir o envio depois de uma resposta perdida não cria outra.
+      const saved = await withAttemptKey(client, content, randomUuid, (newId) => send('', 'POST', { ...content, id: newId }), 'EXPENSE_ID_CONFLICT')
+        .catch((error: unknown) => { void client.invalidateQueries({ queryKey: keys.finance }); throw error; });
+      return { repeated: shown.some((expense) => expense.id === saved.id) };
+    },
+    invalidate: [keys.finance],
+    success: ({ repeated }, { id }) => id ? 'Despesa atualizada.' : repeated ? 'Essa despesa já estava registrada e não entrou de novo. Se for outra igual, registre mais uma vez.' : 'Despesa registrada.',
+  });
+}
 /** `paidOn` nulo desfaz o pagamento. */
 export const useSetExpensePayment = () => useApiMutation({
   mutationFn: ({ id, paidOn }: { id: string; paidOn: string | null }) =>
@@ -631,12 +687,8 @@ export const useSaveClinicProfile = () => useApiMutation({
   success: 'Dados da clínica salvos. Os próximos recibos já saem com eles.',
 });
 
-// Funil de oportunidades. Sem rede, tudo falha na hora (`networkMode: 'always'`): um movimento parado à espera da conexão
-// pareceria gravado para quem fechasse a aba.
-export const NO_CONNECTION = 'Sem conexão com o servidor. Confira a internet e tente de novo.';
-const connectedApi = <S extends z.ZodType>(path: string, options: Parameters<typeof api<S>>[1]) =>
-  api(path, options).catch((error: unknown) => { throw error instanceof ApiError ? error : new Error(NO_CONNECTION); });
-const opportunityApi = <S extends z.ZodType>(path: string, options: Parameters<typeof api<S>>[1]) => connectedApi(`/api/crm/opportunities${path}`, options);
+// Funil de oportunidades. Sem rede, até a leitura falha na hora (`networkMode: 'always'`), em vez de ficar esperando.
+const opportunityApi = <S extends z.ZodType>(path: string, options: Parameters<typeof api<S>>[1]) => api(`/api/crm/opportunities${path}`, options);
 const BOARD_REFETCH_MS = 30_000;
 const opportunityBoardKey = (closedDays: number) => [...keys.opportunities, 'board', closedDays] as const;
 const OPPORTUNITY_MOVE = ['opportunity-move'];
@@ -687,25 +739,23 @@ export const useSaveOpportunity = () => useApiMutation({
   invalidate: [keys.opportunities],
   success: (_, { id }) => id ? 'Oportunidade atualizada.' : 'Oportunidade criada em Novo.',
   handledErrors: Object.keys(OPPORTUNITY_FIELD_ERRORS),
-  networkMode: 'always',
 });
 export const useDeleteOpportunity = () => useApiMutation({
   mutationFn: (id: string) => opportunityApi(`/${id}`, { method: 'DELETE', schema: createdSchema, fallbackError: 'Não foi possível excluir a oportunidade.' }),
   invalidate: [[...keys.opportunities, 'board']],
   success: 'Oportunidade excluída.',
-  networkMode: 'always',
 });
 export type ConversionInput = { patientId?: string; createNew?: boolean; patient?: Record<string, string> };
 export const convertOpportunity = (id: string, body: ConversionInput) =>
   opportunityApi(`/${id}/convert`, { method: 'POST', body, schema: conversionSchema, fallbackError: 'Não foi possível tornar paciente.' });
 export const createPatientRecord = (body: Record<string, string>) =>
-  connectedApi('/api/patients', { method: 'POST', body, schema: createdSchema, fallbackError: 'Não foi possível criar o cadastro.' });
+  api('/api/patients', { method: 'POST', body, schema: createdSchema, fallbackError: 'Não foi possível criar o cadastro.' });
 
 // Radar de recuperação e painel do dia: relidos ao abrir e ao voltar para a aba, que é o caminho de quem foi ao WhatsApp.
 export const RECOVERY_MAX_ITEMS = 100;
 export const recoveryQuery = (limit: number) => queryOptions({
   queryKey: [...keys.recovery, limit] as const,
-  queryFn: () => connectedApi(`/api/crm/recovery?limit=${limit}`, { schema: recoverySchema, fallbackError: 'Não foi possível carregar o radar.' }),
+  queryFn: () => api(`/api/crm/recovery?limit=${limit}`, { schema: recoverySchema, fallbackError: 'Não foi possível carregar o radar.' }),
   networkMode: 'always',
   staleTime: 0,
   refetchOnWindowFocus: 'always',
@@ -719,7 +769,7 @@ export function useRecoveryAction() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: 'always',
-    mutationFn: (body: RecoveryActionInput) => connectedApi('/api/crm/recovery/actions', { method: 'POST', body, schema: recoveryActionSchema, fallbackError: 'Não foi possível registrar.' }),
+    mutationFn: (body: RecoveryActionInput) => api('/api/crm/recovery/actions', { method: 'POST', body, schema: recoveryActionSchema, fallbackError: 'Não foi possível registrar.' }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.recovery }),
   });
 }
@@ -727,14 +777,14 @@ export function useUndoRecoveryAction() {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: 'always',
-    mutationFn: (id: string) => connectedApi(`/api/crm/recovery/actions/${id}`, { method: 'DELETE', schema: createdSchema, fallbackError: 'Não foi possível desfazer.' }),
+    mutationFn: (id: string) => api(`/api/crm/recovery/actions/${id}`, { method: 'DELETE', schema: createdSchema, fallbackError: 'Não foi possível desfazer.' }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: keys.recovery }),
   });
 }
 const DASHBOARD_REFETCH_MS = 60_000;
 export const dashboardQuery = queryOptions({
   queryKey: keys.dashboard,
-  queryFn: () => connectedApi('/api/dashboard/today', { schema: dashboardSchema, fallbackError: 'Não foi possível carregar o dia.' }),
+  queryFn: () => api('/api/dashboard/today', { schema: dashboardSchema, fallbackError: 'Não foi possível carregar o dia.' }),
   networkMode: 'always',
   staleTime: 0,
   refetchInterval: DASHBOARD_REFETCH_MS,
@@ -784,7 +834,7 @@ export const confirmPresence = (token: string) =>
 // Site da clínica. A própria tela explica cada falha ao lado do que falhou, sem toast; sem rede, tudo falha na hora.
 export const clinicSiteQuery = queryOptions({
   queryKey: keys.clinicSite,
-  queryFn: () => connectedApi('/api/clinic/site', { schema: clinicSiteSchema, fallbackError: 'Não foi possível carregar o site da clínica.' }),
+  queryFn: () => api('/api/clinic/site', { schema: clinicSiteSchema, fallbackError: 'Não foi possível carregar o site da clínica.' }),
   // A API não tem versão: reler ao voltar para a aba é o que mostra cedo que outra pessoa salvou.
   staleTime: 0,
   refetchOnWindowFocus: 'always',
@@ -798,7 +848,7 @@ export const siteSlugQuery = (slug: string) => queryOptions({
 /** `content` é o corpo em JSON; `rest`, o que muda na página sem estar nele (fotos, nome e logo). */
 export const sitePreviewQuery = (content: string, rest: string) => queryOptions({
   queryKey: ['clinic-site-preview', content, rest] as const,
-  queryFn: () => connectedApi('/api/clinic/site/preview', { method: 'POST', body: JSON.parse(content) as unknown, schema: sitePreviewSchema, fallbackError: 'Não foi possível montar a prévia.' }),
+  queryFn: () => api('/api/clinic/site/preview', { method: 'POST', body: JSON.parse(content) as unknown, schema: sitePreviewSchema, fallbackError: 'Não foi possível montar a prévia.' }),
   placeholderData: keepPreviousData, staleTime: 0, gcTime: 0, retry: false, networkMode: 'always',
 });
 function useSiteMutation<V, R>(mutationFn: (variables: V) => Promise<R>, apply: (current: ClinicSite, result: R) => ClinicSite) {
@@ -813,11 +863,11 @@ function useSiteMutation<V, R>(mutationFn: (variables: V) => Promise<R>, apply: 
     },
   });
 }
-export const useSaveClinicSite = () => useSiteMutation((body: unknown) => connectedApi('/api/clinic/site', { method: 'PUT', body, schema: clinicSiteSchema, fallbackError: 'Não foi possível salvar o site.' }), (_, saved) => saved);
-export const usePublishClinicSite = () => useSiteMutation((published: boolean) => connectedApi(`/api/clinic/site/${published ? 'publish' : 'unpublish'}`, { method: 'POST', schema: clinicSiteSchema, fallbackError: 'Não foi possível mudar o site.' }), (_, saved) => saved);
+export const useSaveClinicSite = () => useSiteMutation((body: unknown) => api('/api/clinic/site', { method: 'PUT', body, schema: clinicSiteSchema, fallbackError: 'Não foi possível salvar o site.' }), (_, saved) => saved);
+export const usePublishClinicSite = () => useSiteMutation((published: boolean) => api(`/api/clinic/site/${published ? 'publish' : 'unpublish'}`, { method: 'POST', schema: clinicSiteSchema, fallbackError: 'Não foi possível mudar o site.' }), (_, saved) => saved);
 type SitePhotoChange = { add: Blob } | { order: string[] } | { id: string; alt: string } | { remove: string };
 export const useChangeSitePhotos = () => useSiteMutation((change: SitePhotoChange) => {
-  const send = (path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown) => connectedApi(`/api/clinic/site/photos${path}`, { method, body, schema: sitePhotosSchema, fallbackError: 'Não foi possível mudar as fotos.' });
+  const send = (path: string, method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: unknown) => api(`/api/clinic/site/photos${path}`, { method, body, schema: sitePhotosSchema, fallbackError: 'Não foi possível mudar as fotos.' });
   if ('add' in change) return send('', 'POST', change.add);
   if ('order' in change) return send('/order', 'PUT', { ids: change.order });
   if ('remove' in change) return send(`/${change.remove}`, 'DELETE');

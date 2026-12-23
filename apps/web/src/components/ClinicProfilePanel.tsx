@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRef, useState, type FormEvent } from 'react';
 import { FormField, useFieldErrors } from '@/components/FormField';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -22,20 +22,32 @@ export function ClinicProfilePanel() {
       <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">Estes dados aparecem no recibo que você entrega ao paciente. O nome também aparece no painel, nos contratos e nas mensagens.</p>
       <QueryError query={profile} />
       {profile.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando os dados da clínica…</p>}
-      {/* Remonta quando o servidor devolve outros valores, por exemplo depois de salvar. */}
-      {profile.data && <ProfileForm key={JSON.stringify(profile.data)} profile={profile.data} />}
+      {profile.data && <ProfileForm profile={profile.data} />}
     </section>
   );
 }
 
 function ProfileForm({ profile }: { profile: ClinicProfile }) {
-  const save = useSaveClinicProfile();
-  const [values, setValues] = useState({ name: profile.name, cnpj: formatCnpj(profile.cnpj ?? ''), address: profile.address ?? '', phone: formatPhone(profile.phone ?? '') });
+  const save = useSaveClinicProfile(), queryClient = useQueryClient();
+  // Só o que a pessoa mexeu; o resto acompanha o servidor.
+  const [edits, setEdits] = useState<Partial<Record<'name' | 'cnpj' | 'address' | 'phone', string>>>({});
+  const sinceSubmit = useRef<typeof edits>({});
+  const values = { name: profile.name, cnpj: formatCnpj(profile.cnpj ?? ''), address: profile.address ?? '', phone: formatPhone(profile.phone ?? ''), ...edits };
   const { form, errors, clear, show } = useFieldErrors(['name', 'cnpj', 'address', 'phone'] as const);
-  const set = (field: keyof typeof values, format = (value: string) => value) => (event: { target: { value: string } }) => { setValues({ ...values, [field]: format(event.target.value) }); clear(field); };
+  const set = (field: keyof typeof values, format = (value: string) => value) => (event: { target: { value: string } }) => {
+    const value = format(event.target.value);
+    sinceSubmit.current[field] = value;
+    setEdits((current) => ({ ...current, [field]: value }));
+    clear(field);
+  };
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!save.isPending && !show(clinicProfileErrors(values))) save.mutate(values);
+    if (save.isPending || show(clinicProfileErrors(values))) return;
+    sinceSubmit.current = {};
+    save.mutate(values, {
+      // A resposta vira a base, e fica o que foi escrito durante o salvamento.
+      onSuccess: (saved) => { queryClient.setQueryData(clinicProfileQuery.queryKey, saved); setEdits(sinceSubmit.current); },
+    });
   }
   return (
     <form ref={form} noValidate onSubmit={submit} className="grid gap-4 sm:max-w-2xl sm:grid-cols-2">

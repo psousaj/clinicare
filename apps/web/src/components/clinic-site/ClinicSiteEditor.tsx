@@ -90,6 +90,8 @@ function SiteEditor({ saved, profile, procedures = [], locked, onEdited }: { sav
   const [failure, setFailure] = useState('');
   const [dialog, setDialog] = useState<DialogName>();
   const saveSite = useSaveClinicSite(), publishSite = usePublishClinicSite();
+  /** O que foi escrito depois de mandar salvar; `null` fora de um salvamento. */
+  const typed = useRef<Partial<SiteForm> | null>(null);
   const { form: formRef, errors, clear, show } = useFieldErrors(ERROR_FIELDS);
 
   const server = useMemo(() => formOf(saved), [saved]);
@@ -115,6 +117,7 @@ function SiteEditor({ saved, profile, procedures = [], locked, onEdited }: { sav
   });
 
   function change(next: Partial<SiteForm>) {
+    if (typed.current) Object.assign(typed.current, next);
     setDraft({ ...(edited ?? { base: server, start: initial }), form: { ...form, ...next } });
     if (failure) setFailure('');
     for (const field of Object.keys(next) as Array<keyof SiteForm>) if (errors[field]) clear(field);
@@ -132,11 +135,12 @@ function SiteEditor({ saved, profile, procedures = [], locked, onEdited }: { sav
     if (!fields || valid(fields)) setFailure(error instanceof Error ? error.message : 'Não foi possível salvar.');
   }
 
-  /** `true` quando o servidor guardou o que está na tela. Em qualquer falha, tudo continua nela. */
+  /** `true` quando o servidor guardou o que estava na tela ao salvar. Em qualquer falha, tudo continua nela. */
   async function save(overwrite = false) {
     setDialog(undefined);
     setFailure('');
     setSaving(true);
+    typed.current = {};
     try {
       if (!overwrite) {
         // A API não recusa a edição de outra tela: conferimos antes de gravar por cima.
@@ -147,13 +151,16 @@ function SiteEditor({ saved, profile, procedures = [], locked, onEdited }: { sav
           return false;
         }
       }
-      await saveSite.mutateAsync({ ...contentOf(form), logoPlate });
-      setDraft(undefined);
+      const stored = formOf(await saveSite.mutateAsync({ ...contentOf(form), logoPlate }));
+      // O que foi escrito durante o salvamento fica, agora sobre a versão que o servidor guardou.
+      const since = typed.current;
+      setDraft(Object.keys(since).length ? { base: stored, start: stored, form: { ...stored, ...since } } : undefined);
       return true;
     } catch (error) {
       explain(error);
       return false;
     } finally {
+      typed.current = null;
       setSaving(false);
     }
   }

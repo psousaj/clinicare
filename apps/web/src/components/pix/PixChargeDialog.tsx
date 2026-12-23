@@ -11,14 +11,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { WhatsAppButton } from '@/components/whatsapp/WhatsAppButton';
-import { api, ApiError } from '@/lib/api';
+import { ApiError } from '@/lib/api';
 import { currency } from '@/lib/format';
-import { createIdempotencyKey } from '@/lib/idempotency';
 import { parseReais, reaisInput } from '@/lib/money';
 import { followupBalance } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
-import { createPixCharge, keys, patientsQuery, pixSettingsQuery } from '@/lib/queries';
-import { anySchema, type Followup, type PixCharge } from '@/lib/schemas';
+import { createPixCharge, keys, patientsQuery, PAYMENT_REPEATED, pixSettingsQuery, registerPayment } from '@/lib/queries';
+import type { Followup, PixCharge } from '@/lib/schemas';
 import { firstName, messageAmount, useMessageTemplate } from '@/lib/whatsapp';
 
 /** Cobrança no Pix de um acompanhamento. Monte só enquanto estiver aberta: o valor começa no saldo daquele momento. */
@@ -69,8 +68,6 @@ function ChargeForm({ followup, due, patientName, patientPhone, onClose }: { fol
   const [charge, setCharge] = useState<PixCharge | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null), result = useRef<HTMLHeadingElement>(null);
-  // Uma chave por valor: tentar de novo, ou gerar outra vez o mesmo QR, nunca registra o mesmo recebimento duas vezes.
-  const receiptKeys = useRef(new Map<number, string>());
   const id = useId();
   const cents = parseReais(amount);
   // Uma resposta que chegue depois de o valor mudar não vale mais: o QR na tela é sempre o do valor digitado.
@@ -88,14 +85,9 @@ function ChargeForm({ followup, due, patientName, patientPhone, onClose }: { fol
     },
   });
   const receive = useMutation({
-    // Sem rede, avisa na hora em vez de ficar esperando a conexão com o botão travado.
-    networkMode: 'always',
-    mutationFn: ({ amountCents }: PixCharge) => {
-      const idempotencyKey = receiptKeys.current.get(amountCents) ?? createIdempotencyKey();
-      receiptKeys.current.set(amountCents, idempotencyKey);
-      return api('/api/payments', { method: 'POST', body: { followupId: followup.id, amountCents, method: 'pix', idempotencyKey }, schema: anySchema, fallbackError: 'Não foi possível registrar o pagamento.' });
-    },
-    onSuccess: (_, { amountCents }) => { toast.success(`Pagamento de ${currency(amountCents)} registrado.`); onClose(); },
+    // A chave da tentativa vale também depois de fechar o diálogo: repetir o Recebi não lança o mesmo recebimento duas vezes.
+    mutationFn: ({ amountCents }: PixCharge) => registerPayment(queryClient, { followupId: followup.id, amountCents, method: 'pix' }),
+    onSuccess: ({ repeated }, { amountCents }) => { toast.success(repeated ? PAYMENT_REPEATED : `Pagamento de ${currency(amountCents)} registrado.`); onClose(); },
     // Também na falha: a resposta pode ter se perdido depois de o pagamento ser gravado.
     onSettled: () => Promise.all([keys.followups, keys.patients].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });

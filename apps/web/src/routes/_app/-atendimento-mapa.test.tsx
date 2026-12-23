@@ -1,12 +1,13 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ApplicationPoint } from '@/components/application-map/types';
 import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 import { subscriptionFor } from '@/test-subscription';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); focusManager.setFocused(undefined); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const MAP = '/api/attendances/a1/applications';
 const uuid = (number: number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
@@ -100,6 +101,46 @@ describe('mapa no atendimento', () => {
     expect(await page.map.findByText('Mapa salvo.')).toBeInTheDocument();
     expect(page.map.queryByRole('button', { name: 'Comparar' })).not.toBeInTheDocument();
     expect(server.version).toBe(1);
+  });
+
+  describe('releitura com uma edição em andamento', () => {
+    /** Outra tela grava e a pessoa volta para esta aba. */
+    async function savedElsewhere(page: Opened) {
+      server = { ...server, version: 2, points: [point(1, { quantity: '10' })] };
+      const reads = page.called('GET', MAP).length;
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => expect(page.called('GET', MAP)).toHaveLength(reads + 1));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    async function start(button: 'Editar ponto 1' | 'Mover ponto 1') {
+      server = { ...server, version: 1, points: [point(1)] };
+      const page = await openMap();
+      await page.user.click(await page.map.findByRole('button', { name: button }));
+      await savedElsewhere(page);
+      return page;
+    }
+    it('confirmar o diálogo com mudança cai no conflito, sem gravar', async () => {
+      const page = await start('Editar ponto 1');
+      const dialog = within(screen.getByRole('dialog', { name: 'Editar ponto 1' }));
+      await page.user.type(dialog.getByLabelText('Lote (opcional)'), 'L9');
+      await page.user.click(dialog.getByRole('button', { name: 'Salvar ponto' }));
+      expect(await page.map.findByRole('alert')).toHaveTextContent('foi salvo em outra tela enquanto você marcava');
+      expect(page.map.queryByRole('button', { name: 'Salvar mapa' })).not.toBeInTheDocument();
+      expect(page.called('PUT', MAP)).toHaveLength(0);
+    });
+    it('confirmar sem mudar nada não traz os valores antigos de volta', async () => {
+      const page = await start('Editar ponto 1');
+      await page.user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Salvar ponto' }));
+      expect(await page.map.findByText('Mapa salvo.')).toBeInTheDocument();
+      expect(within(page.map.getByRole('region', { name: 'Pontos marcados' })).getByRole('listitem')).toHaveTextContent('10 U');
+    });
+    it('mover um ponto também cai no conflito', async () => {
+      const page = await start('Mover ponto 1');
+      fireEvent.keyDown(page.map.getByRole('button', { name: /^Ponto 1:/ }), { key: 'ArrowRight' });
+      expect(await page.map.findByRole('alert')).toHaveTextContent('foi salvo em outra tela enquanto você marcava');
+      expect(page.called('PUT', MAP)).toHaveLength(0);
+    });
   });
 
   describe('conflito de versão', () => {

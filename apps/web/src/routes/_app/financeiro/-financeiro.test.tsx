@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom/vitest';
+import { onlineManager } from '@tanstack/react-query';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,7 +8,7 @@ import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 import { subscriptionFor } from '@/test-subscription';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T15:00:00Z') }); });
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); onlineManager.setOnline(true); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const money = (text: string) => new RegExp(text.replace(/[.$]/g, '\\$&').replace(' ', '\\s'));
 const payment = (id: string, amountCents: number, day: string, extra = {}) => ({ id, amountCents, method: 'pix', installments: 1, receivedAt: `${day}T15:00:00Z`, ...extra });
@@ -205,7 +206,7 @@ describe('Despesas', () => {
     await user.type(within(dialog).getByLabelText('Valor (R$)'), '1.150,15');
     await user.click(within(dialog).getByRole('checkbox', { name: 'Já foi paga' }));
     await user.click(within(dialog).getByRole('button', { name: 'Registrar despesa' }));
-    await waitFor(() => expect(called('POST', '/api/finance/expenses')[0]?.body).toEqual({ description: 'Luvas', category: 'supplies', amountCents: 115015, dueOn: '2026-12-23', paidOn: '2026-12-23' }));
+    await waitFor(() => expect(called('POST', '/api/finance/expenses')[0]?.body).toEqual({ description: 'Luvas', category: 'supplies', amountCents: 115015, dueOn: '2026-12-23', paidOn: '2026-12-23', id: expect.stringMatching(/^[\da-f-]{36}$/) }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -389,5 +390,159 @@ describe('Configurações > Dados da clínica', () => {
     expect(await screen.findByRole('tab', { name: 'Minha conta' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Dados da clínica' })).not.toBeInTheDocument();
     expect(refused).toEqual([]);
+  });
+});
+
+const lost = () => { throw new TypeError('Failed to fetch'); };
+const sentIds = (calls: Array<{ body: unknown }>, field: 'idempotencyKey' | 'id') => calls.map((call) => (call.body as Record<string, string>)[field]);
+
+describe('Registrar pagamento uma vez só', () => {
+  async function payIn(user: ReturnType<typeof userEvent.setup>, amount: string) {
+    await user.click(await screen.findByRole('button', { name: 'Registrar pagamento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Registrar pagamento' });
+    await user.clear(within(dialog).getByLabelText('Valor recebido R$'));
+    await user.type(within(dialog).getByLabelText('Valor recebido R$'), amount);
+    await user.click(within(dialog).getByRole('button', { name: 'Registrar' }));
+    return dialog;
+  }
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  async function close(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await closed();
+  }
+
+  it('resposta perdida, fechar, trocar de tela e repetir envia a mesma chave; depois do sucesso, chave nova', async () => {
+    let answer: () => unknown = lost;
+    const { called } = stub('admin', { 'POST /api/payments': () => answer() });
+    const user = userEvent.setup(), router = renderAt('/financeiro');
+    const posts = () => called('POST', '/api/payments');
+    const sent = (total: number) => waitFor(() => expect(posts()).toHaveLength(total));
+    let dialog = await payIn(user, '100');
+    await sent(1);
+    await close(user, dialog);
+    await router.navigate({ to: '/planos-saas' });
+    await router.navigate({ to: '/financeiro' });
+    dialog = await payIn(user, '100');
+    await sent(2);
+    await close(user, dialog);
+    // Mudar um campo é outra tentativa.
+    dialog = await payIn(user, '101');
+    await sent(3);
+    await close(user, dialog);
+    answer = () => reply(201, { id: 'novo' });
+    await payIn(user, '100');
+    await sent(4);
+    await closed();
+    // Um segundo pagamento igual, de propósito.
+    await payIn(user, '100');
+    await sent(5);
+    const [first, again, other, success, second] = sentIds(posts(), 'idempotencyKey');
+    expect([again, success]).toEqual([first, first]);
+    expect(other).not.toBe(first);
+    expect(second).not.toBe(first);
+  });
+
+  it('sem rede, falha na hora e nada é enviado quando a conexão volta', async () => {
+    const { called } = stub('admin', { 'POST /api/payments': lost });
+    const user = userEvent.setup();
+    renderAt('/financeiro');
+    await screen.findByRole('button', { name: 'Registrar pagamento' });
+    onlineManager.setOnline(false);
+    await payIn(user, '100');
+    expect(await screen.findByText('Sem conexão com o servidor. Confira a internet e tente de novo.')).toBeInTheDocument();
+    onlineManager.setOnline(true);
+    await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
+    expect(called('POST', '/api/payments')).toHaveLength(1);
+  });
+
+  it('se o pagamento devolvido já aparecia na tela, diz que não entrou de novo', async () => {
+    stub('admin', { 'POST /api/payments': () => reply(201, { id: 'pay1' }) });
+    const user = userEvent.setup();
+    renderAt('/financeiro');
+    await payIn(user, '100');
+    expect(await screen.findByText(/já estava registrado e não entrou de novo/)).toBeInTheDocument();
+  });
+
+  it('se o pagamento da tentativa foi excluído, avisa e o próximo envio lança outro', async () => {
+    let attempts = 0;
+    const { called } = stub('admin', { 'POST /api/payments': () => reply(201, ++attempts === 1 ? { id: 'x', deletedAt: '2026-12-23T12:00:00Z' } : { id: 'y' }) });
+    const user = userEvent.setup();
+    renderAt('/financeiro');
+    const dialog = await payIn(user, '100');
+    expect(await screen.findByText(/depois excluído, então nada entrou agora/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Registrar' }));
+    await closed();
+    const [first, second] = sentIds(called('POST', '/api/payments'), 'idempotencyKey');
+    expect(second).not.toBe(first);
+  });
+});
+
+describe('Registrar despesa uma vez só', () => {
+  async function newExpense(user: ReturnType<typeof userEvent.setup>, description: string) {
+    await user.click(await screen.findByRole('button', { name: 'Nova despesa' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nova despesa' });
+    await user.type(within(dialog).getByLabelText('Descrição'), description);
+    await user.selectOptions(within(dialog).getByLabelText('Categoria'), 'supplies');
+    await user.type(within(dialog).getByLabelText('Valor (R$)'), '50');
+    await user.click(within(dialog).getByRole('button', { name: 'Registrar despesa' }));
+    return dialog;
+  }
+  const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+  it('resposta perdida, fechar e repetir envia o mesmo id; depois do sucesso, id novo', async () => {
+    let answer: () => unknown = lost;
+    const { called } = stub('admin', { 'POST /api/finance/expenses': () => answer() });
+    const user = userEvent.setup();
+    renderAt('/financeiro?tab=expenses');
+    const posts = () => called('POST', '/api/finance/expenses');
+    let dialog = await newExpense(user, 'Seringas');
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
+    await closed();
+    answer = () => reply(201, expense('e9', 'Seringas', 5000, '2026-12-23'));
+    dialog = await newExpense(user, 'Seringas');
+    await closed();
+    await newExpense(user, 'Seringas');
+    await closed();
+    const [first, again, second] = sentIds(posts(), 'id');
+    expect(first).toMatch(/^[\da-f-]{36}$/);
+    expect(again).toBe(first);
+    expect(second).not.toBe(first);
+  });
+
+  it('recusa por id já usado: o próximo envio vai com outro', async () => {
+    let attempts = 0;
+    const { called } = stub('admin', { 'POST /api/finance/expenses': () => ++attempts === 1 ? reply(409, { error: 'Confira na lista.', code: 'EXPENSE_ID_CONFLICT' }) : reply(201, gloves) });
+    const user = userEvent.setup();
+    renderAt('/financeiro?tab=expenses');
+    const dialog = await newExpense(user, 'Seringas');
+    expect(await screen.findByText('Confira na lista.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Registrar despesa' }));
+    await closed();
+    const [first, second] = sentIds(called('POST', '/api/finance/expenses'), 'id');
+    expect(second).not.toBe(first);
+  });
+});
+
+describe('Dados da clínica durante o salvamento', () => {
+  it('o que é escrito enquanto salva continua, sobre o que o servidor guardou', async () => {
+    let profile = { name: 'Clínica Essenza', cnpj: '11222333000181', address: 'Rua A, 1', phone: '85912345678' };
+    const { called } = stub('admin', { 'GET /api/clinic/profile': () => profile, 'PUT /api/clinic/profile': (body) => (profile = { ...profile, address: (body as { address: string }).address.toUpperCase() }) });
+    let release: () => void = () => {};
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') await new Promise<void>((resolve) => { release = resolve; });
+      return original(url, init);
+    });
+    const user = userEvent.setup();
+    renderAt('/configuracoes?tab=clinic');
+    const panel = within(await screen.findByRole('region', { name: 'Dados da clínica' }));
+    await user.type(await panel.findByLabelText('Endereço'), '0');
+    await user.click(panel.getByRole('button', { name: 'Salvar dados da clínica' }));
+    await user.type(panel.getByLabelText('Nome da clínica'), ' Norte');
+    release();
+    await waitFor(() => expect(panel.getByLabelText('Endereço')).toHaveValue('RUA A, 10'));
+    expect(panel.getByLabelText('Nome da clínica')).toHaveValue('Clínica Essenza Norte');
+    expect(called('PUT', '/api/clinic/profile')).toHaveLength(1);
   });
 });

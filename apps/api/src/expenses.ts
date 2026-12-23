@@ -21,6 +21,8 @@ type ExpenseRow = typeof clinicExpenses.$inferSelect;
 type Transaction = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
 
 const notFound = () => Object.assign(new Error('Despesa não encontrada.'), { status: 404 });
+// O mesmo texto para todo caso: não revela se o id é de outra clínica.
+const idConflict = () => Object.assign(new Error('Não foi possível registrar. Confira na lista se a despesa já está lá antes de salvar de novo.'), { status: 409, code: 'EXPENSE_ID_CONFLICT' });
 const aad = (tenantId: string, id: string, column: 'description' | 'deletion_reason', keyVersion?: number) =>
   buildProtectedAad(tenantId, 'clinic_expenses', id, column, keyVersion);
 
@@ -130,18 +132,32 @@ export async function countExpensesDue(tenantId: string, date: string) {
   return Number(row!.count);
 }
 
+/**
+ * O `id` pode vir do navegador: repetir o envio (a resposta se perdeu) devolve a despesa já criada, sem auditar de novo.
+ * Com outro conteúdo, excluída ou de outra clínica, é recusado.
+ */
 export async function createExpense(actor: ClinicSession, body: unknown) {
   const { description, ...fields } = parseFields(body);
   const input = (body ?? {}) as Record<string, unknown>;
   const paidOn = input.paidOn == null ? null : requirePaidOn(input.paidOn);
-  const id = crypto.randomUUID();
+  if (input.id != null && !(typeof input.id === 'string' && isUuid(input.id))) throw invalidInput('Identificador da despesa inválido.');
+  // Minúsculo como o banco guarda: o id entra na cifra da descrição.
+  const id = typeof input.id === 'string' ? input.id.toLowerCase() : crypto.randomUUID();
   return getDatabase().transaction(async (tx) => {
+    // Dois envios iguais ao mesmo tempo: o segundo espera o primeiro gravar e não insere nada.
     const [row] = await tx.insert(clinicExpenses).values({
       id, tenantId: actor.tenantId, createdByUserId: actor.userId, ...fields, paidOn,
       ...protectedDescription(actor.tenantId, id, description),
-    }).returning();
+    }).onConflictDoNothing({ target: clinicExpenses.id }).returning();
+    if (!row) {
+      const [current] = await tx.select().from(clinicExpenses).where(and(eq(clinicExpenses.tenantId, actor.tenantId), eq(clinicExpenses.id, id)));
+      if (!current || current.deletedAt) throw idConflict();
+      const existing = expenseResponse(current, today());
+      if (existing.description !== description || current.paidOn !== paidOn || (['category', 'amountCents', 'dueOn'] as const).some((field) => current[field] !== fields[field])) throw idConflict();
+      return existing;
+    }
     await audit(tx, actor, 'create', id, { ...fields, paidOn });
-    return expenseResponse(row!, today());
+    return expenseResponse(row, today());
   });
 }
 

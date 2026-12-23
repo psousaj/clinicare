@@ -146,6 +146,27 @@ describe('site no ar', () => {
 
 describe('nada do que foi digitado se perde', () => {
   beforeEach(() => { site = created(); });
+  it('o que é escrito durante o salvamento continua na tela e fica por salvar', async () => {
+    const page = await openSite();
+    let release: () => void = () => {};
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === SITE && init?.method === 'PUT') await new Promise<void>((resolve) => { release = resolve; });
+      return original(url, init);
+    });
+    await retype(page.user, 'Frase de destaque', 'Nova frase');
+    await page.user.click(button('Salvar'));
+    expect(await screen.findByText('Salvando…')).toBeInTheDocument();
+    await page.user.type(field('Frase de destaque'), ' e mais');
+    release();
+    await waitFor(() => expect(screen.getByText('Alterações não salvas.')).toBeInTheDocument());
+    expect(site.site.title).toBe('Nova frase');
+    expect(field('Frase de destaque')).toHaveValue('Nova frase e mais');
+    expect(screen.queryByRole('button', { name: 'Comparar' })).not.toBeInTheDocument();
+    await page.user.click(button('Salvar'));
+    release = () => {};
+    await waitFor(() => expect(page.saves()).toHaveLength(1));
+  });
   it('falha de rede: continua na tela e salva na segunda vez', async () => {
     const page = await openSite();
     await retype(page.user, 'Frase de destaque', 'Nova frase');

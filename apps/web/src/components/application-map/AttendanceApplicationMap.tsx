@@ -46,6 +46,8 @@ export function AttendanceApplicationMap({ attendanceId, patientId }: { attendan
 
 function LoadedMap({ saved, patientId, reload }: { saved: ApplicationMap; patientId: string; reload: () => Promise<ApplicationMap | undefined> }) {
   const [draft, setDraft] = useState<Draft>();
+  /** O mapa de quando a edição em andamento começou: uma releitura não troca o que está sendo editado. */
+  const [held, setHeld] = useState<ApplicationMap>();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState('');
@@ -56,7 +58,7 @@ function LoadedMap({ saved, patientId, reload }: { saved: ApplicationMap; patien
   const saveMap = useSaveApplicationMap(saved.attendanceId, patientId), saveProduct = useSaveApplicationProduct();
 
   const changed = draft && !samePoints(draft.points, saved.points) ? draft : undefined;
-  const points = changed?.points ?? saved.points;
+  const points = changed?.points ?? held?.points ?? saved.points;
   const conflict = !!changed && saved.canEdit && changed.base.version !== saved.version;
   const previous = previousQuery.data?.previous ?? undefined;
   const editing = open || points.length > 0 || !!changed;
@@ -73,7 +75,7 @@ function LoadedMap({ saved, patientId, reload }: { saved: ApplicationMap; patien
   });
 
   function change(next: ApplicationPoint[]) {
-    const base = changed?.base ?? saved;
+    const base = changed?.base ?? held ?? saved;
     setDraft(samePoints(next, base.points) ? undefined : { base, points: next });
   }
 
@@ -162,7 +164,7 @@ function LoadedMap({ saved, patientId, reload }: { saved: ApplicationMap; patien
           <QueryError query={products} />
           {waiting
             ? <p className="amap-hint" role="status">Carregando o mapa…</p>
-            : <ApplicationMapEditor value={points} onChange={change} products={(products.data ?? []).filter(({ active }) => active)} previous={previous} disabled={saving} onSaveProduct={(product) => saveProduct.mutate(product)} actions={actions} />}
+            : <ApplicationMapEditor value={points} onChange={change} products={(products.data ?? []).filter(({ active }) => active)} previous={previous} disabled={saving} onHold={(holding) => setHeld(holding ? saved : undefined)} onSaveProduct={(product) => saveProduct.mutate(product)} actions={actions} />}
         </div>
       )}
 

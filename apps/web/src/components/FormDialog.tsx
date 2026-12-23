@@ -31,7 +31,8 @@ export function FormDialog({ open, onOpenChange, title, kicker, description, sub
       onOpenChange(false);
     } catch (error) {
       // Erros da API já são exibidos pelo hook de mutation.
-      if (!(error instanceof ApiError)) toast.error((error as Error).message);
+      // Mesmo `id` do aviso do hook: a falha de rede não aparece duas vezes.
+      if (!(error instanceof ApiError)) toast.error((error as Error).message, { id: (error as Error).message });
     } finally {
       setPending(false);
     }
