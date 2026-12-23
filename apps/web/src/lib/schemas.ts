@@ -174,20 +174,20 @@ export const professionalProfileSchema = z.looseObject({
 });
 export const sessionSchema = z.looseObject({ user: z.looseObject({ id: z.string(), name: z.string(), email: z.string().nullish() }) });
 export const accountSchema = z.looseObject({
-  user: z.looseObject({ id: z.string(), name: z.string(), email: z.string().nullish(), initialPasswordChoice: z.enum(['pending', 'accepted', 'declined']).optional() }),
-  tenant: z.looseObject({ id: z.string(), name: z.string() }),
+  user: z.looseObject({ id: z.string(), name: z.string(), email: z.string().nullish(), photoUrl: z.string().nullish(), initialPasswordChoice: z.enum(['pending', 'accepted', 'declined']).optional() }),
+  tenant: z.looseObject({ id: z.string(), name: z.string(), logoUrl: z.string().nullish() }),
   role: z.enum(['admin', 'professional', 'reception']),
   permissions: z.array(z.string()),
 });
 const clinicRoleSchema = accountSchema.shape.role;
 // Quem pode ser escolhido para atender (GET /api/professionals): só vínculos ativos que atendem.
-export const professionalSchema = z.looseObject({ id: z.string(), name: z.string() });
-export const teamMemberSchema = z.looseObject({ userId: z.string(), name: z.string(), email: z.string(), role: clinicRoleSchema, active: z.boolean(), isSelf: z.boolean(), emailVerified: z.boolean(), removable: z.boolean(), planBlocked: z.boolean() });
+export const professionalSchema = z.looseObject({ id: z.string(), name: z.string(), photoUrl: z.string().nullish() });
+export const teamMemberSchema = z.looseObject({ userId: z.string(), name: z.string(), photoUrl: z.string().nullish(), email: z.string(), role: clinicRoleSchema, active: z.boolean(), isSelf: z.boolean(), emailVerified: z.boolean(), removable: z.boolean(), planBlocked: z.boolean() });
 export const teamInvitationSchema = z.looseObject({ id: z.string(), email: z.string(), role: clinicRoleSchema, createdAt: z.string(), expiresAt: z.string(), expired: z.boolean(), emailSent: z.boolean() });
 export const teamSchema = z.looseObject({ members: z.array(teamMemberSchema), invitations: z.array(teamInvitationSchema) });
 // `link` só existe nesta resposta: a API guarda apenas o hash do token.
 export const invitationDeliverySchema = z.looseObject({ invitation: teamInvitationSchema, emailSent: z.boolean(), link: z.string() });
-export const publicInvitationSchema = z.looseObject({ clinicName: z.string(), email: z.string(), role: clinicRoleSchema, expiresAt: z.string(), accountExists: z.boolean() });
+export const publicInvitationSchema = z.looseObject({ clinicName: z.string(), logoUrl: z.string().nullish(), email: z.string(), role: clinicRoleSchema, expiresAt: z.string(), accountExists: z.boolean() });
 export const acceptedInvitationSchema = z.looseObject({ accepted: z.boolean(), email: z.string(), role: clinicRoleSchema, emailConfirmationRequired: z.boolean(), verificationEmailSent: z.boolean() });
 export const defaultSignatureSchema = z.object({ signaturePng: z.string().nullable() });
 export const signatureSchema = z.looseObject({ participantId: z.string(), role: z.string(), status: z.string(), expiresAt: z.string(), contract: z.looseObject({ id: z.string(), followupId: z.string(), title: z.string(), version: z.number(), content: z.string().nullish() }) });

@@ -51,9 +51,14 @@ function withIds(value: unknown): unknown {
   }
   return value;
 }
+// Um `Blob` vai como está (logo e foto: o corpo é o próprio arquivo); o resto, como JSON.
+function requestBody(body: unknown): Pick<RequestInit, 'headers' | 'body'> {
+  if (body === undefined) return {};
+  return body instanceof Blob ? { headers: { 'content-type': body.type }, body } : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+}
 type RequestOptions<S extends z.ZodType> = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; schema: S; fallbackError?: string };
 export async function api<S extends z.ZodType>(path: string, { method = 'GET', body, schema, fallbackError = 'Não foi possível concluir.' }: RequestOptions<S>): Promise<z.output<S>> {
-  const response = await fetch(path, { method, credentials: 'include', headers: body === undefined ? undefined : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await fetch(path, { method, credentials: 'include', ...requestBody(body) });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = data as { error?: string; code?: string } | null;

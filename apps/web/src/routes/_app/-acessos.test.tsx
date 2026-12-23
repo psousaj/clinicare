@@ -174,7 +174,7 @@ describe('quem atende', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Abrir agendamento' })).not.toBeInTheDocument());
     await user.selectOptions(filter, 'Dr. Caio');
     await user.click(await screen.findByRole('button', { name: 'Abrir agendamento' }));
-    expect(await screen.findByLabelText('Quem atende (opcional)')).toHaveValue('u2');
+    expect(await screen.findByLabelText('Quem atende (opcional)')).toHaveTextContent('Dr. Caio');
   });
 
   it('agendamento confirmado mostra quem atendeu e não deixa mudar horário nem profissional', async () => {

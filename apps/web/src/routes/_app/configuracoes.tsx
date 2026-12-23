@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Field } from '@/components/Field';
+import { IdentityImages } from '@/components/IdentityImages';
 import { Button } from '@/components/ui/button';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -109,7 +110,10 @@ function Settings() {
       </TabsList>
 
       <TabsContent value="account">
-        <ClinicAccountPanel emailChangeNotice={emailChangeNotice} />
+        <div className="grid gap-4">
+          <IdentityImages />
+          <ClinicAccountPanel emailChangeNotice={emailChangeNotice} />
+        </div>
       </TabsContent>
 
       {canSign && <TabsContent value="signature">

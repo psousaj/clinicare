@@ -93,6 +93,24 @@ export const useUpdateAccount = () =>
     invalidate: [['account'], keys.session],
     success: (_, { clinicName }) => clinicName === undefined ? 'Nome atualizado.' : 'Dados da clínica atualizados.',
   });
+/** Envia (`Blob` já preparado em lib/imageFile) ou remove (`null`) a foto de quem está logado. */
+export const useOwnPhoto = () =>
+  useApiMutation({
+    mutationFn: async (image: Blob | null) => {
+      await api('/api/auth/me/photo', { method: image ? 'PUT' : 'DELETE', body: image ?? undefined, schema: z.looseObject({ photoUrl: z.string().nullable() }) });
+    },
+    invalidate: [['account'], keys.team, keys.professionals],
+    success: (_, image) => image ? 'Foto salva.' : 'Foto removida.',
+  });
+/** O mesmo para a logo da clínica (só `clinic.manage`). */
+export const useClinicLogo = () =>
+  useApiMutation({
+    mutationFn: async (image: Blob | null) => {
+      await api('/api/clinic/logo', { method: image ? 'PUT' : 'DELETE', body: image ?? undefined, schema: z.looseObject({ logoUrl: z.string().nullable() }) });
+    },
+    invalidate: [['account']],
+    success: (_, image) => image ? 'Logo salva.' : 'Logo removida.',
+  });
 export const useChangeAccountEmail = () =>
   useApiMutation({
     mutationFn: (newEmail: string) =>

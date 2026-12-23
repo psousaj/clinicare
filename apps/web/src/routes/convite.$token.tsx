@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { AuthField, AuthShell, PasswordField } from '@/components/auth/AuthShell';
+import { ClinicLogo } from '@/components/ClinicLogo';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { authErrorMessage, readAuthError, requestVerificationEmail } from '@/lib/auth';
@@ -139,7 +140,7 @@ function OpenInvitation({ token, invitation, sessionEmail, onOutcome }: { token:
 
   const action = { 'other-account': 'Sair e continuar', 'new-account': 'Criar conta e entrar na equipe', 'sign-in': 'Entrar e aceitar o convite', accept: 'Aceitar convite' }[mode];
   return (
-    <AuthShell title={`Convite para a equipe de ${invitation.clinicName}`} headline={HEADLINE}>
+    <AuthShell identity={invitation.logoUrl && <ClinicLogo name={invitation.clinicName} src={invitation.logoUrl} className="[--logo-height:56px]" />} title={`Convite para a equipe de ${invitation.clinicName}`} headline={HEADLINE}>
       <form onSubmit={(event) => { void submit(event); }} className="grid gap-5">
         <div className="grid gap-1 rounded-lg border border-border p-4 text-sm">
           <strong>Perfil: {roleLabels[invitation.role]}</strong>

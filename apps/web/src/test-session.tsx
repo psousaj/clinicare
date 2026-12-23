@@ -34,7 +34,7 @@ export function stubSession(role: ClinicRole, routes: Routes = {}, denied: RegEx
   };
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET', path = url.split('?')[0]!;
-    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : undefined;
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : init?.body ?? undefined;
     calls.push({ url, method, body });
     const key = `${method} ${path}`;
     let result: unknown;

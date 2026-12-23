@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Mail, UserPlus, UserRound } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Mail, UserPlus } from 'lucide-react';
+import { useState } from 'react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { QueryError } from '@/components/QueryState';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -8,6 +9,7 @@ import { InviteDialog } from '@/components/team/InviteDialog';
 import { RoleField } from '@/components/team/RoleField';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { UserAvatar } from '@/components/UserAvatar';
 import { ApiError } from '@/lib/api';
 import { useEntitlements } from '@/lib/entitlements';
 import { shortDate } from '@/lib/format';
@@ -43,7 +45,7 @@ export function TeamPanel() {
         {team.isPending && <p className="m-0 text-sm text-muted-foreground" role="status">Carregando equipe…</p>}
         {team.data?.members.map((member) => (
           <div className="procedure-row" key={member.userId}>
-            <UserRound size={18} aria-hidden="true" />
+            <UserAvatar name={member.name} src={member.photoUrl} />
             <span className="procedure-info">
               <strong>{member.name}{member.isSelf ? ' (você)' : ''}</strong>
               <small>{roleLabels[member.role]} · {member.email}</small>
@@ -142,24 +144,6 @@ function ChangeRoleDialog({ member, pending, onClose, onConfirm }: { member: Tea
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>Voltar</Button>
           <Button type="button" disabled={pending || role === member.role} onClick={() => onConfirm(role)}>{pending ? 'Salvando…' : 'Salvar perfil'}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function ConfirmDialog({ title, confirmLabel, pendingLabel, destructive, pending, refusal, onClose, onConfirm, children }: { title: string; confirmLabel: string; pendingLabel: string; destructive?: boolean; pending: boolean; refusal?: string; onClose: () => void; onConfirm: () => void; children: ReactNode }) {
-  return (
-    <Dialog open onOpenChange={(next) => !next && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="font-[Manrope] text-xl font-bold tracking-tight">{title}</DialogTitle>
-          <DialogDescription>{children}</DialogDescription>
-        </DialogHeader>
-        {refusal && <p role="alert" className="m-0 text-sm text-destructive">{refusal}</p>}
-        <DialogFooter>
-          <Button type="button" variant="outline" onClick={onClose}>Voltar</Button>
-          <Button type="button" variant={destructive ? 'destructive' : 'default'} disabled={pending || !!refusal} onClick={onConfirm}>{pending ? pendingLabel : confirmLabel}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

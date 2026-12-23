@@ -22,8 +22,7 @@ import type { Appointment, EventOffer, Followup, Combo, Patient, Plan, Procedure
 import { currency, offerLabel } from '@/lib/format';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import { ProPlanNotice } from '@/components/ProPlanNotice';
-import { ProfessionalSelect } from '@/components/ProfessionalSelect';
-import { useProfessionals } from '@/lib/professionals';
+import { ProfessionalName, ProfessionalSelect } from '@/components/ProfessionalSelect';
 
 type Selection = { start: string; end: string };
 type PlannedItem = { followupItemId?: string; procedureId?: string; quantity: number };
@@ -37,7 +36,6 @@ const localTime = (value: string) => { const date = new Date(value); return `${S
 export function AppointmentDialog({ open, selection, appointment, patientId, patients, followups, procedures, onClose }: { open: boolean; selection?: Selection | null; appointment?: Appointment | null; patientId?: string; patients: Patient[]; followups: Followup[]; procedures: Procedure[]; onClose: () => void }) {
   const { has } = useEntitlements();
   const canConfirm = usePermissions().can('clinical');
-  const { nameOf } = useProfessionals();
   const followupsLookup = useQuery(followupsQuery);
   const create = useCreateAppointment(), update = useUpdateAppointment(), remove = useDeleteAppointment(), confirm = useConfirmAppointment();
   const createPayment = useCreatePayment();
@@ -131,7 +129,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
           {confirmed && <p role="status" className="m-0 rounded-lg border border-border bg-muted p-3 text-sm">O atendimento já foi confirmado. Horário, procedimentos e quem atende não podem mais ser alterados.</p>}
           <Field label="Paciente"><div className="flex h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm">{patients.find((patient) => patient.id === appointment.patientId)?.fullName ?? 'Paciente'}</div></Field>
           {locked
-            ? <Field label="Quem atende"><div className="flex min-h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm">{nameOf(appointment.professionalUserId)}</div></Field>
+            ? <Field label="Quem atende"><div className="flex min-h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm"><ProfessionalName userId={appointment.professionalUserId} /></div></Field>
             : <ProfessionalSelect value={professionalId} onChange={setProfessionalId} hint={!professionalId ? 'Sem escolha, o atendimento fica em nome de quem confirmar.' : undefined} />}
           <fieldset disabled={locked} className="m-0 grid gap-4 border-0 p-0 sm:grid-cols-3">
             <Field label="Data"><DatePicker value={date} onChange={setDate} /></Field>

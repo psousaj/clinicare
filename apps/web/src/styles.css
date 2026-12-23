@@ -111,14 +111,71 @@ button {
 }
 
 .clinic-avatar {
-  width: 34px;
-  height: 34px;
+  width: var(--logo-height, 34px);
+  height: var(--logo-height, 34px);
+  flex: 0 0 auto;
   border-radius: 10px;
   display: grid;
   place-items: center;
   background: #e8eee1;
   color: #56734e;
   font: 700 14px Manrope;
+}
+
+/* Logo inteira, sem corte. Sem `data-plate` a imagem ainda não foi medida (lib/logoPlate.ts tem as mesmas cores). */
+.clinic-logo {
+  --logo-pad: 0px;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  padding: var(--logo-pad) calc(var(--logo-pad) * 1.5);
+  border-radius: 8px;
+  background: #fff;
+  /* Num recibo impresso, o fundo é o que mantém uma logo clara legível. */
+  print-color-adjust: exact;
+}
+
+.clinic-logo img {
+  display: block;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: calc(var(--logo-height, 44px) - 2 * var(--logo-pad));
+  border-radius: 4px;
+  object-fit: contain;
+  object-position: left center;
+}
+
+.clinic-logo:not([data-plate]) img {
+  opacity: 0;
+}
+
+.clinic-logo[data-plate='dark'] {
+  --logo-pad: 6px;
+  background: #194d40;
+}
+
+.clinic-logo[data-plate='mid'] {
+  --logo-pad: 6px;
+  background: #6b7f76;
+}
+
+/* Logos largas não cabem ao lado do nome: a logo ocupa a linha de cima. */
+.clinic-switch:has(> .clinic-logo) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 11px;
+  margin-block: 18px;
+}
+
+.clinic-switch > .clinic-logo {
+  grid-column: 1 / -1;
+}
+
+.settings-logo {
+  --logo-height: 56px;
+  max-width: 200px;
 }
 
 .clinic-label {
@@ -165,6 +222,18 @@ button {
 nav {
   display: grid;
   gap: 4px;
+}
+
+/* Em telas baixas só a lista rola: a pessoa e o Sair continuam à vista. */
+.desktop-sidebar nav {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.desktop-sidebar .sidebar-bottom {
+  flex: 0 0 auto;
+  padding-top: 8px;
 }
 
 /* Nav Links */
@@ -260,14 +329,22 @@ nav {
 }
 
 .profile-avatar {
-  width: 34px;
-  height: 34px;
+  width: var(--avatar-size, 34px);
+  height: var(--avatar-size, 34px);
   border-radius: 50%;
   background: #e8f2ed;
   color: #26785f;
   display: grid;
+  flex: 0 0 auto;
   place-items: center;
-  font: 700 12px Manrope;
+  overflow: hidden;
+  font: 700 calc(var(--avatar-size, 34px) * .35) Manrope;
+}
+
+.profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 /* ----- Main Area ----- */
@@ -1864,6 +1941,10 @@ nav {
     justify-content: center;
     padding: 8px 0;
     margin: 25px 0 20px;
+  }
+  .desktop-sidebar .clinic-switch > .clinic-logo {
+    --logo-height: 34px;
+    justify-self: center;
   }
   .nav-link {
     justify-content: center;

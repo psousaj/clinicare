@@ -2,12 +2,14 @@ import { createFileRoute, Link, Outlet, redirect, useMatches, useNavigate, useRo
 import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Layers, LayoutDashboard, LogOut, PartyPopper, Plus, Settings2, Sparkles, UsersRound, WalletCards, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BlockedAccess, type BlockedState } from '@/components/BlockedAccess';
+import { ClinicLogo } from '@/components/ClinicLogo';
 import { NoAccess } from '@/components/NoAccess';
 import { QueryError } from '@/components/QueryState';
 import { QuickActions } from '@/components/QuickActions';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { UserAvatar } from '@/components/UserAvatar';
 import { onAccessBlocked, onPermissionRequired } from '@/lib/api';
 import { useEntitlements, useSaasSubscriptionPolling } from '@/lib/entitlements';
 import { usePermissions, type AccessRequirement } from '@/lib/permissions';
@@ -96,7 +98,7 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
         {mobile && <SheetClose asChild><button type="button" className="mobile-drawer-close" aria-label="Fechar menu"><X size={18} /></button></SheetClose>}
       </div>
       <div className="clinic-switch">
-        <span className="clinic-avatar">{initials(tenantName)}</span>
+        <ClinicLogo name={tenantName} src={account.data?.tenant.logoUrl} />
         <span className="clinic-label"><strong>{tenantName}</strong><small>{saas.data ? `${planLabel(saas.data.effectivePlan)} · ${council ?? account.data?.user.email ?? ''}` : council ?? account.data?.user.email ?? '…'}</small></span>
         <ChevronDown size={15} />
       </div>
@@ -117,18 +119,12 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
         </button>
         {signOutError && <p role="alert" className="m-0 px-3 text-xs text-destructive">{signOutError}</p>}
         <div className="profile-row">
-          <div className="profile-avatar">{initials(userName)}</div>
+          <UserAvatar name={userName} src={account.data?.user.photoUrl} />
           <div className="profile-copy"><strong>{userName}</strong><small>{tenantName}</small></div>
         </div>
       </div>
     </>
   );
-}
-
-function initials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (!parts.length || parts[0] === '…') return '•';
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? (parts.at(-1)?.[0] ?? '') : '')).toUpperCase() || '•';
 }
 
 function AppLayout() {
