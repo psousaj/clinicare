@@ -39,7 +39,7 @@ function AttendanceFollowUp() {
             <Link to="/pacientes/$patientId" params={{ patientId }} className="text-button mb-2"><ArrowLeft size={14} /> {patient?.fullName ?? 'Paciente'}</Link>
             <h2>Detalhes do atendimento</h2>
             {attendance.data && <p className="section-note m-0">{attendance.data.procedureName} · {dateTime(attendance.data.performedAt)}</p>}
-            {attendance.data && <p className="m-0 text-xs text-muted-foreground">{attendance.data.performedByUserId ? `Atendido por ${nameOf(attendance.data.performedByUserId)}` : nameOf(null)}</p>}
+            {attendance.data && <p className="m-0 text-xs text-muted-foreground">{attendance.data.performedByUserId ? `Atendido por ${nameOf(attendance.data.performedByUserId, attendance.data.performedByName)}` : nameOf(null)}</p>}
           </div>
         </div>
         <QueryError query={attendance} />

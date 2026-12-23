@@ -1,12 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { WalletCards } from 'lucide-react';
+import { QrCode, WalletCards } from 'lucide-react';
 import { useState } from 'react';
 import { PaymentDialog } from '@/components/dialogs';
+import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { QueryError } from '@/components/QueryState';
+import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import { StatusBadge } from '@/components/StatusBadge';
+import { Button } from '@/components/ui/button';
 import { currency } from '@/lib/format';
-import { followupBalance } from '@/lib/payments';
+import { followupBalance, useCanChargePix } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
 import { patientsQuery, followupsQuery } from '@/lib/queries';
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
@@ -18,6 +21,8 @@ function Finance() {
   const followups = useQuery(followupsQuery), patients = useQuery(patientsQuery);
   const { has, isPending: entitlementsPending, isError: entitlementsError } = useEntitlements();
   const [paymentFollowup, setPaymentFollowup] = useState<Followup | null>(null);
+  const [pixFollowupId, setPixFollowupId] = useState<string | null>(null);
+  const canChargePix = useCanChargePix();
   const [filter, setFilter] = useState<'all' | 'pending' | 'paid'>('all');
   const patientList = patients.data ?? [];
   const canStartFollowup = usePermissions().can('clinical');
@@ -25,6 +30,8 @@ function Finance() {
   const entries = (followups.data ?? []).filter((entry) => followupBalance(entry) !== null);
   const received = (entry: Followup) => followupBalance(entry)?.received ?? 0;
   const balance = (entry: Followup) => followupBalance(entry)?.due ?? 0;
+  // Pelo id, para o diálogo acompanhar o saldo quando a lista recarrega.
+  const pixFollowup = entries.find(({ id }) => id === pixFollowupId);
   const totalReceived = entries.reduce((sum, entry) => sum + received(entry), 0);
   const totalBalance = entries.reduce((sum, entry) => sum + balance(entry), 0);
   const openEntries = entries.filter((entry) => balance(entry) > 0).length;
@@ -38,6 +45,7 @@ function Finance() {
         <FinanceSummary label="A receber" amount={currency(totalBalance)} detail="Saldo pendente nos acompanhamentos" tone={totalBalance ? 'text-amber-700' : 'text-primary'} />
         <FinanceSummary label="Em aberto" amount={String(openEntries)} detail="Acompanhamentos com saldo" tone="text-foreground" />
       </div>}
+      {openEntries > 0 && !has('finance.pix_charge') && <div className="mb-4"><StandardPlanNotice feature="finance.pix_charge" upsell="Cobrar no Pix com QR e copia e cola está disponível no Standard e no Pró." /></div>}
       {followups.isSuccess && entries.length === 0 && <p className="text-sm text-muted-foreground">{canStartFollowup ? 'Nenhum acompanhamento iniciado. Inicie um acompanhamento pela ficha do paciente para acompanhar pagamentos e saldos.' : 'Nenhum acompanhamento iniciado. Os pagamentos aparecem aqui quando quem atende iniciar um acompanhamento.'}</p>}
       {followups.isPending && <p className="text-sm text-muted-foreground">Carregando acompanhamentos…</p>}
       {followups.isSuccess && <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar financeiro">
@@ -61,13 +69,17 @@ function Finance() {
               <MoneyLine label="Recebido" amount={currency(paid)} />
               <MoneyLine label="Falta receber" amount={currency(due)} emphasis={due > 0} />
             </div>
-            {due > 0 && <div className="mt-4 flex justify-end">{frozen
+            {due > 0 && <div className="mt-4 flex flex-wrap items-center justify-end gap-3">{frozen
               ? <span className="text-sm text-muted-foreground">{followup.offerType === 'event' ? 'Congelado: financeiro de eventos disponível no Pró' : 'Congelado no plano Free'}</span>
-              : <button className="text-button" disabled={entitlementsPending || entitlementsError} onClick={() => setPaymentFollowup(followup)}>Registrar pagamento</button>}</div>}
+              : <>
+                  <button type="button" className="text-button" disabled={entitlementsPending || entitlementsError} onClick={() => setPaymentFollowup(followup)}>Registrar pagamento</button>
+                  {canChargePix(followup) && <Button type="button" size="sm" aria-label={`Cobrar no Pix: ${followup.offerName}`} onClick={() => setPixFollowupId(followup.id)}><QrCode aria-hidden="true" /> Cobrar no Pix</Button>}
+                </>}</div>}
           </article>;
         })}
         {followups.isSuccess && entries.length > 0 && filteredEntries.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhum registro nesta categoria.</p>}
       </div>
+      {pixFollowup && <PixChargeDialog key={pixFollowup.id} followup={pixFollowup} onClose={() => setPixFollowupId(null)} />}
       <PaymentDialog followup={paymentFollowup} onClose={() => setPaymentFollowup(null)} />
     </section>
   );

@@ -64,6 +64,17 @@ describe('convite para a equipe', () => {
     expect(await screen.findByRole('heading', { name: 'Este convite não vale mais' })).toBeInTheDocument();
   });
 
+  it('sem equipe no plano, avisa antes do formulário e relê ao tentar de novo', async () => {
+    let teamAvailable = false;
+    const { called } = open({ [`GET ${base}`]: () => ({ ...invitation(false), teamAvailable }) });
+    expect(await screen.findByRole('heading', { name: 'A clínica não pode receber pessoas agora' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Senha')).not.toBeInTheDocument();
+    teamAvailable = true;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await screen.findByLabelText('Senha')).toBeInTheDocument();
+    expect(called('GET', base)).toHaveLength(2);
+  });
+
   it.each([
     [403, 'SAAS_CAPABILITY_REQUIRED', 'A clínica não pode receber pessoas agora'],
     [409, 'INVITATION_ACCOUNT_HAS_CLINIC', 'Sua conta já está em outra clínica'],

@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { BadgeCheck, FileText, History, PenLine, Settings2, Stamp, UserRound, UsersRound } from 'lucide-react';
+import { BadgeCheck, FileText, History, MessageCircle, PenLine, QrCode, Settings2, Stamp, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Field } from '@/components/Field';
 import { IdentityImages } from '@/components/IdentityImages';
+import { PixSettingsPanel } from '@/components/pix/PixSettingsPanel';
+import { MessageTemplatesPanel } from '@/components/whatsapp/MessageTemplatesPanel';
 import { Button } from '@/components/ui/button';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -16,7 +18,7 @@ import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { defaultSignatureQuery, professionalProfileQuery, sessionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
 
-const settingsTabs = ['account', 'identity', 'signature', 'team'] as const;
+const settingsTabs = ['account', 'identity', 'signature', 'team', 'pix', 'messages'] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 export const Route = createFileRoute('/_app/configuracoes')({
@@ -53,7 +55,7 @@ function Settings() {
   });
   const { can } = usePermissions();
   // Registro no conselho e assinatura padrão só existem para quem atende (a API recusa a recepção).
-  const hasIdentity = can('professional.self'), canManageTeam = can('clinic.manage');
+  const hasIdentity = can('professional.self'), canManageClinic = can('clinic.manage');
   const hasSignatures = useEntitlements().has('contracts.patient_signatures');
   const canSign = hasIdentity && hasSignatures;
   const profile = useQuery({ ...professionalProfileQuery, enabled: hasIdentity });
@@ -91,7 +93,7 @@ function Settings() {
   }
 
   const stampLine = council && number.trim() ? `${council} ${number.trim()}${state ? `/${state}` : ''}` : null;
-  const visibleTabs: Record<SettingsTab, boolean> = { account: true, identity: hasIdentity, signature: canSign, team: canManageTeam };
+  const visibleTabs: Record<SettingsTab, boolean> = { account: true, identity: hasIdentity, signature: canSign, team: canManageClinic, pix: canManageClinic, messages: canManageClinic };
   const defaultTab: SettingsTab = hasIdentity ? 'identity' : 'account';
   const activeTab = tab && visibleTabs[tab] ? tab : defaultTab;
   // No celular a lista de abas rola na horizontal: a ativa precisa estar à vista ao abrir por link.
@@ -103,10 +105,12 @@ function Settings() {
   return (
     <Tabs value={activeTab} onValueChange={(value) => { void navigate({ search: { tab: value as SettingsTab } }); }} className="items-stretch">
       <TabsList ref={tabsList} aria-label="Seções de configurações">
-        <TabsTrigger value="account"><Settings2 aria-hidden="true" /> {canManageTeam ? 'Clínica e conta' : 'Minha conta'}</TabsTrigger>
+        <TabsTrigger value="account"><Settings2 aria-hidden="true" /> {canManageClinic ? 'Clínica e conta' : 'Minha conta'}</TabsTrigger>
         {hasIdentity && <TabsTrigger value="identity"><UserRound aria-hidden="true" /> Identidade profissional</TabsTrigger>}
         {canSign && <TabsTrigger value="signature"><PenLine aria-hidden="true" /> Assinatura</TabsTrigger>}
-        {canManageTeam && <TabsTrigger value="team"><UsersRound aria-hidden="true" /> Equipe</TabsTrigger>}
+        {canManageClinic && <TabsTrigger value="team"><UsersRound aria-hidden="true" /> Equipe</TabsTrigger>}
+        {canManageClinic && <TabsTrigger value="pix"><QrCode aria-hidden="true" /> Pix</TabsTrigger>}
+        {canManageClinic && <TabsTrigger value="messages"><MessageCircle aria-hidden="true" /> Mensagens</TabsTrigger>}
       </TabsList>
 
       <TabsContent value="account">
@@ -133,7 +137,9 @@ function Settings() {
       </section>
       </TabsContent>}
 
-      {canManageTeam && <TabsContent value="team"><TeamPanel /></TabsContent>}
+      {canManageClinic && <TabsContent value="team"><TeamPanel /></TabsContent>}
+      {canManageClinic && <TabsContent value="pix"><PixSettingsPanel /></TabsContent>}
+      {canManageClinic && <TabsContent value="messages"><MessageTemplatesPanel /></TabsContent>}
 
       {hasIdentity && <TabsContent value="identity">
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">

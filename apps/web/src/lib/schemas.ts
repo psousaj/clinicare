@@ -187,7 +187,7 @@ export const teamInvitationSchema = z.looseObject({ id: z.string(), email: z.str
 export const teamSchema = z.looseObject({ members: z.array(teamMemberSchema), invitations: z.array(teamInvitationSchema) });
 // `link` só existe nesta resposta: a API guarda apenas o hash do token.
 export const invitationDeliverySchema = z.looseObject({ invitation: teamInvitationSchema, emailSent: z.boolean(), link: z.string() });
-export const publicInvitationSchema = z.looseObject({ clinicName: z.string(), logoUrl: z.string().nullish(), email: z.string(), role: clinicRoleSchema, expiresAt: z.string(), accountExists: z.boolean() });
+export const publicInvitationSchema = z.looseObject({ clinicName: z.string(), logoUrl: z.string().nullish(), email: z.string(), role: clinicRoleSchema, expiresAt: z.string(), accountExists: z.boolean(), teamAvailable: z.boolean().default(true) });
 export const acceptedInvitationSchema = z.looseObject({ accepted: z.boolean(), email: z.string(), role: clinicRoleSchema, emailConfirmationRequired: z.boolean(), verificationEmailSent: z.boolean() });
 export const defaultSignatureSchema = z.object({ signaturePng: z.string().nullable() });
 export const signatureSchema = z.looseObject({ participantId: z.string(), role: z.string(), status: z.string(), expiresAt: z.string(), contract: z.looseObject({ id: z.string(), followupId: z.string(), title: z.string(), version: z.number(), content: z.string().nullish() }) });
@@ -222,6 +222,10 @@ export const appointmentSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
   professionalUserId: z.string().nullish(),
+  // Nome de quem atende, mesmo que já tenha saído da equipe.
+  professionalName: z.string().nullish(),
+  /** Resposta do paciente pelo link; não é o status `confirmed`, que é atendimento realizado. */
+  patientConfirmedAt: z.string().nullish(),
   startsAt: z.string(),
   endsAt: z.string(),
   status: z.string(),
@@ -242,6 +246,7 @@ export const attendanceSchema = z.looseObject({
   patientId: refId,
   appointmentId: z.string().nullish(),
   performedByUserId: z.string().nullish(),
+  performedByName: z.string().nullish(),
   procedureName: z.string(),
   performedAt: z.string(),
   durationMinutes: z.number().nullish(),
@@ -272,6 +277,35 @@ export const publicAnamnesisSchema = z.looseObject({
   title: z.string(), description: z.string().nullable().optional(), schema: jsonSchema, draft: jsonSchema,
   branding: z.looseObject({ clinicName: z.string(), professionalName: z.string().nullable(), professionalRegistration: z.string().nullable() }).optional(),
 });
+
+const pixKeyType = z.enum(['cpf', 'cnpj', 'email', 'phone', 'random']);
+// Quem só cobra recebe apenas `configured`; a chave vai só para quem gerencia a clínica.
+export const pixSettingsSchema = z.looseObject({
+  configured: z.boolean(),
+  keyType: pixKeyType.optional(),
+  key: z.string().optional(),
+  merchantName: z.string().optional(),
+  merchantCity: z.string().optional(),
+  qrMerchantName: z.string().optional(),
+  qrMerchantCity: z.string().optional(),
+  testPayload: z.string().optional(),
+});
+export const pixChargeSchema = z.looseObject({ payload: z.string().min(1), amountCents: z.number().int().positive(), merchantName: z.string() });
+export const messageTemplateSchema = z.looseObject({
+  kind: z.enum(['confirmation', 'charge', 'return', 'recovery']),
+  body: z.string(), defaultBody: z.string(), custom: z.boolean(),
+});
+export const messageTemplatesSchema = z.looseObject({ customizable: z.boolean(), maxLength: z.number(), templates: z.array(messageTemplateSchema) });
+export const upcomingConfirmationsSchema = z.looseObject({
+  date: z.string(), isTomorrow: z.boolean(), timeZone: z.string(),
+  appointments: z.array(z.looseObject({
+    id: z.string(), patientId: z.string(), patientName: z.string(), patientPhone: z.string().nullable(), professionalName: z.string().nullable(),
+    startsAt: z.string(), patientConfirmedAt: z.string().nullable(),
+    confirmation: z.looseObject({ status: z.enum(['not_requested', 'pending', 'confirmed']), linkCreatedAt: z.string().nullable() }),
+  })),
+});
+export const confirmationLinkSchema = z.looseObject({ url: z.string(), expiresAt: z.string(), confirmedAt: z.string().nullable() });
+export const publicConfirmationSchema = z.looseObject({ clinicName: z.string(), logoUrl: z.string().nullish(), patientFirstName: z.string(), date: z.string(), time: z.string(), confirmed: z.boolean() });
 
 export const createdSchema = z.looseObject({ id: z.string() });
 export const saasPlanSchema = z.looseObject({
@@ -317,6 +351,11 @@ export type TeamInvitation = z.infer<typeof teamInvitationSchema>;
 export type InvitationDelivery = z.infer<typeof invitationDeliverySchema>;
 export type PublicInvitation = z.infer<typeof publicInvitationSchema>;
 export type AcceptedInvitation = z.infer<typeof acceptedInvitationSchema>;
+export type PixSettings = z.infer<typeof pixSettingsSchema>;
+export type PixCharge = z.infer<typeof pixChargeSchema>;
+export type MessageTemplate = z.infer<typeof messageTemplateSchema>;
+export type UpcomingConfirmation = z.infer<typeof upcomingConfirmationsSchema>['appointments'][number];
+export type PublicConfirmation = z.infer<typeof publicConfirmationSchema>;
 export type FollowupAnamnesis = z.infer<typeof followupAnamnesisSchema>;
 export type AppliedAnamnesis = z.infer<typeof appliedAnamnesisSchema>;
 export type Followup = z.infer<typeof followupSchema>;

@@ -1,5 +1,6 @@
 import type { DateSelectArg, EventClickArg, EventContentArg, EventInput } from '@fullcalendar/core';
 import ptBrLocale from '@fullcalendar/core/locales/pt-br';
+import { CircleCheckBig, UserCheck } from 'lucide-react';
 import { useCallback, type MouseEvent } from 'react';
 import type { DateClickArg } from '@fullcalendar/interaction';
 import interactionPlugin from '@fullcalendar/interaction';
@@ -8,13 +9,17 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import './calendar.css';
 import type { Tone } from '@/lib/format';
 
-export type CalendarEntry = EventInput & { extendedProps: { patient: string; procedure: string; statusLabel: string; tone: Tone } };
+export type CalendarEntry = EventInput & { extendedProps: { patient: string; procedure: string; statusLabel: string; tone: Tone; performed: boolean; patientConfirmed: boolean } };
+
+const PATIENT_CONFIRMED = 'Confirmado pelo paciente';
 
 function renderEvent({ event, timeText }: EventContentArg) {
-  const { patient, procedure, statusLabel, tone } = event.extendedProps as CalendarEntry['extendedProps'];
+  const { patient, procedure, statusLabel, tone, performed, patientConfirmed } = event.extendedProps as CalendarEntry['extendedProps'];
   return (
-    <div className={`appt appt-${tone}`} title={`${patient} · ${statusLabel}`}>
-      <strong>{patient}</strong>
+    <div className={`appt appt-${tone}`} title={[patient, statusLabel, patientConfirmed && PATIENT_CONFIRMED].filter(Boolean).join(' · ')}>
+      {/* Realizado e confirmado pelo paciente têm ícone e texto próprios: a cor sozinha não os distingue. */}
+      <strong><b>{patient}</b>{performed && <CircleCheckBig aria-hidden="true" />}{patientConfirmed && <UserCheck aria-hidden="true" />}</strong>
+      {(performed || patientConfirmed) && <span>{performed ? statusLabel : PATIENT_CONFIRMED}</span>}
       <span>{timeText}</span>
       <span>{procedure}</span>
     </div>

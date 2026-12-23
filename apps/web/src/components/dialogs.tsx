@@ -1,7 +1,7 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronsUpDown, Search } from 'lucide-react';
+import { Check, ChevronsUpDown, CircleCheckBig, Search, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -19,7 +19,7 @@ import { followupBalance } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
 import { followupsQuery, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment } from '@/lib/queries';
 import type { Appointment, EventOffer, Followup, Combo, Patient, Plan, Procedure } from '@/lib/schemas';
-import { currency, offerLabel } from '@/lib/format';
+import { currency, dateTime, offerLabel, statusLabel, statusTone } from '@/lib/format';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import { ProPlanNotice } from '@/components/ProPlanNotice';
 import { ProfessionalName, ProfessionalSelect } from '@/components/ProfessionalSelect';
@@ -94,7 +94,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
     <FormDialog
       open={open}
       onOpenChange={(next) => !next && onClose()}
-      title={appointment ? confirmed ? 'Agendamento confirmado' : 'Editar agendamento' : 'Novo agendamento'}
+      title={appointment ? confirmed ? 'Atendimento realizado' : 'Editar agendamento' : 'Novo agendamento'}
       wide
       submitLabel={appointment ? 'Salvar alterações' : 'Agendar'}
       submitDisabled={locked}
@@ -103,7 +103,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
       onSubmit={(form) => {
         if (appointment) {
           if (appointmentFrozen) throw new Error('Agendamento congelado: alterações exigem Pró.');
-          if (confirmed) throw new Error('Agendamento confirmado: horário e profissional não mudam mais.');
+          if (confirmed) throw new Error('Atendimento realizado: horário e profissional não mudam mais.');
           if (!date || !start || !end) throw new Error('Informe a data e os horários de início e fim.');
           const startsAt = new Date(`${date}T${start}`).toISOString(), endsAt = new Date(`${date}T${end}`).toISOString();
           if (new Date(endsAt) <= new Date(startsAt)) throw new Error('O horário final deve ser depois do início.');
@@ -127,10 +127,14 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
         <>
           {appointmentFrozen && <p role="status" className="m-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Agendamento congelado: alterações, exclusão e confirmação exigem Pró. O histórico foi preservado.</p>}
           {confirmed && <p role="status" className="m-0 rounded-lg border border-border bg-muted p-3 text-sm">O atendimento já foi confirmado. Horário, procedimentos e quem atende não podem mais ser alterados.</p>}
+          <div role="group" aria-label="Situação do agendamento" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <StatusBadge tone={statusTone(appointment.status)} icon={confirmed ? <CircleCheckBig className="size-3" aria-hidden="true" /> : undefined}>{statusLabel(appointment.status)}</StatusBadge>
+            {appointment.patientConfirmedAt && <><StatusBadge tone="neutral" icon={<UserCheck className="size-3" aria-hidden="true" />}>Confirmado pelo paciente</StatusBadge> <span>em {dateTime(appointment.patientConfirmedAt)}</span></>}
+          </div>
           <Field label="Paciente"><div className="flex h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm">{patients.find((patient) => patient.id === appointment.patientId)?.fullName ?? 'Paciente'}</div></Field>
           {locked
-            ? <Field label="Quem atende"><div className="flex min-h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm"><ProfessionalName userId={appointment.professionalUserId} /></div></Field>
-            : <ProfessionalSelect value={professionalId} onChange={setProfessionalId} hint={!professionalId ? 'Sem escolha, o atendimento fica em nome de quem confirmar.' : undefined} />}
+            ? <Field label="Quem atende"><div className="flex min-h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm"><ProfessionalName userId={appointment.professionalUserId} recorded={appointment.professionalName} /></div></Field>
+            : <ProfessionalSelect value={professionalId} onChange={setProfessionalId} recorded={professionalChanged ? null : appointment.professionalName} hint={!professionalId ? 'Sem escolha, o atendimento fica em nome de quem confirmar.' : undefined} />}
           <fieldset disabled={locked} className="m-0 grid gap-4 border-0 p-0 sm:grid-cols-3">
             <Field label="Data"><DatePicker value={date} onChange={setDate} /></Field>
             <Field label="Início"><TimePicker value={start} onChange={setStart} /></Field>

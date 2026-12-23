@@ -22,6 +22,7 @@ import { Route as AppDocumentosRouteImport } from './routes/_app/documentos'
 import { Route as AppFinanceiroRouteImport } from './routes/_app/financeiro'
 import { Route as AppPlanosSaasRouteImport } from './routes/_app/planos-saas'
 import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
+import { Route as ConfirmarTokenRouteImport } from './routes/confirmar.$token'
 import { Route as ConviteTokenRouteImport } from './routes/convite.$token'
 import { Route as FormularioTokenRouteImport } from './routes/formulario.$token'
 import { Route as AppContratosIndexRouteImport } from './routes/_app/contratos/index'
@@ -112,6 +113,11 @@ const AppPlanosSaasRoute = AppPlanosSaasRouteImport.update({
 const AssinaturaTokenRoute = AssinaturaTokenRouteImport.update({
   id: '/assinatura/$token',
   path: '/assinatura/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmarTokenRoute = ConfirmarTokenRouteImport.update({
+  id: '/confirmar/$token',
+  path: '/confirmar/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ConviteTokenRoute = ConviteTokenRouteImport.update({
@@ -277,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/financeiro': typeof AppFinanceiroRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
+  '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
   '/contratos/$contractId': typeof AppContratosContractIdRoute
@@ -317,6 +324,7 @@ export interface FileRoutesByTo {
   '/financeiro': typeof AppFinanceiroRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
+  '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
   '/': typeof AppIndexRoute
@@ -360,6 +368,7 @@ export interface FileRoutesById {
   '/_app/financeiro': typeof AppFinanceiroRoute
   '/_app/planos-saas': typeof AppPlanosSaasRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
+  '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
   '/_app/': typeof AppIndexRoute
@@ -404,6 +413,7 @@ export interface FileRouteTypes {
     | '/financeiro'
     | '/planos-saas'
     | '/assinatura/$token'
+    | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
     | '/contratos/$contractId'
@@ -444,6 +454,7 @@ export interface FileRouteTypes {
     | '/financeiro'
     | '/planos-saas'
     | '/assinatura/$token'
+    | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
     | '/'
@@ -486,6 +497,7 @@ export interface FileRouteTypes {
     | '/_app/financeiro'
     | '/_app/planos-saas'
     | '/assinatura/$token'
+    | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
     | '/_app/'
@@ -524,6 +536,7 @@ export interface RootRouteChildren {
   OnboardingRoute: typeof OnboardingRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   AssinaturaTokenRoute: typeof AssinaturaTokenRoute
+  ConfirmarTokenRoute: typeof ConfirmarTokenRoute
   ConviteTokenRoute: typeof ConviteTokenRoute
   FormularioTokenRoute: typeof FormularioTokenRoute
 }
@@ -619,6 +632,13 @@ declare module '@tanstack/react-router' {
       path: '/assinatura/$token'
       fullPath: '/assinatura/$token'
       preLoaderRoute: typeof AssinaturaTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirmar/$token': {
+      id: '/confirmar/$token'
+      path: '/confirmar/$token'
+      fullPath: '/confirmar/$token'
+      preLoaderRoute: typeof ConfirmarTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/convite/$token': {
@@ -921,6 +941,7 @@ const rootRouteChildren: RootRouteChildren = {
   OnboardingRoute: OnboardingRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
   AssinaturaTokenRoute: AssinaturaTokenRoute,
+  ConfirmarTokenRoute: ConfirmarTokenRoute,
   ConviteTokenRoute: ConviteTokenRoute,
   FormularioTokenRoute: FormularioTokenRoute,
 }

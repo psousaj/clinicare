@@ -47,8 +47,13 @@
 .calendar-wrap .fc .fc-event { border-radius: 8px; border: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.05); cursor: pointer; overflow: hidden; transition: filter 0.15s ease-out, transform 0.15s ease-out; }
 .calendar-wrap .fc .fc-event:hover { filter: brightness(0.97); transform: translateY(-1px); }
 .calendar-wrap .fc .fc-timegrid-event .fc-event-main { padding: 0; }
-.appt { display: grid; gap: 1px; height: 100%; padding: 6px 8px 6px 10px; border-left: 3px solid var(--appt-accent); background: var(--appt-bg); color: var(--appt-ink); line-height: 1.25; }
-.appt strong { font: 700 12px 'DM Sans', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Num evento curto, a linha que não cabe quebra para uma coluna fora da área visível, em vez de espremer as outras. */
+.appt { display: flex; flex-flow: column wrap; align-content: flex-start; gap: 1px 8px; height: 100%; overflow: hidden; padding: 4px 8px 4px 10px; border-left: 3px solid var(--appt-accent); background: var(--appt-bg); color: var(--appt-ink); line-height: 1.25; }
+.appt > * { flex: none; width: 100%; }
+.appt strong { display: flex; align-items: center; gap: 3px; font: 700 12px 'DM Sans', sans-serif; }
+.appt b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.appt svg { flex: none; width: 13px; height: 13px; }
+@media (max-width: 560px) { .appt { padding-inline: 4px 2px; } }
 .appt span { font-size: 11px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .appt-neutral { --appt-accent: #26785f; --appt-bg: #e8f2ed; --appt-ink: #194d40; }
 .appt-success { --appt-accent: #1e674f; --appt-bg: #cfe7dc; --appt-ink: #124132; }

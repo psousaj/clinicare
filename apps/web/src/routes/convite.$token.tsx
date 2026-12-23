@@ -39,7 +39,10 @@ function InvitationPage() {
   const session = useQuery(invitationSessionQuery);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  if (outcome) return <OutcomeScreen outcome={outcome} onRetry={() => setOutcome(null)} />;
+  // Quem volta de uma recusa relê o convite: o plano da clínica pode ter mudado nesse meio-tempo.
+  const retry = () => { setOutcome(null); void invitation.refetch(); };
+
+  if (outcome) return <OutcomeScreen outcome={outcome} onRetry={retry} />;
   if (invitation.isError && invitation.error instanceof ApiError && invitation.error.status === 404) return <OutcomeScreen outcome={{ kind: 'invalid' }} onRetry={() => undefined} />;
   const failed = invitation.isError ? invitation : session.isError ? session : null;
   if (failed) {
@@ -53,6 +56,8 @@ function InvitationPage() {
     );
   }
   if (!invitation.data || session.data === undefined) return <AuthShell title="Convite para a equipe" headline={HEADLINE}><p role="status" className={notice}>Carregando convite…</p></AuthShell>;
+  // Sem equipe no plano o aceite seria recusado: avisa antes de pedir nome e senha.
+  if (!invitation.data.teamAvailable) return <OutcomeScreen outcome={{ kind: 'no-plan' }} retrying={invitation.isFetching} onRetry={retry} />;
   return <OpenInvitation token={token} invitation={invitation.data} sessionEmail={session.data ? session.data.user.email ?? '' : null} onOutcome={setOutcome} />;
 }
 
@@ -173,7 +178,7 @@ function OpenInvitation({ token, invitation, sessionEmail, onOutcome }: { token:
   );
 }
 
-function OutcomeScreen({ outcome, onRetry }: { outcome: Outcome; onRetry: () => void }) {
+function OutcomeScreen({ outcome, retrying = false, onRetry }: { outcome: Outcome; retrying?: boolean; onRetry: () => void }) {
   if (outcome.kind === 'accepted') return <AcceptedScreen result={outcome.result} />;
   const screens: Record<Exclude<Outcome['kind'], 'accepted'>, { title: string; body: ReactNode; action?: ReactNode }> = {
     invalid: {
@@ -183,8 +188,8 @@ function OutcomeScreen({ outcome, onRetry }: { outcome: Outcome; onRetry: () => 
     },
     'no-plan': {
       title: 'A clínica não pode receber pessoas agora',
-      body: 'O plano da clínica não inclui equipe no momento, então o convite não pôde ser aceito. Fale com o administrador da clínica: enquanto estiver na validade, o convite volta a funcionar quando o plano for reativado.',
-      action: <Button type="button" size="lg" className="h-11 w-full" onClick={onRetry}>Tentar novamente</Button>,
+      body: 'O plano da clínica não inclui equipe no momento, então o convite não pode ser aceito agora. Fale com o administrador da clínica: enquanto estiver na validade, o convite volta a funcionar quando o plano for reativado.',
+      action: <Button type="button" size="lg" className="h-11 w-full" disabled={retrying} onClick={onRetry}>{retrying ? 'Verificando…' : 'Tentar novamente'}</Button>,
     },
     'other-clinic': {
       title: 'Sua conta já está em outra clínica',

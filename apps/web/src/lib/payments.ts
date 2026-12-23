@@ -1,3 +1,5 @@
+import { offerFeature, useEntitlements } from '@/lib/entitlements';
+import { usePermissions } from '@/lib/permissions';
 import type { Followup } from '@/lib/schemas';
 
 /**
@@ -8,4 +10,15 @@ export function followupBalance(followup: Followup): { received: number; due: nu
   if (!followup.payments) return null;
   const received = followup.payments.reduce((sum, payment) => sum + payment.amountCents, 0);
   return { received, due: Math.max(followup.priceCents - received, 0) };
+}
+
+/** Se dá para cobrar este acompanhamento no Pix: as mesmas exigências da API (permissão, plano, estado e saldo). */
+export function useCanChargePix() {
+  const { can } = usePermissions();
+  const { has } = useEntitlements();
+  return (followup: Followup) => {
+    const requires = offerFeature(followup.offerType);
+    return can('payments') && has('finance.pix_charge') && (requires === null || has(requires))
+      && followup.status !== 'cancelled' && (followupBalance(followup)?.due ?? 0) > 0;
+  };
 }

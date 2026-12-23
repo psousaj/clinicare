@@ -8,6 +8,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { ReceptionPatientDetails } from '@/components/ReceptionPatientDetails';
 import { AppointmentDialog, NewFollowupDialog, StandaloneAttendanceDialog } from '@/components/dialogs';
 import { ContractSummary } from '@/components/ContractSummary';
+import { PatientExport } from '@/components/PatientExport';
 import { PatientTimeline } from '@/components/PatientTimeline';
 import { PendingRequirements } from '@/components/PendingRequirements';
 import { StandaloneAnamnesisPanel } from '@/components/StandaloneAnamnesisPanel';
@@ -74,7 +75,7 @@ function PatientDetail() {
   return (
     <div className="grid gap-4">
       <section className="panel grid gap-3">
-        <div className="panel-header">
+        <div className="panel-header flex-wrap">
           <div>
             <Link to="/pacientes" className="text-button mb-2"><ArrowLeft size={14} /> Pacientes</Link>
             <h2>{patient?.fullName ?? 'Paciente'}</h2>
@@ -82,6 +83,7 @@ function PatientDetail() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setDialog('edit')} disabled={!patient}><Pencil /> Editar paciente</Button>
+            {can('patients.export') && patient && <PatientExport patientId={patientId} patientName={patient.fullName} />}
             {canSeeClinical && <>
             {subscription.isPending
               ? <span role="status" className="text-sm text-muted-foreground">Verificando recursos do plano…</span>

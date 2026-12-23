@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { z } from 'zod';
 import { api, ApiError } from './api';
 import { sha256Hex } from './sha256';
-import { acceptedInvitationSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema } from './schemas';
+import { acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -29,6 +29,10 @@ export const keys = {
   defaultSignature: ['default-signature'] as const,
   professionals: ['professionals'] as const,
   team: ['team'] as const,
+  pixSettings: ['pix-settings'] as const,
+  messageTemplates: ['message-templates'] as const,
+  // Sob a agenda: toda mudança em agendamento também refaz esta lista.
+  upcomingConfirmations: ['appointments', 'upcoming-confirmations'] as const,
 };
 
 const list = <S extends z.ZodType>(key: QueryKey, path: string, schema: S) =>
@@ -503,3 +507,61 @@ export const invitationSessionQuery = queryOptions({
 });
 export const acceptInvitation = (token: string, account?: { name: string; password: string }) =>
   api(`/public/invitations/${token}/accept`, { method: 'POST', body: account ?? {}, schema: acceptedInvitationSchema, fallbackError: 'Não foi possível aceitar o convite.' });
+
+// Pix da clínica. A cobrança não grava nada: o recebimento é o registro de pagamento de sempre.
+export const pixSettingsQuery = queryOptions({ queryKey: keys.pixSettings, queryFn: () => api('/api/clinic/pix-settings', { schema: pixSettingsSchema, fallbackError: 'Não foi possível carregar a chave Pix.' }) });
+/** Recusas que o formulário da chave mostra no próprio campo. */
+export const PIX_FIELD_ERRORS = { PIX_KEY_TYPE_INVALID: 'keyType', PIX_KEY_INVALID: 'key', PIX_MERCHANT_NAME_INVALID: 'merchantName', PIX_MERCHANT_CITY_INVALID: 'merchantCity' } as const;
+export type PixSettingsInput = { keyType: string; key: string; merchantName: string; merchantCity: string };
+export const useSavePixSettings = () => useApiMutation({
+  mutationFn: (body: PixSettingsInput) => api('/api/clinic/pix-settings', { method: 'PUT', body, schema: pixSettingsSchema }),
+  invalidate: [keys.pixSettings],
+  success: 'Chave Pix salva. Confira o nome no QR de teste.',
+  handledErrors: Object.keys(PIX_FIELD_ERRORS),
+});
+export const useRemovePixSettings = () => useApiMutation({
+  mutationFn: () => api('/api/clinic/pix-settings', { method: 'DELETE', schema: pixSettingsSchema }),
+  invalidate: [keys.pixSettings],
+  success: 'Chave Pix removida.',
+});
+export const createPixCharge = (body: { followupId: string; amountCents: number }) =>
+  api('/api/payments/pix-charge', { method: 'POST', body, schema: pixChargeSchema, fallbackError: 'Não foi possível gerar o QR.' });
+
+/** `customizable` (recurso no plano) faz parte da chave: quando o plano muda, os textos são relidos. */
+export const messageTemplatesQuery = (customizable: boolean) => queryOptions({
+  queryKey: [...keys.messageTemplates, customizable] as const,
+  queryFn: () => api('/api/message-templates', { schema: messageTemplatesSchema, fallbackError: 'Não foi possível carregar as mensagens.' }),
+});
+/** Recusas do texto que o editor mostra junto ao campo. */
+const MESSAGE_TEMPLATE_ERRORS = ['MESSAGE_TEMPLATE_EMPTY', 'MESSAGE_TEMPLATE_TOO_LONG', 'MESSAGE_TEMPLATE_VARIABLE_UNKNOWN', 'MESSAGE_TEMPLATE_VARIABLE_REQUIRED'];
+export const useSaveMessageTemplate = (kind: string) => useApiMutation({
+  mutationFn: (body: string) => api(`/api/message-templates/${kind}`, { method: 'PUT', body: { body }, schema: messageTemplateSchema }),
+  invalidate: [keys.messageTemplates],
+  success: 'Mensagem salva.',
+  handledErrors: MESSAGE_TEMPLATE_ERRORS,
+});
+export const useResetMessageTemplate = (kind: string) => useApiMutation({
+  mutationFn: () => api(`/api/message-templates/${kind}`, { method: 'DELETE', schema: messageTemplateSchema }),
+  invalidate: [keys.messageTemplates],
+  success: 'A mensagem voltou ao texto padrão.',
+});
+
+// Confirmação pelo paciente. Relê ao voltar para a aba: é o caminho de quem acabou de enviar pelo WhatsApp.
+export const upcomingConfirmationsQuery = queryOptions({
+  queryKey: keys.upcomingConfirmations,
+  queryFn: () => api('/api/appointments/tomorrow-confirmations', { schema: upcomingConfirmationsSchema, fallbackError: 'Não foi possível carregar os agendamentos a confirmar.' }),
+  refetchOnWindowFocus: 'always',
+});
+export const createConfirmationLink = (appointmentId: string) =>
+  api(`/api/appointments/${appointmentId}/confirmation-link`, { method: 'POST', schema: confirmationLinkSchema, fallbackError: 'Não foi possível gerar o link.' });
+
+// Página do paciente: sem rede, responde na hora em vez de esperar a conexão voltar.
+export const publicConfirmationQuery = (token: string) => queryOptions({
+  queryKey: ['public-confirmation', token] as const,
+  queryFn: () => api(`/public/appointment-confirmations/${token}`, { schema: publicConfirmationSchema, fallbackError: 'Não foi possível abrir a confirmação.' }),
+  retry: false,
+  networkMode: 'always',
+  gcTime: 0,
+});
+export const confirmPresence = (token: string) =>
+  api(`/public/appointment-confirmations/${token}/confirm`, { method: 'POST', schema: z.looseObject({ confirmed: z.literal(true) }), fallbackError: 'Não foi possível confirmar.' });

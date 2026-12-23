@@ -45,6 +45,8 @@ const capabilityNames: Record<string, string> = {
   'patient.relationship_indicators': 'Indicadores de relacionamento por paciente',
   'signatures.govbr': 'Assinaturas externas GOV.BR',
   'team.members': 'Equipe com acessos separados',
+  'finance.pix_charge': 'Cobrança por Pix com QR e copia e cola',
+  'appointments.patient_confirmation': 'Confirmação de presença pelo paciente e mensagens da clínica',
 };
 
 const formatPrice = (plan: { id: PlanId; priceCents: number | null; billingInterval: 'month' | 'year' | null }) => {

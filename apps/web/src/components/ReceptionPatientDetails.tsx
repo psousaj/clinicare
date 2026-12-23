@@ -21,7 +21,7 @@ export function ReceptionPatientDetails({ patientId, followups, loaded }: { pati
         {appointments.isSuccess && upcoming.length === 0 && <p className="text-sm text-muted-foreground">Nenhum agendamento em aberto.</p>}
         {upcoming.map((appointment) => (
           <div className="procedure-row" key={appointment.id}>
-            <span className="procedure-info"><strong>{dateTime(appointment.startsAt)}</strong><small>{appointment.items.map((item) => item.procedureName).join(', ')} · {nameOf(appointment.professionalUserId)}</small></span>
+            <span className="procedure-info"><strong>{dateTime(appointment.startsAt)}</strong><small>{appointment.items.map((item) => item.procedureName).join(', ')} · {nameOf(appointment.professionalUserId, appointment.professionalName)}{appointment.patientConfirmedAt ? ' · confirmado pelo paciente' : ''}</small></span>
           </div>
         ))}
       </section>

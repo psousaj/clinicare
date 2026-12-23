@@ -1074,7 +1074,7 @@ describe('Agenda', () => {
     routes['GET /api/followups'] = () => [followup];
     const user = userEvent.setup();
     renderAt('/agenda');
-    await user.click(await screen.findByTitle('Marina Alves · Confirmado'));
+    await user.click(await screen.findByTitle('Marina Alves · Atendimento realizado'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('button', { name: /excluir agendamento/i })).not.toBeInTheDocument();
   });

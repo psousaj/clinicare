@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronDown, FileSignature, Lock } from 'lucide-react';
+import { ChevronDown, FileSignature, Lock, QrCode } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { ContractSignatureHistory } from '@/components/ContractSignatureHistory';
+import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -9,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { currency } from '@/lib/format';
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
+import { followupBalance, useCanChargePix } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
 import { useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
@@ -24,7 +26,10 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
   const { has } = useEntitlements();
   // Registrar, retirar item e cancelar são de quem atende; a recepção só acompanha.
   const canAct = usePermissions().can('clinical');
-  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false), [charging, setCharging] = useState(false);
+  const canChargePix = useCanChargePix()(followup);
+  // Sem a permissão de pagamentos não há saldo: a API omite o que foi recebido.
+  const due = followupBalance(followup)?.due ?? 0;
   const open = followup.status !== 'completed' && followup.status !== 'cancelled';
   // Accordion começa aberto só para acompanhamentos em andamento; os
   // encerrados (cancelados/concluídos) nascem fechados para não poluir a ficha.
@@ -176,6 +181,14 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
           ))}
         </ul>
       )}
+      {due > 0 && followup.status !== 'cancelled' && (
+        <div className="followup-actions" role="group" aria-label={`Pagamento de ${followup.offerName}`}>
+          <span className="text-sm">Falta receber <strong className="tabular-nums">{currency(due)}</strong></span>
+          <span className="followup-actions__spacer" />
+          {canChargePix && <Button type="button" size="sm" variant="outline" onClick={() => setCharging(true)}><QrCode aria-hidden="true" /> Cobrar no Pix</Button>}
+        </div>
+      )}
+      {charging && <PixChargeDialog followup={followup} onClose={() => setCharging(false)} />}
       {canAct && open && (
         <footer className="followup-actions followup-actions--end" aria-label={`Ações de ${followup.offerName}`}>
           <Button

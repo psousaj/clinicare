@@ -180,7 +180,7 @@ describe('quem atende', () => {
   it('agendamento confirmado mostra quem atendeu e não deixa mudar horário nem profissional', async () => {
     stubSession('admin', clinic);
     render(<QueryClientProvider client={createQueryClient()}><AppointmentDialog open selection={null} appointment={{ ...appointment, status: 'confirmed' } as never} patients={[patient] as never} followups={[]} procedures={[]} onClose={() => undefined} /></QueryClientProvider>);
-    const dialog = await screen.findByRole('dialog', { name: 'Agendamento confirmado' });
+    const dialog = await screen.findByRole('dialog', { name: 'Atendimento realizado' });
     expect(await within(dialog).findByText('Dr. Caio')).toBeInTheDocument();
     expect(within(dialog).queryByRole('combobox', { name: /Quem atende/ })).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Salvar alterações' })).toBeDisabled();
