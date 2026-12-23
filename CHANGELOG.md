@@ -18,6 +18,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Confirmação pelo paciente na véspera (planos Standard e Pró): lista dos agendamentos de amanhã, link público de confirmação e a resposta na agenda, sem mudar o status do agendamento.
 - Agendamentos e atendimentos informam o nome de quem atende ou atendeu, mesmo com a pessoa desativada.
 - O convite avisa, antes do formulário, quando a clínica está sem o recurso de equipe.
+- Exportação dos dados do paciente (LGPD): o administrador baixa um ZIP com `dados.json`, um `resumo.html` que abre sem internet, as fotos e os contratos. O que foi cancelado ou excluído sai marcado, o que não pôde ser lido é avisado e cada exportação fica na auditoria da clínica.
 
 ### Alterado
 - Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.

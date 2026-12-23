@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
-  anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentItems,
+  anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
   appointments, attendancePhotos, attendances, authUsers, buildPatientAad, buildProtectedAad, clinicAuditLog, closeDatabase,
   contracts, contractVersions, encryptValue, followupContracts, followupItems, followups, getDatabase, migrateDatabase,
   patientPendingOperations, patients, paymentRelations, payments, procedures, searchHmac, signatureEvents,
@@ -11,10 +11,11 @@ import {
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { provisionClinic } from './admin-commands';
+import { app } from './app';
 import type { ClinicSession } from './auth-routes';
 import { encryptMaterializationContext } from './contract-materialization';
 import { jpeg, png, webp } from './image-fixtures';
-import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration } from './integration-support';
+import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration } from './integration-support';
 import { exportPatient } from './patient-export';
 import { permissionsFor } from './permissions';
 import * as storageModule from './storage';
@@ -97,6 +98,11 @@ async function seedFull(tenantId: string, patientId: string, professionalId: str
     { id: ids.cancelledAppointment, tenantId, patientId, startsAt: at('2026-03-20T17:00:00Z'), endsAt: at('2026-03-20T18:00:00Z'), status: 'cancelled', deletedAt: at('2026-03-19T12:00:00Z') },
   ]);
   await db.insert(appointmentItems).values({ tenantId, appointmentId: ids.appointment, followupId: ids.followup, followupItemId: ids.item, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, minutesEach: 60, confirmationStatus: 'confirmed' });
+  const confirmation = { tenantId, appointmentId: ids.appointment, expiresAt: at('2026-03-10T17:00:00Z') };
+  await db.insert(appointmentConfirmations).values([
+    { ...confirmation, tokenHash: sha(`confirmation-old-${tag}-${patientId}`), createdAt: at('2026-03-08T12:00:00Z'), updatedAt: at('2026-03-09T11:00:00Z'), revokedAt: at('2026-03-09T11:00:00Z') },
+    { ...confirmation, tokenHash: sha(`confirmation-${tag}-${patientId}`), createdAt: at('2026-03-09T12:00:00Z'), updatedAt: at('2026-03-09T13:00:00Z'), confirmedAt: at('2026-03-09T15:00:00Z') },
+  ]);
   await db.insert(attendances).values([
     { id: ids.attendance, tenantId, patientId, followupId: ids.followup, followupItemId: ids.item, appointmentId: ids.appointment, performedByUserId: professionalId, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, performedAt: at('2026-03-10T17:05:00Z'), durationMinutes: 55, schemaSnapshot: SCHEMA, ...protect(tenantId, 'attendances', ids.attendance, 'data', JSON.stringify({ alergia: true, qual: `Látex ${tag}`, turnos: ['manhã', 'tarde'] })), ...protect(tenantId, 'attendances', ids.attendance, 'notes', `Evolução ${tag}`) },
     { id: ids.cancelledAttendance, tenantId, patientId, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, performedAt: at('2026-03-11T17:00:00Z'), schemaSnapshot: {}, status: 'cancelled', cancellationReason: `Lançado por engano ${tag}` },
@@ -231,7 +237,7 @@ const DATA_TABLES = [
   'signature_events', 'signature_preview_candidates', 'signature_evidence', 'signature_revisions', 'signature_external_receipts',
   'signature_external_attempts', 'signature_operations', 'signature_tokens', 'signature_participants', 'signature_processes',
   'applied_documents', 'applied_document_revisions', 'followup_contracts', 'contract_versions', 'contracts', 'payment_relations', 'payments',
-  'attendance_photos', 'attendances', 'appointment_items', 'appointments', 'applied_anamnesis_notes', 'applied_anamneses', 'anamneses',
+  'attendance_photos', 'attendances', 'appointment_confirmations', 'appointment_items', 'appointments', 'applied_anamnesis_notes', 'applied_anamneses', 'anamneses',
   'followup_items', 'followups', 'procedures', 'patient_pending_operations', 'patients',
 ];
 
@@ -293,7 +299,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.file(`${term}-1-assinado.pdf`).equals(Buffer.from(seeded.signed))).toBe(true);
 
     const data = zip.data();
-    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos']);
+    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos']);
     expect(data.sobre.geradoEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(data.clínica.nome).toBe(clinic.name);
     expect(data.cadastro).toMatchObject({ nomeCompleto: `Joana Titular ${ATTACK}`, email: 'joana.titular@example.test', telefone: '5585988887777', cpf: '52998224725', dataDeNascimento: '1990-04-05', observações: `Observações do cadastro ${ATTACK}`, situação: 'ativo' });
@@ -301,6 +307,11 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(data.agendamentos).toHaveLength(2);
     expect(data.agendamentos[0]).toMatchObject({ número: 1, início: '2026-03-10T17:00:00.000Z', situação: 'atendimento realizado', profissional: 'Dra. Profissional', observações: `Nota do agendamento titular ${ATTACK}`, procedimentos: [{ nome: 'Limpeza de Pele titular', situação: 'realizado', acompanhamento: 1 }] });
     expect(data.agendamentos[1]).toMatchObject({ situação: 'cancelado', excluídoEm: '2026-03-19T12:00:00.000Z' });
+
+    expect(data['confirmações']).toEqual([
+      { agendamento: 1, primeiroLinkGeradoEm: '2026-03-08T12:00:00.000Z', válidoAté: '2026-03-10T17:00:00.000Z', confirmadoPeloPacienteEm: null, invalidadoEm: '2026-03-09T11:00:00.000Z' },
+      { agendamento: 1, primeiroLinkGeradoEm: '2026-03-09T12:00:00.000Z', linkAtualGeradoEm: '2026-03-09T13:00:00.000Z', válidoAté: '2026-03-10T17:00:00.000Z', confirmadoPeloPacienteEm: '2026-03-09T15:00:00.000Z', invalidadoEm: null },
+    ]);
 
     const [visit, cancelled] = data.atendimentos;
     expect(visit).toMatchObject({ situação: 'realizado', profissional: 'Dra. Profissional', agendamento: 1, acompanhamento: 1, observações: 'Evolução titular' });
@@ -351,7 +362,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
 
     const [audit] = await auditOf(clinic.tenantId, patientId);
     expect(audit).toMatchObject({ actorUserId: clinic.actor.userId, targetType: 'patient' });
-    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, arquivos: 6 });
+    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, arquivos: 6 });
   }, 60_000);
 
   it('não leva segredo, e-mail da equipe, representante nem dado de outro paciente ou outra clínica', async () => {
@@ -392,13 +403,52 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     }
   });
 
+  it('na rota, só o administrador baixa, com cabeçalhos e auditoria; HEAD não gera nada', async () => {
+    // Sem o recurso de equipe, só o administrador mais antigo entraria.
+    await grantIntegrationPlan(clinic.tenantId, 'standard');
+    const [admin, professional, reception] = await Promise.all((['admin', 'professional', 'reception'] as const).map((role) => addIntegrationMember(app, clinic.tenantId, role)));
+    const patient = await newPatient(clinic.tenantId, 'Paciente Da Rota');
+    await seedFull(clinic.tenantId, patient, professionalId, 'rota');
+    const call = (id: string, headers?: Record<string, string>, method = 'GET') => app.request(`/api/patients/${id}/export`, { method, headers });
+
+    expect((await call(patient)).status).toBe(401);
+    for (const member of [professional!, reception!]) {
+      for (const method of ['GET', 'HEAD']) expect((await call(patient, member.headers, method)).status).toBe(403);
+      expect(await (await call(patient, member.headers)).json()).toMatchObject({ code: 'CLINIC_PERMISSION_REQUIRED' });
+    }
+    for (const id of [foreignId, randomUUID(), 'não-é-uuid']) expect((await call(id, admin!.headers)).status).toBe(404);
+
+    const reads = spyOn(storageModule, 'downloadObjectBytes');
+    try {
+      const probe = await call(patient, admin!.headers, 'HEAD');
+      expect(probe.status).toBe(405);
+      expect(probe.headers.get('allow')).toBe('GET');
+      expect(reads).not.toHaveBeenCalled();
+    } finally {
+      reads.mockRestore();
+    }
+    expect(await auditOf(clinic.tenantId, patient)).toEqual([]);
+    expect(await auditOf(clinic.tenantId, foreignId)).toEqual([]);
+
+    const response = await call(patient, admin!.headers);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/zip');
+    expect(response.headers.get('content-disposition')).toMatch(/^attachment; filename="dados-do-paciente-\d{4}-\d{2}-\d{2}\.zip"$/);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    const archive = new PizZip(new Uint8Array(await response.arrayBuffer()), { checkCRC32: true });
+    expect(JSON.parse(archive.files['dados.json']!.asText()).cadastro.nomeCompleto).toBe('Paciente Da Rota');
+    expect(Object.keys(archive.files)).toHaveLength(8);
+    expect(await auditOf(clinic.tenantId, patient)).toEqual([expect.objectContaining({ actorUserId: admin!.userId })]);
+  });
+
   it('exporta um paciente sem nada, inclusive desativado', async () => {
     await getDatabase().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, emptyId));
     const zip = await download(clinic.actor, emptyId);
     expect(zip.names).toEqual(['dados.json', 'resumo.html']);
     const data = zip.data();
     expect(data.cadastro).toMatchObject({ nomeCompleto: 'Paciente Sem Nada', email: null, telefone: null, cpf: null, observações: null, situação: 'desativado' });
-    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos']) expect(data[key]).toEqual([]);
+    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos']) expect(data[key]).toEqual([]);
     expect(zip.text('resumo.html')).toContain('Nenhum registro.');
     expect((await auditOf(clinic.tenantId, emptyId))[0]!.detail).toMatchObject({ arquivos: 0 });
   });

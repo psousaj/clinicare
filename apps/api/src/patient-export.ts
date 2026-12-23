@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
-  appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentItems, appointments,
+  appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, appointments,
   attendancePhotos, attendances, buildProtectedAad, decryptValue, followupContracts, followupItems, followups,
   getDatabase, patientPendingOperations, patients, paymentRelations, payments, procedures, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
@@ -324,6 +324,26 @@ async function schedule(ctx: Context) {
   }));
 }
 
+async function confirmations(ctx: Context) {
+  if (!ctx.appointments.length) return [];
+  // Colunas escolhidas: o resumo do token nem é lido.
+  const rows = await ctx.tx.select({
+    appointmentId: appointmentConfirmations.appointmentId, createdAt: appointmentConfirmations.createdAt, updatedAt: appointmentConfirmations.updatedAt,
+    expiresAt: appointmentConfirmations.expiresAt, confirmedAt: appointmentConfirmations.confirmedAt, revokedAt: appointmentConfirmations.revokedAt,
+  }).from(appointmentConfirmations)
+    .where(and(eq(appointmentConfirmations.tenantId, ctx.tenantId), inArray(appointmentConfirmations.appointmentId, ctx.appointments.map((row) => row.id))))
+    .orderBy(asc(appointmentConfirmations.createdAt), asc(appointmentConfirmations.id));
+  return rows.map((row) => ({
+    agendamento: ctx.appointmentNumber(row.appointmentId),
+    primeiroLinkGeradoEm: iso(row.createdAt),
+    // Ao invalidar, `updatedAt` passa a ser a hora da invalidação e a do último link se perde.
+    ...(row.revokedAt ? {} : { linkAtualGeradoEm: iso(row.updatedAt) }),
+    válidoAté: iso(row.expiresAt),
+    confirmadoPeloPacienteEm: iso(row.confirmedAt),
+    invalidadoEm: iso(row.revokedAt),
+  }));
+}
+
 const PHASES = { before: 'antes', during: 'durante', after: 'depois' };
 
 async function visits(ctx: Context) {
@@ -531,6 +551,7 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['cadastro', registration],
   ['pendênciasDoCadastro', pendingOperations],
   ['agendamentos', schedule],
+  ['confirmações', confirmations],
   ['atendimentos', visits],
   ['anamneses', anamnesisForms],
   ['acompanhamentos', treatments],

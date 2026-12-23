@@ -107,6 +107,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   // Pacientes
   'GET /api/patients': 'patients.read',
   'GET /api/patients/:id': 'patients.read',
+  'GET /api/patients/:id/export': 'patients.export',
   'POST /api/patients': 'patients.write',
   'PUT /api/patients/:id': 'patients.write',
   'DELETE /api/patients/:id': 'patients.write',

@@ -32,6 +32,7 @@ import { entitlementsRequestScope, hasEntitlement, requireEntitlement } from './
 import { createSaasPlanRequest, getSaasSubscription, listSaasPlans, withdrawSaasPlanRequest } from './saas-plans';
 import { createClinicForUser, getPersonalAccountState, type ClinicOnboardingInput } from './onboarding';
 import { logApiRequest, logger, redactPath } from './logger';
+import { exportPatient } from './patient-export';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -322,6 +323,13 @@ export const app = new Hono()
     const tenantId = authTenant(c);
     const patient = await getPatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'));
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
+  })
+  .get('/api/patients/:id/export', async (c) => {
+    // O Hono atende HEAD com o handler de GET: sem isto, uma sondagem geraria a exportação e a auditoria.
+    if (c.req.method === 'HEAD') return c.body(null, 405, { allow: 'GET' });
+    const result = await exportPatient(clinicSession(c), c.req.param('id'));
+    if (!result) return fail(c, 'Paciente não encontrado.', 404);
+    return new Response(result.stream, { headers: { 'content-type': 'application/zip', 'content-disposition': `attachment; filename="${result.filename}"`, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' } });
   })
   .post('/api/patients', async (c) => {
     const tenantId = authTenant(c);

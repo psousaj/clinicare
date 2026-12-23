@@ -400,6 +400,10 @@ Prazo em meses (padrão 12) definido no formulário de anamnese durante o qual u
 Realização prática de um procedimento por meio de sessões, combinada entre o profissional e o paciente depois de iniciado o acompanhamento. A execução não altera as condições comerciais já registradas.
 _Avoid_: venda
 
+**Exportação do paciente**:
+Cópia dos dados de um paciente, gerada pelo administrador para atender o direito de acesso da LGPD: um ZIP com os dados, um resumo legível e os arquivos. Não leva segredos do sistema nem dados de terceiros (de quem atendeu, só o nome), marca o que foi cancelado ou excluído, avisa o que não pôde ser lido e fica na auditoria da clínica.
+_Avoid_: backup, relatório do paciente, exportação da clínica
+
 ## Documentos e coleta
 
 **Fingerprint técnico da operação**:
