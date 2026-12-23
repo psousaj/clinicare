@@ -690,7 +690,7 @@ async function readPatient(tx: Transaction, actor: ClinicSession, patientId: str
       observações: [
         'Datas e horas do arquivo dados.json estão no padrão ISO 8601, em UTC. Valores em dinheiro aparecem em centavos e formatados.',
         'Registros cancelados, excluídos ou não enviados aparecem marcados.',
-        'Se algum arquivo não pôde ser lido, ele é listado em arquivos-nao-incluidos.txt.',
+        'Se algum arquivo não entrou na cópia, ele é listado em arquivos-nao-incluidos.txt, com o motivo.',
       ],
     },
     clínica: { nome: clinic!.name, cnpj: clinic!.cnpj, endereço: clinic!.address, telefone: clinic!.phone },
@@ -700,6 +700,12 @@ async function readPatient(tx: Transaction, actor: ClinicSession, patientId: str
 }
 
 // Arquivos
+
+/**
+ * Cada arquivo passa inteiro pela memória do processo, que atende todas as clínicas. As fotos e os PDFs são enviados
+ * direto ao storage, sem limite de tamanho; acima deste teto o arquivo fica fora da cópia, com o motivo.
+ */
+export const EXPORT_MAX_FILE_BYTES = 50_000_000;
 
 const startsWith = (bytes: Uint8Array, signature: string, offset = 0) => [...signature].every((character, index) => bytes[offset + index] === character.charCodeAt(0));
 
@@ -715,7 +721,7 @@ function extensionOf(kind: PlannedFile['kind'], bytes: Uint8Array) {
 }
 
 async function readFile(file: PlannedFile) {
-  const bytes = await downloadObjectBytes(file.objectKey);
+  const bytes = await downloadObjectBytes(file.objectKey, EXPORT_MAX_FILE_BYTES);
   const { hash, size } = file.expected ?? {};
   if ((size != null && bytes.byteLength !== size) || (hash && createHash('sha256').update(bytes).digest('hex') !== hash.toLowerCase())) {
     throw Object.assign(new Error('Stored file does not match its record.'), { name: 'FileMismatch' });
@@ -733,8 +739,9 @@ async function* zipEntries(tenantId: string, { data, files, generatedAt }: NonNu
       bytes = await readFile(file);
     } catch (error) {
       // Sem chave do objeto e sem a descrição, que nomeia o procedimento.
-      logger.warn('patient_export.file_unavailable', { tenantId, kind: file.kind, recordId: file.recordId, errorName: error instanceof Error ? error.name : 'UnknownError' });
-      missing.push(`- ${file.description}`);
+      const errorName = error instanceof Error ? error.name : 'UnknownError';
+      logger.warn('patient_export.file_unavailable', { tenantId, kind: file.kind, recordId: file.recordId, errorName });
+      missing.push(`- ${file.description} (${errorName === 'ObjectTooLarge' ? `passa de ${EXPORT_MAX_FILE_BYTES / 1_000_000} MB e é grande demais para esta cópia` : 'não pôde ser lido'})`);
       file.target.avisoSobreArquivo = 'Um arquivo deste registro não foi incluído. Veja arquivos-nao-incluidos.txt.';
       continue;
     }
@@ -744,8 +751,9 @@ async function* zipEntries(tenantId: string, { data, files, generatedAt }: NonNu
   }
   if (missing.length) {
     yield text('arquivos-nao-incluidos.txt', [
-      'Os arquivos abaixo fazem parte dos seus dados, mas não puderam ser lidos quando esta cópia foi gerada.',
-      'Peça uma nova cópia à clínica. Se o problema continuar, a clínica precisa verificar o arquivo.',
+      'Os arquivos abaixo fazem parte dos seus dados, mas não entraram nesta cópia. O motivo vem depois de cada um.',
+      'Para os que não puderam ser lidos, peça uma nova cópia à clínica; se o problema continuar, a clínica precisa verificar o arquivo.',
+      'Para os grandes demais, peça o próprio arquivo à clínica.',
       '',
       ...missing,
       '',

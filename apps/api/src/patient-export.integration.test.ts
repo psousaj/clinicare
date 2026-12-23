@@ -16,7 +16,7 @@ import type { ClinicSession } from './auth-routes';
 import { encryptMaterializationContext } from './contract-materialization';
 import { jpeg, png, webp } from './image-fixtures';
 import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, confirmIntegrationUser, grantIntegrationPlan, integration } from './integration-support';
-import { exportPatient } from './patient-export';
+import { EXPORT_MAX_FILE_BYTES, exportPatient } from './patient-export';
 import { permissionsFor } from './permissions';
 import * as storageModule from './storage';
 import * as auditModule from './clinic-audit';
@@ -525,13 +525,29 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.names.filter((name) => name.startsWith('fotos/'))).toHaveLength(3);
     expect(zip.names.filter((name) => name.startsWith('contratos/'))).toEqual([expect.stringMatching(/-1-original\.pdf$/)]);
     const notice = zip.text('arquivos-nao-incluidos.txt');
-    expect(notice).toContain('- Foto (antes) do atendimento de 10/03/2026: Limpeza de Pele perdido');
-    expect(notice).toContain('- Contrato "Termo de Consentimento perdido" de 02/03/2026 (versão assinada mais recente)');
+    expect(notice).toContain('- Foto (antes) do atendimento de 10/03/2026: Limpeza de Pele perdido (não pôde ser lido)');
+    expect(notice).toContain('- Contrato "Termo de Consentimento perdido" de 02/03/2026 (versão assinada mais recente) (não pôde ser lido)');
     expect(notice).not.toContain(data.photoKeys.before);
     const json = zip.data();
     expect(json.atendimentos[0].fotos[0]).toMatchObject({ arquivo: null, avisoSobreArquivo: expect.stringContaining('arquivos-nao-incluidos.txt') });
     expect(json.contratos[0]).toMatchObject({ arquivoAssinado: null, avisoSobreArquivo: expect.any(String) });
     await db.update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, patient));
+  }, 60_000);
+
+  it('deixa de fora, sem baixar, o arquivo grande demais para a memória, e diz o motivo', async () => {
+    const patient = await newPatient(clinic.tenantId, 'Paciente Com Arquivo Enorme');
+    const data = await seedFull(clinic.tenantId, patient, professionalId, 'enorme');
+    // O envio é direto ao storage, então um objeto assim pode existir.
+    await storageModule.uploadObjectBytes(data.photoKeys.before, png(16, 16, EXPORT_MAX_FILE_BYTES), 'image/png');
+    await expect(storageModule.downloadObjectBytes(data.photoKeys.before, EXPORT_MAX_FILE_BYTES)).rejects.toMatchObject({ name: 'ObjectTooLarge' });
+    const zip = await download(clinic.actor, patient);
+    expect(zip.bytes.byteLength).toBeLessThan(10_000_000);
+    // Os demais arquivos, lidos depois dele, entram normalmente.
+    expect(zip.names.filter((name) => name.startsWith('fotos/'))).toHaveLength(3);
+    expect(zip.names.filter((name) => name.startsWith('contratos/'))).toHaveLength(2);
+    expect(zip.text('arquivos-nao-incluidos.txt')).toContain('- Foto (antes) do atendimento de 10/03/2026: Limpeza de Pele enorme (passa de 50 MB e é grande demais para esta cópia)');
+    expect(zip.data().atendimentos[0].fotos[0]).toMatchObject({ arquivo: null, avisoSobreArquivo: expect.stringContaining('arquivos-nao-incluidos.txt') });
+    await storageModule.deleteObject(data.photoKeys.before);
   }, 60_000);
 
   it.each([

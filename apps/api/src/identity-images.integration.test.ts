@@ -8,7 +8,7 @@ import {
   assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic,
 } from './integration-support';
 import type { ClinicRole } from './permissions';
-import { headObject, storage } from './storage';
+import { downloadObjectBytes, headObject, storage } from './storage';
 import { createWebApp } from './web-server';
 
 type Headers_ = Record<string, string>;
@@ -18,6 +18,27 @@ const PASSWORD = 'integration-password-123';
 const tenantIds: string[] = [];
 const looseEmails: string[] = [];
 const originalResendKey = process.env.RESEND_API_KEY;
+
+const latin1 = (text: string) => Buffer.from(text, 'latin1');
+const withJpegExif = (file: Uint8Array, text: string) => {
+  const data = latin1(`Exif\0\0${text}`);
+  return new Uint8Array(Buffer.concat([file.subarray(0, 2), Buffer.from([0xff, 0xe1, (data.length + 2) >> 8, (data.length + 2) & 0xff]), data, file.subarray(2)]));
+};
+/** O bloco entra antes do IEND, os últimos 12 bytes; o CRC das imagens de teste é zero. */
+const withPngText = (file: Uint8Array, text: string) => {
+  const head = Buffer.alloc(8);
+  head.writeUInt32BE(text.length);
+  head.write('tEXt', 4);
+  return new Uint8Array(Buffer.concat([file.subarray(0, -12), head, latin1(text), Buffer.alloc(4), file.subarray(-12)]));
+};
+const withWebpExif = (file: Uint8Array, text: string) => {
+  const head = Buffer.alloc(8);
+  head.write('EXIF');
+  head.writeUInt32LE(text.length, 4);
+  const output = Buffer.concat([file, head, latin1(text), Buffer.alloc(text.length % 2)]);
+  output.writeUInt32LE(output.length - 8, 4);
+  return new Uint8Array(output);
+};
 
 const randomIp = () => `198.51.100.${Math.floor(Math.random() * 254) + 1}`;
 const userIdOf = async (email: string) => (await getDatabase().select({ id: authUsers.id }).from(authUsers).where(eq(authUsers.email, email)))[0]!.id;
@@ -158,6 +179,24 @@ integration('logo da clínica e foto da pessoa com PostgreSQL e storage', () => 
     expect(keys).toEqual([]);
     expect(await photoKey(owner.userId)).toBe(before);
     expect(await logoKey(owner.tenantId)).toBeNull();
+  }, 30_000);
+
+  it('guarda logo e foto sem os metadados de quem enviou direto à API', async () => {
+    const owner = await clinic('metadata');
+    const secret = 'GPS -3.7319,-38.5267 Aparelho Secreto';
+    const tagged = [
+      // EXIF como segmento APP1 no JPEG, bloco de texto no PNG e bloco EXIF no WebP.
+      [withJpegExif(jpeg(), secret), jpeg()],
+      [withPngText(png(), secret), png()],
+      [withWebpExif(webp(), secret), webp()],
+    ] as const;
+    for (const [sent, expected] of tagged) {
+      expect(Buffer.from(sent).includes(secret)).toBe(true);
+      for (const [path, key] of [['/api/auth/me/photo', () => photoKey(owner.userId)], ['/api/clinic/logo', () => logoKey(owner.tenantId)]] as const) {
+        expect((await request(owner.headers, 'PUT', path, sent)).status).toBe(200);
+        expect(await downloadObjectBytes((await key())!)).toEqual(expected);
+      }
+    }
   }, 30_000);
 
   it('interrompe o envio grande antes de ler o corpo inteiro', async () => {

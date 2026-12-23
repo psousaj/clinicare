@@ -7,12 +7,13 @@
  * - O formulário não usa sessão nem cookie, então não há credencial para um envio cruzado aproveitar. Recusamos o
  *   que o navegador declara vir de outro site, para uma página de terceiros não disparar envios pelos visitantes dela.
  */
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
 import { and, asc, eq } from 'drizzle-orm';
 import { clinicSitePhotos, clinicSites, clinicSiteServices, getDatabase, procedures, tenants } from '@clinicare/db';
 import { normalizeWhatsappPhone } from '@clinicare/config/whatsapp';
+import { createByteCache } from './byte-cache';
 import { civilDateOf, civilTimeOf } from './civil-date';
 import { oneLine, siteOrigin, sitePhotoKey, textBlock } from './clinic-site-editor';
 import { renderClinicSite } from './clinic-site/render';
@@ -25,12 +26,27 @@ import { logoUrl, serveImage } from './identity-images';
 import { logger } from './logger';
 import { createRateLimiter } from './public-rate-limit';
 import { observedClientIp } from './request-ip';
+import { downloadObjectBytes } from './storage';
 
 export const SITE_FORM_RATE = { ip: { limit: 10, windowMs: 10 * 60_000 }, clinic: { limit: 30, windowMs: 60 * 60_000 } } as const;
 const FORM_BODY_LIMIT = 16_384;
+/**
+ * Leituras por IP (página, logo e fotos, existindo ou não). Uma visita com logo e 8 fotos são 10 pedidos, inclusive
+ * nas revisitas, porque as imagens são sempre revalidadas. 600 por minuto são 60 visitas completas por minuto do mesmo
+ * IP (Wi-Fi da clínica ou CGNAT da operadora), e um só IP fica preso a 10 pedidos por segundo.
+ */
+export const SITE_READ_RATE = { limit: 600, windowMs: 60_000 } as const;
+/**
+ * Bytes das imagens públicas em memória, somando todas as clínicas. Uma clínica cheia, no pior caso, são 9 imagens de
+ * 2 MB (18 MB); com o tamanho usual de poucas centenas de KB cabem mais de cem.
+ */
+export const SITE_IMAGE_CACHE_BYTES = 32_000_000;
 
 const hitIp = createRateLimiter(SITE_FORM_RATE.ip);
 const hitClinic = createRateLimiter(SITE_FORM_RATE.clinic);
+const hitRead = createRateLimiter(SITE_READ_RATE);
+// A chave do objeto é nova a cada envio e o conteúdo nunca muda. Quem decide se pode ver é a consulta de cada pedido.
+const cachedImage = createByteCache(SITE_IMAGE_CACHE_BYTES, (key) => downloadObjectBytes(key));
 
 // --- Respostas --------------------------------------------------------------------------------------------------
 
@@ -67,6 +83,18 @@ function plainPage(c: Context, status: Status, title: string, message: string) {
 }
 
 const notFound = (c: Context) => plainPage(c, 404, 'Página não encontrada', 'Confira o endereço digitado.');
+
+/** Corta pelo IP antes de ler banco ou corpo, com a mesma resposta para site que existe ou não. */
+function limitByIp(hit: (key: string) => number | null, message: string): MiddlewareHandler {
+  return async (c, next) => {
+    const seconds = hit(observedClientIp(c.req.raw) ?? 'unknown');
+    if (seconds === null) return next();
+    c.header('retry-after', String(seconds));
+    return plainPage(c, 429, 'Muitas tentativas', message);
+  };
+}
+const readLimit = limitByIp(hitRead, 'Aguarde um minuto e recarregue a página.');
+const formLimit = limitByIp(hitIp, 'Aguarde alguns minutos, volte à página anterior (botão Voltar do navegador) e envie de novo.');
 
 // --- Leitura ----------------------------------------------------------------------------------------------------
 
@@ -156,7 +184,6 @@ function withConsent(message: string, now: Date) {
 
 async function receiveInterest(c: Context) {
   const slug = c.req.param('slug')!;
-  const ipWait = hitIp(observedClientIp(c.req.raw) ?? 'unknown');
   const found = await liveSite(slug);
   if (!found) return notFound(c);
   const { tenantId } = found.site;
@@ -166,18 +193,16 @@ async function receiveInterest(c: Context) {
   const { honeypot, ...values } = await readValues(c);
   const view = await publicView(found);
   const refused = (status: Status, errors: NonNullable<ClinicSiteForm['errors']>) => sitePage(c, view, { status: 'error', errors, values }, status);
-  const throttled = (seconds: number) => {
-    c.header('retry-after', String(seconds));
-    return refused(429, { form: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' });
-  };
-  if (ipWait !== null) return throttled(ipWait);
   const sent = () => c.redirect(`/c/${slug}?enviado=1#contato`, 303);
   // Robô: recebe o mesmo que uma pessoa e nada é gravado.
   if (honeypot) return sent();
   const errors = formErrors(values);
   if (Object.keys(errors).length) return refused(422, errors);
   const clinicWait = hitClinic(tenantId);
-  if (clinicWait !== null) return throttled(clinicWait);
+  if (clinicWait !== null) {
+    c.header('retry-after', String(clinicWait));
+    return refused(429, { form: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' });
+  }
   try {
     await createSiteOpportunity(tenantId, {
       name: values.name,
@@ -204,7 +229,7 @@ async function image(c: Context, name: 'logo' | 'foto', key: (site: LiveSite) =>
   const found = await liveSite(c.req.param('slug')!);
   if (!found) return notFound(c);
   try {
-    return await serveImage(c, await key(found), name);
+    return await serveImage(c, await key(found), name, cachedImage);
   } catch (error) {
     if ((error as { status?: number }).status === 404) return notFound(c);
     throw error;
@@ -212,7 +237,7 @@ async function image(c: Context, name: 'logo' | 'foto', key: (site: LiveSite) =>
 }
 
 export const clinicSitePublic = new Hono()
-  .get('/c/:slug', async (c) => {
+  .get('/c/:slug', readLimit, async (c) => {
     const found = await liveSite(c.req.param('slug'));
     if (!found) return notFound(c);
     const form: ClinicSiteForm | null = await hasEntitlement(found.site.tenantId, 'crm.pipeline')
@@ -229,13 +254,15 @@ export const clinicSitePublic = new Hono()
       }
       await next();
     },
+    // Antes do limite do corpo: sem `content-length`, ele lê o corpo para medir.
+    formLimit,
     bodyLimit({ maxSize: FORM_BODY_LIMIT, onError: (c) => plainPage(c, 413, 'Envio grande demais', 'Volte e escreva uma mensagem menor.') }),
     receiveInterest,
   )
   // Qualquer outro caminho ou método sob `/c/` é o mesmo 404.
   .all('/c/*', notFound)
-  .get('/public/sites/:slug/logo', (c) => image(c, 'logo', (site) => site.logoObjectKey))
-  .get('/public/sites/:slug/photos/:photoId', (c) => image(c, 'foto', (site) => sitePhotoKey(site.site.tenantId, c.req.param('photoId'))))
+  .get('/public/sites/:slug/logo', readLimit, (c) => image(c, 'logo', (site) => site.logoObjectKey))
+  .get('/public/sites/:slug/photos/:photoId', readLimit, (c) => image(c, 'foto', (site) => sitePhotoKey(site.site.tenantId, c.req.param('photoId'))))
   .onError((error, c) => {
     logFailure(c, error);
     const status = (error as { status?: number }).status === 503 ? 503 : 500;

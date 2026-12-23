@@ -9,7 +9,7 @@ import { and, eq } from 'drizzle-orm';
 import { authUsers, clinicSites, getDatabase, tenants, userTenantMemberships } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
-import { inspectImage, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, type ImageInfo, type ImageRejection } from './images';
+import { inspectImage, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, stripImageMetadata, type ImageInfo, type ImageRejection } from './images';
 import { logger } from './logger';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes } from './storage';
 
@@ -58,6 +58,14 @@ export function acceptedImage(bytes: Uint8Array, maxSide = MAX_IMAGE_SIDE) {
   return info;
 }
 
+/** O que será guardado: a imagem aceita, sem metadados (localização, aparelho, data) e conferida de novo. */
+export function cleanImage(bytes: Uint8Array, maxSide = MAX_IMAGE_SIDE) {
+  const { type } = acceptedImage(bytes, maxSide);
+  const clean = stripImageMetadata(bytes, type);
+  if (!clean) throw rejections.IMAGE_INVALID(maxSide);
+  return { bytes: clean, info: acceptedImage(clean, maxSide) };
+}
+
 /** Guarda o arquivo já conferido num objeto privado de nome opaco. */
 export async function storeImage(bytes: Uint8Array, info: ImageInfo) {
   const objectKey = randomUUID();
@@ -89,7 +97,8 @@ async function swap(objectKey: string | null, write: (tx: Transaction) => Promis
 
 /** Troca (com `bytes`) ou remove (com `null`) a foto da própria pessoa. */
 export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
-  const objectKey = bytes && await storeImage(bytes, acceptedImage(bytes));
+  const image = bytes && cleanImage(bytes);
+  const objectKey = image && await storeImage(image.bytes, image.info);
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: authUsers.photoObjectKey }).from(authUsers).where(eq(authUsers.id, userId)).for('no key update');
     await tx.update(authUsers).set({ photoObjectKey: objectKey, updatedAt: new Date() }).where(eq(authUsers.id, userId));
@@ -100,7 +109,8 @@ export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
 
 /** Troca ou remove a logo da clínica de quem age, com a auditoria na mesma transação. */
 export async function setClinicLogo(actor: ClinicSession, bytes: Uint8Array | null) {
-  const objectKey = bytes && await storeImage(bytes, acceptedImage(bytes));
+  const image = bytes && cleanImage(bytes);
+  const objectKey = image && await storeImage(image.bytes, image.info);
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: tenants.logoObjectKey }).from(tenants).where(eq(tenants.id, actor.tenantId)).for('no key update');
     const previous = current?.objectKey ?? null;
@@ -115,7 +125,7 @@ export async function setClinicLogo(actor: ClinicSession, bytes: Uint8Array | nu
 }
 
 /** Entrega o objeto com revalidação obrigatória; quem chama já decidiu que o pedinte pode vê-lo. */
-export async function serveImage(c: Context, objectKey: string | null | undefined, name: 'foto' | 'logo') {
+export async function serveImage(c: Context, objectKey: string | null | undefined, name: 'foto' | 'logo', read: (key: string) => Promise<Uint8Array> = downloadObjectBytes) {
   if (!objectKey) throw notFound();
   const etag = `"${versionOf(objectKey)}"`;
   // `no-cache`: o navegador guarda, mas revalida sempre, e a permissão é conferida de novo.
@@ -123,7 +133,7 @@ export async function serveImage(c: Context, objectKey: string | null | undefine
   if (c.req.header('if-none-match')?.split(',').some((value) => value.trim().replace(/^W\//, '') === etag)) return c.body(null, 304, headers);
   let bytes: Uint8Array;
   try {
-    bytes = await downloadObjectBytes(objectKey);
+    bytes = await read(objectKey);
   } catch (error) {
     if (errorName(error) === 'NoSuchKey') throw notFound();
     logger.error('identity_image.download_failed', { errorName: errorName(error) });

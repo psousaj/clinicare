@@ -49,6 +49,14 @@ Para gerar os segredos próprios do app no formato esperado, rode `bun run secre
 
 `bun run db:reset` executa os mesmos comandos no ambiente com Bun instalado.
 
+## Atualizar uma instalação da 1.x para a 2.0
+
+1. **Pare a 1.x.** A 2.0 aplica as migrations ao subir, e elas criam índices e alteram tabelas em uso. Não suba a 2.0 com a 1.x atendendo.
+2. **Faça o backup** com o sistema já parado e confira que o arquivo abre: `pg_dump --format=custom --file=clinicare-1x.dump "$DATABASE_URL"` e `pg_restore --list clinicare-1x.dump`. Guarde junto as chaves do `.env` (sem elas os dados protegidos não abrem). O [runbook de recuperação](docs/migrations/saas-inventory-and-recovery.md) descreve o ensaio de restauração.
+3. **Suba a 2.0** e acompanhe o log. Todas as migrations pendentes rodam numa única transação: ou entram todas, ou o banco fica como estava.
+
+Se outra conexão segurar uma tabela, a migration espera no máximo 3 s por trava e tenta até cinco vezes, com intervalos de 1, 2, 4 e 8 s, registrando `Migration attempt N of 5`. Esgotadas as tentativas (cerca de 30 s), aparece `Migration failed` e a API não sobe. Encontre quem está usando o banco, pare e suba de novo. Outros erros de migration falham na primeira vez.
+
 ## Desenvolvimento sem Docker
 
 Requer Bun 1.2+, Node 22.12+/24 (o `mise.toml` fixa o Node 24; rode `mise install`) e Docker. Suba a infra de dev (`dev-compose.yml`):

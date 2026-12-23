@@ -16,8 +16,7 @@ import { DEFAULT_SITE_THEME, isSiteThemeId, type SiteThemeId } from './clinic-si
 import { CLINIC_SITE_LIMITS, type ClinicSiteView, type SiteLogoPlate } from './clinic-site/types';
 import { appUrl } from './email-delivery';
 import { hasEntitlement, requireEntitlement } from './entitlements';
-import { acceptedImage, discardImage, imageBodyLimit, logoUrl, serveImage, storeImage } from './identity-images';
-import { inspectImage, stripImageMetadata } from './images';
+import { cleanImage, discardImage, imageBodyLimit, logoUrl, serveImage, storeImage } from './identity-images';
 import { isUuid } from './patients';
 
 export const SITE_PHOTO_MAX_SIDE = 1600;
@@ -282,20 +281,17 @@ export async function setSitePublished(actor: ClinicSession, published: boolean)
 
 export async function addSitePhoto(actor: ClinicSession, bytes: Uint8Array) {
   const { tenantId } = actor;
-  const { type } = acceptedImage(bytes, SITE_PHOTO_MAX_SIDE);
-  const clean = stripImageMetadata(bytes, type);
-  const info = clean && inspectImage(clean);
-  if (!clean || !info || 'rejection' in info) throw failure('O arquivo de imagem está incompleto ou corrompido.', 400, 'IMAGE_INVALID');
+  const image = cleanImage(bytes, SITE_PHOTO_MAX_SIDE);
   // Conferido antes de enviar ao storage e de novo com o site travado.
   if ((await photosOf(getDatabase(), tenantId)).length >= CLINIC_SITE_LIMITS.photos) throw photoLimit();
-  const objectKey = await storeImage(clean, info);
+  const objectKey = await storeImage(image.bytes, image.info);
   try {
     await getDatabase().transaction(async (tx) => {
       await lockSite(tx, tenantId);
       const photos = await photosOf(tx, tenantId);
       if (photos.length >= CLINIC_SITE_LIMITS.photos) throw photoLimit();
       const id = crypto.randomUUID();
-      await tx.insert(clinicSitePhotos).values({ id, tenantId, position: photos.length, width: info.width, height: info.height, objectKey });
+      await tx.insert(clinicSitePhotos).values({ id, tenantId, position: photos.length, width: image.info.width, height: image.info.height, objectKey });
       await recordClinicAudit(tx, { tenantId, actorUserId: actor.userId, action: 'site.photo.add', targetType: 'clinic_site_photo', targetId: id });
     });
   } catch (error) {

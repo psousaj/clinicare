@@ -29,6 +29,8 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Painel do dia, na API: agenda de hoje com quem atende e a confirmação do paciente, recebido e a receber do dia e o que fazer agora, cada pessoa vendo só o que o seu acesso alcança.
 - Site da clínica (plano Pró), na API e na página pública: endereço próprio em `/c/…`, procedimentos, até 8 fotos sem metadados, prévia antes de publicar e formulário “Tenho interesse” que funciona sem JavaScript e cria uma oportunidade no CRM.
 - Mapa de aplicações (plano Pró), na API: onde foi aplicado, qual produto e quanto em cada atendimento, com totais por produto e unidade, lista de produtos da clínica e o mapa da sessão anterior. Aparece no histórico do paciente e na exportação dos dados dele; a recepção não vê, e sem o recurso os mapas já feitos ficam só para leitura.
+- Atualização sobre banco em uso: a migration espera pouco por cada trava, tenta de novo e, se não conseguir, a API não sobe e o banco fica como estava. A 1.x deve ser parada, com backup, antes de subir a 2.0.
+- Limites de acesso por IP no site público, retirada dos metadados também da logo e da foto de perfil, e arquivos acima de 50 MB listados, com o motivo, em vez de entrarem na exportação de dados do paciente.
 
 ### Alterado
 - Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.

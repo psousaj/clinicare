@@ -7,7 +7,7 @@ import {
   closeDatabase, crmOpportunities, crmOpportunityEvents, getDatabase, migrateDatabase, patients, platformAdmins, procedures, tenants,
 } from '@clinicare/db';
 import { app } from './app';
-import { SITE_FORM_RATE } from './clinic-site-public';
+import { SITE_FORM_RATE, SITE_READ_RATE } from './clinic-site-public';
 import * as crm from './crm';
 import { gif, jpeg, png, svg, webp, webpExtended } from './image-fixtures';
 import { MAX_IMAGE_BYTES } from './images';
@@ -16,6 +16,7 @@ import {
   provisionIntegrationClinic, type IntegrationClinic,
 } from './integration-support';
 import { logger } from './logger';
+import * as storageModule from './storage';
 import { downloadObjectBytes, headObject, storage } from './storage';
 import { createWebApp } from './web-server';
 
@@ -566,15 +567,95 @@ integration('site da clínica com PostgreSQL e storage', () => {
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get('retry-after'))).toBeGreaterThan(0);
     expect(limited.text).toContain('Muitas tentativas');
-    expect(limited.text).toContain(`value="${FORM.name}"`);
+    expect(limited.text).toContain('volte à página anterior');
+    expect(limited.text).not.toContain(FORM.name);
     expect(await opportunities(owner.tenantId)).toEqual([]);
 
     const busy = await liveClinic('rate-clinic');
     for (let index = 0; index < SITE_FORM_RATE.clinic.limit; index += 1) expect((await submit(busy.slug)).status).toBe(303);
-    expect((await submit(busy.slug)).status).toBe(429);
+    const full = await submit(busy.slug);
+    expect(full.status).toBe(429);
+    expect(full.text).toContain(`value="${FORM.name}"`);
     expect(await opportunities(busy.tenantId)).toHaveLength(SITE_FORM_RATE.clinic.limit);
     // O limite é da clínica: a outra continua recebendo.
     expect((await submit(owner.slug)).status).toBe(303);
+  });
+
+  it('envio bloqueado por IP não lê o banco nem o corpo, e não diz se o site existe', async () => {
+    const owner = await liveClinic('rate-early');
+    const ip = { 'x-forwarded-for': randomIp() };
+    for (let index = 0; index < SITE_FORM_RATE.ip.limit; index += 1) await submit(owner.slug, { website: 'x' }, ip);
+
+    const db = getDatabase();
+    const selects = spyOn(db, 'select');
+    let pulls = 0;
+    // Sem `content-length`: o limite de tamanho leria o corpo para medir.
+    const body = new ReadableStream<Uint8Array>({ pull(controller) { pulls += 1; controller.close(); } }, { highWaterMark: 0 });
+    try {
+      const streamed = await app.request(`/c/${owner.slug}`, { method: 'POST', headers: { ...ip, 'content-type': 'application/x-www-form-urlencoded' }, body, duplex: 'half' } as RequestInit);
+      expect(streamed.status).toBe(429);
+      const existing = await submit(owner.slug, FORM, ip);
+      const missing = await submit(uniqueSlug('nunca'), FORM, ip);
+      const invalid = await submit('admin', FORM, ip);
+      const same = (response: Awaited<ReturnType<typeof submit>>) => {
+        expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0);
+        response.headers.delete('retry-after');
+        return snapshot(response);
+      };
+      const reference = same(existing);
+      expect(reference.status).toBe(429);
+      expect(same(missing)).toEqual(reference);
+      expect(same(invalid)).toEqual(reference);
+      expect([pulls, selects.mock.calls.length]).toEqual([0, 0]);
+    } finally {
+      selects.mockRestore();
+    }
+  });
+
+  it('limita as leituras por IP sem distinguir o que existe', async () => {
+    const owner = await liveClinic('rate-read');
+    await call(owner.headers(), 'PUT', '/api/clinic/logo', png());
+    const photo = (await upload(owner)).body.photos[0];
+    const ip = { 'x-forwarded-for': randomIp() };
+    const read = (path: string, from = ip) => call(null, 'GET', path, undefined, from);
+    const paths = [`/c/${owner.slug}`, `/public/sites/${owner.slug}/logo`, `/public/sites/${owner.slug}/photos/${photo.id}`];
+    for (const path of paths) expect((await read(path)).status).toBe(200);
+    // Endereço inválido não vai ao banco e gasta o limite do mesmo jeito.
+    for (let index = paths.length; index < SITE_READ_RATE.limit; index += 1) expect((await read('/c/admin')).status).toBe(404);
+
+    const limited = async (path: string) => {
+      const response = await read(path);
+      expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0);
+      response.headers.delete('retry-after');
+      return snapshot(response);
+    };
+    const reference = await limited(paths[0]!);
+    expect(reference.status).toBe(429);
+    expect(reference.headers).toMatchObject({ 'cache-control': 'no-store', 'x-robots-tag': 'noindex' });
+    for (const path of [...paths, `/c/${uniqueSlug('nunca')}`, '/public/sites/admin/logo', `/public/sites/${owner.slug}/photos/${crypto.randomUUID()}`]) {
+      expect([path, await limited(path)]).toEqual([path, reference]);
+    }
+    // É por IP: outro continua vendo.
+    expect((await read(paths[0]!, { 'x-forwarded-for': randomIp() })).status).toBe(200);
+  }, 30_000);
+
+  it('a imagem é lida do storage uma vez, e tirar do ar vale na hora mesmo com ela em memória', async () => {
+    const owner = await liveClinic('cache');
+    const photo = (await upload(owner)).body.photos[0];
+    const path = `/public/sites/${owner.slug}/photos/${photo.id}`;
+    const reads = spyOn(storageModule, 'downloadObjectBytes');
+    try {
+      const first = await call(null, 'GET', path);
+      const second = await call(null, 'GET', path);
+      expect([first.status, second.status]).toEqual([200, 200]);
+      expect(second.bytes).toEqual(first.bytes);
+      expect(reads).toHaveBeenCalledTimes(1);
+      await unpublish(owner);
+      expect((await call(null, 'GET', path)).status).toBe(404);
+      expect(reads).toHaveBeenCalledTimes(1);
+    } finally {
+      reads.mockRestore();
+    }
   });
 
   it('sem o CRM a página fica só com o WhatsApp e não grava', async () => {
