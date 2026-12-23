@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@/components/ui/button';
+import { usePrivateLinkPage } from '@/lib/privateLink';
 import { Input } from '@/components/ui/input';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
 import { SigningSteps } from '@/components/signing/SignChecklist';
@@ -31,6 +32,7 @@ type Signature = z.infer<typeof signatureSchema>;
 type PageGeometry = { width: number; height: number };
 
 function SignaturePage() {
+  usePrivateLinkPage();
   const { token } = Route.useParams();
   const [verified, setVerified] = useState(false);
   const [phoneLast4, setPhoneLast4] = useState('');

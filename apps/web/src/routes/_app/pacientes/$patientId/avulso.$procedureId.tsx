@@ -5,7 +5,7 @@ import { QueryError } from '@/components/QueryState';
 import { AttendanceRecordForm } from '@/components/AttendanceRecordForm';
 import { proceduresQuery } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/pacientes/$patientId/avulso/$procedureId')({ component: NewStandaloneAttendance });
+export const Route = createFileRoute('/_app/pacientes/$patientId/avulso/$procedureId')({ staticData: { access: 'clinical' }, component: NewStandaloneAttendance });
 
 function NewStandaloneAttendance() {
   const { patientId, procedureId } = Route.useParams();

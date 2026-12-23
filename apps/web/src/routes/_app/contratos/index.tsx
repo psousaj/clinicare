@@ -5,14 +5,16 @@ import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { ContractVersionsButton } from '@/components/VersionsDialog';
 import { Button } from '@/components/ui/button';
+import { usePermissions } from '@/lib/permissions';
 import { combosQuery, contractsQuery, proceduresQuery, useDeleteContract } from '@/lib/queries';
 import type { Contract } from '@/lib/schemas';
 
-export const Route = createFileRoute('/_app/contratos/')({ component: Contracts });
+export const Route = createFileRoute('/_app/contratos/')({ staticData: { access: 'catalog.read' }, component: Contracts });
 
 function Contracts() {
   const contracts = useQuery(contractsQuery);
   const remove = useDeleteContract();
+  const canEdit = usePermissions().can('catalog.write');
   const procedures = useQuery(proceduresQuery).data ?? [];
   const combos = useQuery(combosQuery).data ?? [];
   const scope = (contract: Contract) => {
@@ -22,8 +24,9 @@ function Contracts() {
   };
   return (
     <section className="panel">
-      <div className="panel-header"><h2>Contratos</h2><Button asChild><Link to="/contratos/novo"><Plus size={17} /> Novo contrato</Link></Button></div>
+      <div className="panel-header"><h2>Contratos</h2>{canEdit && <Button asChild><Link to="/contratos/novo"><Plus size={17} /> Novo contrato</Link></Button>}</div>
       <QueryError query={contracts} />
+      {contracts.isSuccess && contracts.data.length === 0 && <p className="text-sm text-muted-foreground">Nenhum contrato cadastrado.</p>}
       {(contracts.data ?? []).map((contract) => {
         const current = contract.versions.at(-1);
         return (
@@ -34,11 +37,11 @@ function Contracts() {
               <small>{scope(contract)} · {contract.versions.length === 0 ? 'sem versão publicada' : `${contract.versions.length} ${contract.versions.length === 1 ? 'versão' : 'versões'} · atual v${current?.version}`} · {current?.hasRenderedPdf ? 'PDF anexado' : current?.hasSourceDocx ? 'DOCX' : 'rascunho'}</small>
             </span>
             {!contract.active && <StatusBadge tone="neutral">Inativo</StatusBadge>}
-            <div className="row-actions flex gap-2">
+            {canEdit && <div className="row-actions flex gap-2">
               <Button variant="outline" size="sm" asChild><Link to="/contratos/$contractId" params={{ contractId: contract.id }}><Pencil /> Editar</Link></Button>
               <Button variant="ghost" size="sm" className="text-destructive" disabled={remove.isPending} onClick={() => { if (window.confirm('Excluir este contrato?')) remove.mutate(contract.id); }} aria-label={`Excluir ${contract.title}`}><Trash2 /></Button>
               <ContractVersionsButton contract={contract} />
-            </div>
+            </div>}
           </div>
         );
       })}

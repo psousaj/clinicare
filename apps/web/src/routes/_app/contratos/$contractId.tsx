@@ -5,7 +5,7 @@ import { QueryError } from '@/components/QueryState';
 import { ContractVersionsButton } from '@/components/VersionsDialog';
 import { contractsQuery, useUpdateContract } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/contratos/$contractId')({ component: EditContract });
+export const Route = createFileRoute('/_app/contratos/$contractId')({ staticData: { access: 'catalog.write' }, component: EditContract });
 
 function EditContract() {
   const { contractId } = Route.useParams();

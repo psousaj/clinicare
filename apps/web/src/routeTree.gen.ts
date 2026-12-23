@@ -11,8 +11,10 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as CadastroRouteImport } from './routes/cadastro'
+import { Route as EsqueciSenhaRouteImport } from './routes/esqueci-senha'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAgendaRouteImport } from './routes/_app/agenda'
 import { Route as AppConfiguracoesRouteImport } from './routes/_app/configuracoes'
@@ -20,6 +22,7 @@ import { Route as AppDocumentosRouteImport } from './routes/_app/documentos'
 import { Route as AppFinanceiroRouteImport } from './routes/_app/financeiro'
 import { Route as AppPlanosSaasRouteImport } from './routes/_app/planos-saas'
 import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
+import { Route as ConviteTokenRouteImport } from './routes/convite.$token'
 import { Route as FormularioTokenRouteImport } from './routes/formulario.$token'
 import { Route as AppContratosIndexRouteImport } from './routes/_app/contratos/index'
 import { Route as AppContratosContractIdRouteImport } from './routes/_app/contratos/$contractId'
@@ -56,6 +59,11 @@ const CadastroRoute = CadastroRouteImport.update({
   path: '/cadastro',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EsqueciSenhaRoute = EsqueciSenhaRouteImport.update({
+  id: '/esqueci-senha',
+  path: '/esqueci-senha',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -64,6 +72,11 @@ const LoginRoute = LoginRouteImport.update({
 const OnboardingRoute = OnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
+  id: '/redefinir-senha',
+  path: '/redefinir-senha',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -99,6 +112,11 @@ const AppPlanosSaasRoute = AppPlanosSaasRouteImport.update({
 const AssinaturaTokenRoute = AssinaturaTokenRouteImport.update({
   id: '/assinatura/$token',
   path: '/assinatura/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConviteTokenRoute = ConviteTokenRouteImport.update({
+  id: '/convite/$token',
+  path: '/convite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FormularioTokenRoute = FormularioTokenRouteImport.update({
@@ -249,14 +267,17 @@ const AppPacientesPatientIdAnamnesesFormIdRespostasRoute =
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/cadastro': typeof CadastroRoute
+  '/esqueci-senha': typeof EsqueciSenhaRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/redefinir-senha': typeof RedefinirSenhaRoute
   '/agenda': typeof AppAgendaRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/documentos': typeof AppDocumentosRouteWithChildren
   '/financeiro': typeof AppFinanceiroRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
+  '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
   '/contratos/$contractId': typeof AppContratosContractIdRoute
   '/contratos/novo': typeof AppContratosNovoRoute
@@ -286,14 +307,17 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/cadastro': typeof CadastroRoute
+  '/esqueci-senha': typeof EsqueciSenhaRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/redefinir-senha': typeof RedefinirSenhaRoute
   '/agenda': typeof AppAgendaRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/documentos': typeof AppDocumentosRouteWithChildren
   '/financeiro': typeof AppFinanceiroRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
+  '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
   '/': typeof AppIndexRoute
   '/contratos/$contractId': typeof AppContratosContractIdRoute
@@ -326,14 +350,17 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/cadastro': typeof CadastroRoute
+  '/esqueci-senha': typeof EsqueciSenhaRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/redefinir-senha': typeof RedefinirSenhaRoute
   '/_app/agenda': typeof AppAgendaRoute
   '/_app/configuracoes': typeof AppConfiguracoesRoute
   '/_app/documentos': typeof AppDocumentosRouteWithChildren
   '/_app/financeiro': typeof AppFinanceiroRoute
   '/_app/planos-saas': typeof AppPlanosSaasRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
+  '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/contratos/$contractId': typeof AppContratosContractIdRoute
@@ -367,14 +394,17 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/cadastro'
+    | '/esqueci-senha'
     | '/login'
     | '/onboarding'
+    | '/redefinir-senha'
     | '/agenda'
     | '/configuracoes'
     | '/documentos'
     | '/financeiro'
     | '/planos-saas'
     | '/assinatura/$token'
+    | '/convite/$token'
     | '/formulario/$token'
     | '/contratos/$contractId'
     | '/contratos/novo'
@@ -404,14 +434,17 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/cadastro'
+    | '/esqueci-senha'
     | '/login'
     | '/onboarding'
+    | '/redefinir-senha'
     | '/agenda'
     | '/configuracoes'
     | '/documentos'
     | '/financeiro'
     | '/planos-saas'
     | '/assinatura/$token'
+    | '/convite/$token'
     | '/formulario/$token'
     | '/'
     | '/contratos/$contractId'
@@ -443,14 +476,17 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/cadastro'
+    | '/esqueci-senha'
     | '/login'
     | '/onboarding'
+    | '/redefinir-senha'
     | '/_app/agenda'
     | '/_app/configuracoes'
     | '/_app/documentos'
     | '/_app/financeiro'
     | '/_app/planos-saas'
     | '/assinatura/$token'
+    | '/convite/$token'
     | '/formulario/$token'
     | '/_app/'
     | '/_app/contratos/$contractId'
@@ -483,9 +519,12 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   CadastroRoute: typeof CadastroRoute
+  EsqueciSenhaRoute: typeof EsqueciSenhaRoute
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
+  RedefinirSenhaRoute: typeof RedefinirSenhaRoute
   AssinaturaTokenRoute: typeof AssinaturaTokenRoute
+  ConviteTokenRoute: typeof ConviteTokenRoute
   FormularioTokenRoute: typeof FormularioTokenRoute
 }
 
@@ -505,6 +544,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CadastroRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/esqueci-senha': {
+      id: '/esqueci-senha'
+      path: '/esqueci-senha'
+      fullPath: '/esqueci-senha'
+      preLoaderRoute: typeof EsqueciSenhaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login': {
       id: '/login'
       path: '/login'
@@ -517,6 +563,13 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof OnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/redefinir-senha': {
+      id: '/redefinir-senha'
+      path: '/redefinir-senha'
+      fullPath: '/redefinir-senha'
+      preLoaderRoute: typeof RedefinirSenhaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -566,6 +619,13 @@ declare module '@tanstack/react-router' {
       path: '/assinatura/$token'
       fullPath: '/assinatura/$token'
       preLoaderRoute: typeof AssinaturaTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/convite/$token': {
+      id: '/convite/$token'
+      path: '/convite/$token'
+      fullPath: '/convite/$token'
+      preLoaderRoute: typeof ConviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/formulario/$token': {
@@ -856,9 +916,12 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   CadastroRoute: CadastroRoute,
+  EsqueciSenhaRoute: EsqueciSenhaRoute,
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
+  RedefinirSenhaRoute: RedefinirSenhaRoute,
   AssinaturaTokenRoute: AssinaturaTokenRoute,
+  ConviteTokenRoute: ConviteTokenRoute,
   FormularioTokenRoute: FormularioTokenRoute,
 }
 export const routeTree = rootRouteImport

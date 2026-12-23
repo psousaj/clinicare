@@ -7,10 +7,11 @@ import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { eventsQuery, useSaveEvent } from '@/lib/queries';
+import { usePermissions } from '@/lib/permissions';
 import { useEntitlements, useFeatureTitle } from '@/lib/entitlements';
 import './events.css';
 
-export const Route = createFileRoute('/_app/eventos/')({ component: Events });
+export const Route = createFileRoute('/_app/eventos/')({ staticData: { access: 'catalog.read' }, component: Events });
 
 // Datas civis não passam por conversão de fuso horário.
 const months = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
@@ -18,14 +19,15 @@ const civil = (value: string) => value.split('-').reverse().join('/');
 const initials = (name: string) => name.trim().split(/\s+/).filter(Boolean).filter((_, index, parts) => index === 0 || index === parts.length - 1).map((part) => part.charAt(0)).join('').toLocaleUpperCase('pt-BR');
 
 function Events() {
-  const canManageEvents = useEntitlements().has('events');
+  const hasEvents = useEntitlements().has('events');
+  const canEdit = usePermissions().can('catalog.write');
   const unavailableTitle = useFeatureTitle('events', 'Recurso Pró');
-  const events = useQuery({ ...eventsQuery, enabled: canManageEvents });
+  const events = useQuery({ ...eventsQuery, enabled: hasEvents });
   const save = useSaveEvent();
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const selectedEvent = events.data?.find((event) => event.id === selectedEventId);
 
-  if (!canManageEvents) {
+  if (!hasEvents) {
     return (
       <section className="panel">
         <h2>{unavailableTitle}</h2>
@@ -42,14 +44,14 @@ function Events() {
             <h2>Eventos cadastrados</h2>
             <p>Os dias especiais da sua clínica.</p>
           </div>
-          <Button asChild className="events-create"><Link to="/eventos/novo"><Plus aria-hidden="true" />Novo evento</Link></Button>
+          {canEdit && <Button asChild className="events-create"><Link to="/eventos/novo"><Plus aria-hidden="true" />Novo evento</Link></Button>}
         </header>
         <QueryError query={events} />
         {events.isPending && <p className="events-message" role="status">Carregando eventos…</p>}
         {events.isSuccess && events.data.length === 0 && <div className="events-empty">
           <CalendarDays aria-hidden="true" />
-          <h3>Seu primeiro evento começa aqui</h3>
-          <p>Crie um evento com data e Procedimentos do evento para inscrever seus pacientes.</p>
+          <h3>{canEdit ? 'Seu primeiro evento começa aqui' : 'Nenhum evento cadastrado'}</h3>
+          <p>{canEdit ? 'Crie um evento com data e Procedimentos do evento para inscrever seus pacientes.' : 'Um administrador da clínica cadastra os eventos.'}</p>
         </div>}
         <div className="events-catalog">
           {events.data?.map((event) => (
@@ -66,10 +68,10 @@ function Events() {
                   <span><Users size={14} aria-hidden="true" />{event.enrolledPatients.length} {event.enrolledPatients.length === 1 ? 'inscrito' : 'inscritos'}</span>
                 </div>
               </div>
-              <div className="event-actions">
+              {canEdit && <div className="event-actions">
                 <Button variant="ghost" size="icon" asChild aria-label={`Editar ${event.name}`} title={`Editar ${event.name}`}><Link to="/eventos/novo" search={{ eventId: event.id }}><Pencil /></Link></Button>
                 <Button variant="ghost" size="icon" disabled={save.isPending} onClick={() => save.mutate({ id: event.id, active: event.active === false })} aria-label={`${event.active === false ? 'Reativar' : 'Desativar'} ${event.name}`} title={`${event.active === false ? 'Reativar' : 'Desativar'} ${event.name}`}><Power /></Button>
-              </div>
+              </div>}
             </article>
           ))}
         </div>

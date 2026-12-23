@@ -176,7 +176,19 @@ export const sessionSchema = z.looseObject({ user: z.looseObject({ id: z.string(
 export const accountSchema = z.looseObject({
   user: z.looseObject({ id: z.string(), name: z.string(), email: z.string().nullish(), initialPasswordChoice: z.enum(['pending', 'accepted', 'declined']).optional() }),
   tenant: z.looseObject({ id: z.string(), name: z.string() }),
+  role: z.enum(['admin', 'professional', 'reception']),
+  permissions: z.array(z.string()),
 });
+const clinicRoleSchema = accountSchema.shape.role;
+// Quem pode ser escolhido para atender (GET /api/professionals): só vínculos ativos que atendem.
+export const professionalSchema = z.looseObject({ id: z.string(), name: z.string() });
+export const teamMemberSchema = z.looseObject({ userId: z.string(), name: z.string(), email: z.string(), role: clinicRoleSchema, active: z.boolean(), isSelf: z.boolean(), emailVerified: z.boolean(), removable: z.boolean(), planBlocked: z.boolean() });
+export const teamInvitationSchema = z.looseObject({ id: z.string(), email: z.string(), role: clinicRoleSchema, createdAt: z.string(), expiresAt: z.string(), expired: z.boolean(), emailSent: z.boolean() });
+export const teamSchema = z.looseObject({ members: z.array(teamMemberSchema), invitations: z.array(teamInvitationSchema) });
+// `link` só existe nesta resposta: a API guarda apenas o hash do token.
+export const invitationDeliverySchema = z.looseObject({ invitation: teamInvitationSchema, emailSent: z.boolean(), link: z.string() });
+export const publicInvitationSchema = z.looseObject({ clinicName: z.string(), email: z.string(), role: clinicRoleSchema, expiresAt: z.string(), accountExists: z.boolean() });
+export const acceptedInvitationSchema = z.looseObject({ accepted: z.boolean(), email: z.string(), role: clinicRoleSchema, emailConfirmationRequired: z.boolean(), verificationEmailSent: z.boolean() });
 export const defaultSignatureSchema = z.object({ signaturePng: z.string().nullable() });
 export const signatureSchema = z.looseObject({ participantId: z.string(), role: z.string(), status: z.string(), expiresAt: z.string(), contract: z.looseObject({ id: z.string(), followupId: z.string(), title: z.string(), version: z.number(), content: z.string().nullish() }) });
 export const followupSchema = z.looseObject({
@@ -193,7 +205,8 @@ export const followupSchema = z.looseObject({
   anamneses: z.array(followupAnamnesisSchema).default([]),
   blocked: z.boolean().default(false),
   items: z.array(followupItemSchema),
-  payments: z.array(z.looseObject({ amountCents: z.number() })),
+  // Ausente para quem não tem a permissão de pagamentos: nunca trate como "nada recebido".
+  payments: z.array(z.looseObject({ amountCents: z.number() })).optional(),
 });
 export const appointmentItemSchema = z.looseObject({
   id: z.string(),
@@ -208,6 +221,7 @@ export const appointmentItemSchema = z.looseObject({
 export const appointmentSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
+  professionalUserId: z.string().nullish(),
   startsAt: z.string(),
   endsAt: z.string(),
   status: z.string(),
@@ -227,6 +241,7 @@ export const attendanceSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
   appointmentId: z.string().nullish(),
+  performedByUserId: z.string().nullish(),
   procedureName: z.string(),
   performedAt: z.string(),
   durationMinutes: z.number().nullish(),
@@ -237,17 +252,18 @@ export const attendanceSchema = z.looseObject({
 });
 const historyPhoto = z.looseObject({ id: z.string().optional(), _id: z.string().optional(), attendanceId: z.string().optional(), phase: z.string().optional(), url: z.string().nullish(), createdAt: z.string().nullish() });
 const historyEntry = z.looseObject({ type: z.string(), at: z.string(), title: z.string(), details: z.looseObject({ id: z.string().optional(), status: z.string().optional(), notes: z.union([z.string(), z.array(z.unknown())]).nullish(), photos: z.array(historyPhoto).optional(), photoCount: z.number().optional() }).optional() });
+// Sem a permissão de pagamentos, a API omite os valores pagos, pendentes e contratados.
 export const relationshipSchema = z.looseObject({
   totals: z.looseObject({
     followups: z.number(), attendancesPerformed: z.number(), attendancesContracted: z.number(), minutesTotal: z.number(), attendancesWithoutDuration: z.number(),
-    contractedCents: z.number(), paidCents: z.number(), pendingCents: z.number(), dueForPerformedCents: z.number(), noShows: z.number(),
+    contractedCents: z.number().optional(), paidCents: z.number().optional(), pendingCents: z.number().optional(), dueForPerformedCents: z.number().optional(), noShows: z.number(),
   }),
   firstAttendanceAt: z.string().nullable(),
   lastAttendanceAt: z.string().nullable(),
   nextAppointmentAt: z.string().nullable(),
   averageIntervalDays: z.number().nullable(),
-  monthly: z.array(z.looseObject({ month: z.string(), attendances: z.number(), minutes: z.number(), paidCents: z.number() })),
-  followups: z.array(z.looseObject({ id: z.string(), offerName: z.string(), priceCents: z.number(), paidCents: z.number(), pendingCents: z.number(), sessionsTotal: z.number(), sessionsPerformed: z.number() })),
+  monthly: z.array(z.looseObject({ month: z.string(), attendances: z.number(), minutes: z.number(), paidCents: z.number().optional() })),
+  followups: z.array(z.looseObject({ id: z.string(), offerName: z.string(), priceCents: z.number(), paidCents: z.number().optional(), pendingCents: z.number().optional(), sessionsTotal: z.number(), sessionsPerformed: z.number() })),
   procedures: z.array(z.looseObject({ name: z.string(), attendances: z.number(), minutes: z.number() })),
 });
 export const patientHistorySchema = z.looseObject({ patient: patientSchema, events: z.array(historyEntry), pending: z.array(historyEntry) });
@@ -295,6 +311,12 @@ export type Plan = z.infer<typeof planSchema>;
 export type EventOffer = z.infer<typeof eventSchema>;
 export type ProfessionalProfile = z.infer<typeof professionalProfileSchema>;
 export type Account = z.infer<typeof accountSchema>;
+export type Professional = z.infer<typeof professionalSchema>;
+export type TeamMember = z.infer<typeof teamMemberSchema>;
+export type TeamInvitation = z.infer<typeof teamInvitationSchema>;
+export type InvitationDelivery = z.infer<typeof invitationDeliverySchema>;
+export type PublicInvitation = z.infer<typeof publicInvitationSchema>;
+export type AcceptedInvitation = z.infer<typeof acceptedInvitationSchema>;
 export type FollowupAnamnesis = z.infer<typeof followupAnamnesisSchema>;
 export type AppliedAnamnesis = z.infer<typeof appliedAnamnesisSchema>;
 export type Followup = z.infer<typeof followupSchema>;

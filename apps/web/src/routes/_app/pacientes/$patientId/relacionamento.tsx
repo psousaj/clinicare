@@ -6,8 +6,10 @@ import { QueryError } from '@/components/QueryState';
 import { currency, duration, monthLabel, shortDate } from '@/lib/format';
 import { patientsQuery, relationshipQuery, saasSubscriptionQuery } from '@/lib/queries';
 import { useEntitlements } from '@/lib/entitlements';
+import { PlansLink } from '@/components/PlansLink';
+import { usePermissions } from '@/lib/permissions';
 
-export const Route = createFileRoute('/_app/pacientes/$patientId/relacionamento')({ component: Relationship });
+export const Route = createFileRoute('/_app/pacientes/$patientId/relacionamento')({ staticData: { access: 'clinical' }, component: Relationship });
 
 const GREEN = '#26785f', AMBER = '#e0a94a', BLUE = '#5b8def';
 
@@ -37,9 +39,14 @@ function Relationship() {
   const canSeeRelationship = useEntitlements().has('patient.relationship_indicators');
   const report = useQuery({ ...relationshipQuery(patientId), enabled: canSeeRelationship }), patients = useQuery(patientsQuery);
   const patient = patients.data?.find((candidate) => candidate.id === patientId);
+  const canSeePayments = usePermissions().can('payments');
   const data = report.data, totals = data?.totals;
+  // A API omite os valores sem a permissão de pagamentos: os blocos de dinheiro somem, em vez de mostrar zero.
+  const { paidCents, contractedCents, pendingCents, dueForPerformedCents } = totals ?? {};
+  const values = canSeePayments && paidCents !== undefined && contractedCents !== undefined && pendingCents !== undefined && dueForPerformedCents !== undefined
+    ? { paidCents, contractedCents, pendingCents, dueForPerformedCents } : null;
   const monthly = (data?.monthly ?? []).map((row) => ({ ...row, label: monthLabel(row.month), duration: row.minutes ? duration(row.minutes) : '—' }));
-  const followups = (data?.followups ?? []).map((row) => ({ name: row.offerName, Pago: row.paidCents / 100, Pendente: row.pendingCents / 100 }));
+  const followups = (data?.followups ?? []).map((row) => ({ name: row.offerName, Pago: (row.paidCents ?? 0) / 100, Pendente: (row.pendingCents ?? 0) / 100 }));
   const procedures = (data?.procedures ?? []).map((row) => ({ name: row.name, Minutos: row.minutes, attendances: row.attendances }));
   const money = (value: unknown) => currency(Math.round(Number(value) * 100));
 
@@ -50,14 +57,14 @@ function Relationship() {
           <div>
             <Link to="/pacientes/$patientId" params={{ patientId }} className="text-button mb-2"><ArrowLeft size={14} /> {patient?.fullName ?? 'Paciente'}</Link>
             <h2>Relacionamento</h2>
-            <p className="section-note m-0">Tempo de atendimento, atendimentos e valores de {patient?.fullName ?? 'paciente'} em um só lugar.</p>
+            <p className="section-note m-0">{canSeePayments ? 'Tempo de atendimento, atendimentos e valores' : 'Tempo de atendimento e atendimentos'} de {patient?.fullName ?? 'paciente'} em um só lugar.</p>
           </div>
         </div>
         {canSeeRelationship && <QueryError query={report} />}
         {canSeeRelationship && report.isPending && <p className="section-note">Carregando…</p>}
         {subscription.isPending && <p className="section-note" role="status">Verificando recursos do plano…</p>}
         {subscription.isError && subscription.data === undefined && <p className="section-note" role="alert">Não foi possível verificar os recursos do plano.</p>}
-        {subscription.data && !canSeeRelationship && <p className="section-note" role="status">Os indicadores de relacionamento estão disponíveis no Pró. <Link to="/planos-saas" className="underline">Conheça os planos</Link></p>}
+        {subscription.data && !canSeeRelationship && <p className="section-note" role="status">Os indicadores de relacionamento estão disponíveis no Pró. <PlansLink /></p>}
         {totals?.followups === 0 && <p className="section-note" role="status">Este paciente ainda não tem acompanhamentos. Inicie um acompanhamento pela ficha para acompanhar o relacionamento.</p>}
       </section>
       {data && totals && totals.followups > 0 && (
@@ -65,10 +72,8 @@ function Relationship() {
           <section className="stats-grid">
             <Card heading="Atendimentos realizados" icon={Sparkles} tone="violet" value={`${totals.attendancesPerformed} de ${totals.attendancesContracted}`} foot="Realizadas × contratadas" />
             <Card heading="Tempo de atendimento" icon={Clock} tone="peach" value={duration(totals.minutesTotal)} foot={totals.attendancesWithoutDuration ? `${totals.attendancesWithoutDuration} atendimento(s) sem duração informada` : 'Soma da duração das sessões'} />
-            <Card heading="Valores pagos" icon={Wallet} tone="mint" value={currency(totals.paidCents)} foot={`de ${currency(totals.contractedCents)} contratados`} />
-            <Card heading="Valores pendentes" icon={HandCoins} tone="blue" value={currency(totals.pendingCents)} foot={`${currency(totals.dueForPerformedCents)} já realizados e não pagos`} />
-          </section>
-          <section className="stats-grid">
+            {values && <Card heading="Valores pagos" icon={Wallet} tone="mint" value={currency(values.paidCents)} foot={`de ${currency(values.contractedCents)} contratados`} />}
+            {values && <Card heading="Valores pendentes" icon={HandCoins} tone="blue" value={currency(values.pendingCents)} foot={`${currency(values.dueForPerformedCents)} já realizados e não pagos`} />}
             <Card heading="Último atendimento" icon={CalendarDays} tone="violet" value={data.lastAttendanceAt ? shortDate(data.lastAttendanceAt) : '—'} foot={data.firstAttendanceAt ? `Primeira em ${shortDate(data.firstAttendanceAt)}` : 'Nenhum atendimento ainda'} />
             <Card heading="Próximo agendamento" icon={CalendarClock} tone="peach" value={data.nextAppointmentAt ? shortDate(data.nextAppointmentAt) : '—'} foot={data.nextAppointmentAt ? 'Agenda em aberto' : 'Nada agendado'} />
             <Card heading="Frequência" icon={Repeat} tone="mint" value={data.averageIntervalDays === null ? '—' : `${String(data.averageIntervalDays).replace('.', ',')} dias`} foot="Intervalo médio entre atendimentos" />
@@ -86,7 +91,7 @@ function Relationship() {
                 </BarChart>
               </ResponsiveContainer>
             </Chart>
-            <Chart title="Pago × pendente por acompanhamento" empty={followups.length === 0 ? 'Sem acompanhamentos.' : undefined}>
+            {values && <Chart title="Pago × pendente por acompanhamento" empty={followups.length === 0 ? 'Sem acompanhamentos.' : undefined}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={followups} layout="vertical" margin={{ left: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} />
@@ -98,7 +103,7 @@ function Relationship() {
                   <Bar dataKey="Pendente" stackId="valor" fill={AMBER} radius={[0, 4, 4, 0]} maxBarSize={36} />
                 </BarChart>
               </ResponsiveContainer>
-            </Chart>
+            </Chart>}
             <Chart title="Tempo por procedimento" empty={procedures.length === 0 ? 'Nenhum atendimento registrado ainda.' : totals.minutesTotal === 0 ? 'Informe a duração ao registrar os atendimentos para ver o tempo por procedimento.' : undefined}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={procedures} layout="vertical" margin={{ left: 8 }}>
@@ -110,16 +115,16 @@ function Relationship() {
                 </BarChart>
               </ResponsiveContainer>
             </Chart>
-            <section className="panel">
+            {values && <section className="panel">
               <div className="panel-header"><div><div className="section-kicker">FINANCEIRO</div><h2>Saldo por acompanhamento</h2></div></div>
               {data.followups.map((row) => (
                 <div className="procedure-row" key={row.id}>
                   <Hourglass size={18} />
-                  <span className="procedure-info"><strong>{row.offerName}</strong><small>{row.sessionsPerformed}/{row.sessionsTotal} sessões · pago {currency(row.paidCents)} de {currency(row.priceCents)}</small></span>
+                  <span className="procedure-info"><strong>{row.offerName}</strong><small>{row.sessionsPerformed}/{row.sessionsTotal} sessões · pago {currency(row.paidCents ?? 0)} de {currency(row.priceCents)}</small></span>
                   <strong className={row.pendingCents ? 'text-amber-700' : 'text-primary'}>{row.pendingCents ? `Pendente ${currency(row.pendingCents)}` : 'Quitado'}</strong>
                 </div>
               ))}
-            </section>
+            </section>}
           </div>
         </>
       )}

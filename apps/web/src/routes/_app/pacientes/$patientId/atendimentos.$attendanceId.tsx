@@ -12,14 +12,16 @@ import { Textarea } from '@/components/ui/textarea';
 import { dateTime } from '@/lib/format';
 import { patientsQuery, followupsQuery, attendanceQuery, useUpdateAttendance } from '@/lib/queries';
 import { useEntitlements } from '@/lib/entitlements';
+import { useProfessionals } from '@/lib/professionals';
 import type { Attendance } from '@/lib/schemas';
 
-export const Route = createFileRoute('/_app/pacientes/$patientId/atendimentos/$attendanceId')({ component: AttendanceFollowUp });
+export const Route = createFileRoute('/_app/pacientes/$patientId/atendimentos/$attendanceId')({ staticData: { access: 'clinical' }, component: AttendanceFollowUp });
 
 function AttendanceFollowUp() {
   const { patientId, attendanceId } = Route.useParams();
   const attendance = useQuery(attendanceQuery(attendanceId)), patients = useQuery(patientsQuery), followups = useQuery(followupsQuery);
   const { has } = useEntitlements();
+  const { nameOf } = useProfessionals();
   const canUseStandardDetails = has('patient.custom_fields');
   const attendanceFollowupId = attendance.data?.followupId;
   const eventFollowup = attendanceFollowupId
@@ -37,6 +39,7 @@ function AttendanceFollowUp() {
             <Link to="/pacientes/$patientId" params={{ patientId }} className="text-button mb-2"><ArrowLeft size={14} /> {patient?.fullName ?? 'Paciente'}</Link>
             <h2>Detalhes do atendimento</h2>
             {attendance.data && <p className="section-note m-0">{attendance.data.procedureName} · {dateTime(attendance.data.performedAt)}</p>}
+            {attendance.data && <p className="m-0 text-xs text-muted-foreground">{attendance.data.performedByUserId ? `Atendido por ${nameOf(attendance.data.performedByUserId)}` : nameOf(null)}</p>}
           </div>
         </div>
         <QueryError query={attendance} />

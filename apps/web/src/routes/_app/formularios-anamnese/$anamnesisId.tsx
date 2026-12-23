@@ -8,7 +8,7 @@ import { anamnesesQuery, useUpdateAnamnesis } from '@/lib/queries';
 import type { Anamnesis } from '@/lib/schemas';
 import { originLabel, sameSchema } from '@/lib/versions';
 
-export const Route = createFileRoute('/_app/formularios-anamnese/$anamnesisId')({ component: EditAnamnesis });
+export const Route = createFileRoute('/_app/formularios-anamnese/$anamnesisId')({ staticData: { access: 'catalog.write' }, component: EditAnamnesis });
 
 function EditAnamnesis() {
   const { anamnesisId } = Route.useParams();

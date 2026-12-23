@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { AnamnesisFormPage } from '@/components/AnamnesisFormPage';
 import { useCreateAnamnesis } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/formularios-anamnese/nova')({ component: NewAnamnesis });
+export const Route = createFileRoute('/_app/formularios-anamnese/nova')({ staticData: { access: 'catalog.write' }, component: NewAnamnesis });
 
 function NewAnamnesis() {
   const navigate = useNavigate();

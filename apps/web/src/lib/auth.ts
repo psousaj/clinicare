@@ -33,3 +33,32 @@ export async function requestVerificationEmail(email: string) {
   });
   if (!response.ok) throw new Error('Não foi possível reenviar agora. Aguarde e tente novamente.');
 }
+
+/** Pede o link de nova senha. A API responde igual com ou sem conta; erro aqui é só de formato, limite ou serviço. */
+export async function requestPasswordReset(email: string) {
+  const response = await fetch('/api/auth/request-password-reset', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  if (response.ok) return;
+  if (response.status === 400) throw new Error('Informe um e-mail válido.');
+  if (response.status === 429) throw new Error('Muitos pedidos seguidos. Aguarde um pouco e tente novamente.');
+  throw new Error('Não foi possível enviar o pedido agora. Tente novamente.');
+}
+
+/** O link de nova senha não serve mais: vencido, já usado ou incompleto (a API não distingue). */
+export class InvalidResetLinkError extends Error {}
+
+export async function resetPassword(token: string, newPassword: string) {
+  // O token vai no corpo: em caminho ou query ele acabaria nos logs de acesso.
+  const response = await fetch('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ newPassword, token }),
+  });
+  if (response.ok) return;
+  const data = await readAuthError(response);
+  if (data?.code === 'INVALID_TOKEN' || data?.code === 'USER_NOT_FOUND') throw new InvalidResetLinkError();
+  throw new Error(authErrorMessage(data, 'Não foi possível alterar a senha. Tente novamente.'));
+}

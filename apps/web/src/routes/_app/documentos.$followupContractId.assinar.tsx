@@ -40,6 +40,7 @@ type Placement = { pageIndex: number; x: number; y: number; width: number; heigh
 type PreviewEvidence = { idempotencyKey: string; fingerprint: unknown; hash: string | null; stamped: string; placement: Placement };
 
 export const Route = createFileRoute('/_app/documentos/$followupContractId/assinar')({
+  staticData: { access: 'clinic.manage' },
   validateSearch: (search) => searchSchema.parse(search),
   component: RepresentativeSignPage,
 });

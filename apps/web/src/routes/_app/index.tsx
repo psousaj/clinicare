@@ -7,8 +7,10 @@ import { QueryError } from '@/components/QueryState';
 import { dateTime, shortDate } from '@/lib/format';
 import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, attendancesQuery, signaturePendingQuery } from '@/lib/queries';
 import { useEntitlements } from '@/lib/entitlements';
+import { usePermissions } from '@/lib/permissions';
+import { cn } from '@/lib/utils';
 
-export const Route = createFileRoute('/_app/')({ component: Overview });
+export const Route = createFileRoute('/_app/')({ staticData: { access: 'patients.read' }, component: Overview });
 
 function SignatureGroup({ title, description, items }: { title: string; description: string; items: Array<{ participantId: string; title: string; patient: { fullName: string } }> }) {
   if (!items.length) return null;
@@ -16,8 +18,11 @@ function SignatureGroup({ title, description, items }: { title: string; descript
 }
 
 function Overview() {
-  const canSeeDocumentTasks = useEntitlements().has('dashboard.document_tasks');
-  const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), appointments = useQuery(appointmentsQuery), followups = useQuery(followupsQuery), attendances = useQuery(attendancesQuery), signatures = useQuery({ ...signaturePendingQuery, enabled: canSeeDocumentTasks });
+  const { can } = usePermissions();
+  const canSeeClinical = can('clinical');
+  const hasDocumentTasks = useEntitlements().has('dashboard.document_tasks');
+  const canSeeDocumentTasks = hasDocumentTasks && can('documents');
+  const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), appointments = useQuery(appointmentsQuery), followups = useQuery(followupsQuery), attendances = useQuery({ ...attendancesQuery, enabled: canSeeClinical }), signatures = useQuery({ ...signaturePendingQuery, enabled: canSeeDocumentTasks });
   const [query, setQuery] = useState('');
   const patientList = patients.data ?? [], appointmentList = appointments.data ?? [];
   // "Próximas" = apenas agendamentos acionáveis no futuro (planejado/remarcado
@@ -51,8 +56,8 @@ function Overview() {
           </article>
         ))}
       </section>
-      <section className="data-grid">
-        <article className="panel">
+      <section className={cn('data-grid', !canSeeClinical && 'grid-cols-1')}>
+        {canSeeClinical && <article className="panel">
           <div className="panel-header"><div><div className="section-kicker">RELACIONAMENTO</div><h2>Pacientes atendidos recentemente</h2></div></div>
           <label className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar paciente por nome ou telefone" /></label>
           {attendances.isSuccess && recentPatients.length === 0 && <p className="text-sm text-muted-foreground">{query ? 'Nenhum paciente encontrado.' : 'Nenhum atendimento realizado ainda. Os pacientes aparecem aqui depois do primeiro acompanhamento.'}</p>}
@@ -63,7 +68,7 @@ function Overview() {
               <ChevronRight size={16} />
             </Link>
           ))}
-        </article>
+        </article>}
         <article className="panel">
           <div className="panel-header"><div><div className="section-kicker">EXECUÇÃO</div><h2>Próximas sessões</h2></div><Link className="text-button" to="/agenda">Abrir agenda</Link></div>
           {upcomingSessions.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma sessão futura agendada.</p>}

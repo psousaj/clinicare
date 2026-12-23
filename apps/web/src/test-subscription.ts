@@ -1,5 +1,5 @@
 // Respostas de `GET /api/saas/subscription` para os testes, com as funcionalidades coerentes com a matriz
-// dos planos da migration 0037 mais `contracts.editor` (Standard e Pró, migration 0043).
+// dos planos da migration 0037 mais `contracts.editor` e `team.members` (Standard e Pró, migrations 0043 e 0044).
 const free = [
   'dashboard.upcoming_sessions', 'dashboard.recent_patients', 'patients.crud', 'attendances.single_sessions', 'appointments.single_sessions',
   'catalog.single_procedures', 'anamnesis.in_clinic', 'finance.single_session_payments', 'contracts.docx_import', 'documents.historical_read',
@@ -8,7 +8,7 @@ const free = [
 const standard = [
   ...free, 'dashboard.document_tasks', 'patient.session_photos', 'patient.custom_fields', 'followups', 'appointments.followup_sessions',
   'catalog.combos', 'catalog.clinical_plans', 'anamnesis.public_links', 'contracts.generation', 'contracts.patient_signatures', 'finance.followups',
-  'contracts.editor',
+  'contracts.editor', 'team.members',
 ];
 const pro = [...standard, 'events', 'patient.relationship_indicators', 'signatures.govbr'];
 

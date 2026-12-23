@@ -8,6 +8,7 @@ import { paragraph, testDocx } from './components/contract-editor/test-docx';
 import { CONTRACT_VARIABLES } from './components/contract-editor/variables';
 import { sha256Hex } from './lib/sha256';
 import { createAppRouter, createQueryClient } from './router';
+import { accountFor, rolePermissions } from './test-session';
 import { planEntitlements, subscriptionFor } from './test-subscription';
 
 // O editor Eigenpal real não roda no jsdom: o componente lazy vira um stub que expõe a mesma API.
@@ -55,6 +56,7 @@ beforeEach(async () => {
   routes = {
     'GET /api/auth/get-session': () => ({ user: { id: 'u1', tenantId: 't1' } }),
     'GET /api/account/state': () => ({ kind: 'clinic' }),
+    'GET /api/auth/me': () => accountFor('admin'),
     'GET /api/saas/subscription': () => (subscriptionFor('pro')),
     'GET /api/patients': () => [marina],
   };
@@ -971,7 +973,7 @@ describe('Anamnesis edit and versions', () => {
     expect(within(preview).getByText(/equipe da clínica a conhecer seu histórico/)).toBeInTheDocument();
     expect(within(preview).getByText('Campo 1')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
-    await user.click(within(preview).getByRole('button', { name: /fechar/i }));
+    await user.click(within(preview).getByRole('button', { name: 'Fechar' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /pré-visualização/i })).not.toBeInTheDocument());
   });
 
@@ -1934,7 +1936,7 @@ describe('Configurações', () => {
   it('requests email confirmation and changes the password from account settings', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'declined' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     routes['POST /api/auth/change-email'] = () => ({ email: 'nova@example.com', status: 'verification-sent' });
@@ -1962,7 +1964,7 @@ describe('Configurações', () => {
   it('tells the user when the new login email was confirmed', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'nova@example.com', initialPasswordChoice: 'declined' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     renderAt('/configuracoes?tab=account&emailChange=done');
@@ -1972,7 +1974,7 @@ describe('Configurações', () => {
   it('tells the user when the email confirmation link expired', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'declined' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     renderAt('/configuracoes?tab=account&emailChange=done&error=TOKEN_EXPIRED');
@@ -1983,7 +1985,7 @@ describe('Configurações', () => {
     let choice = 'pending';
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: choice },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['POST /api/auth/initial-password-choice'] = (init) => {
       choice = (JSON.parse(init?.body as string) as { choice: string }).choice;
@@ -2002,7 +2004,7 @@ describe('Configurações', () => {
   it('takes an administrator who accepts the password suggestion directly to the password form', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'pending' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     routes['POST /api/auth/initial-password-choice'] = () => ({ choice: 'accepted' });
@@ -2046,7 +2048,7 @@ describe('Documentos', () => {
 
 describe('Conta', () => {
   it('shows the logged user and clinic in the sidebar', async () => {
-    routes['GET /api/auth/me'] = () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Essenza' } });
+    routes['GET /api/auth/me'] = () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin });
     routes['GET /api/auth/professional-profile'] = () => ({ id: 'prof1', userId: 'u1', registrationType: 'CRM', registrationNumber: '123456', registrationState: 'SP', active: true });
     renderAt('/');
     expect((await screen.findAllByText('Dra. Paula')).length).toBeGreaterThanOrEqual(1);

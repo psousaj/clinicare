@@ -1,13 +1,16 @@
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { FormEvent, useState } from 'react';
 import { AuthField, AuthShell, PasswordField } from '@/components/auth/AuthShell';
 import { Button } from '@/components/ui/button';
+import { takeInvitationFor } from '@/lib/pendingInvitation';
 import { authErrorMessage, linkErrorMessages, readAuthError, requestVerificationEmail } from '@/lib/auth';
 
 export const Route = createFileRoute('/login')({ component: LoginPage });
 
 function LoginPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const searchParams = new URLSearchParams(window.location.search);
   const emailWasVerified = searchParams.get('verified') === '1';
   const linkError = linkErrorMessages[searchParams.get('error') ?? ''] ?? null;
@@ -35,6 +38,13 @@ function LoginPage() {
           return;
         }
         throw new Error(authErrorMessage(data, 'E-mail ou senha inválidos.'));
+      }
+      // Outra pessoa pode ter usado esta aba e perdido a sessão sem sair: nada dela pode sobrar em memória.
+      queryClient.clear();
+      const invitation = takeInvitationFor(email);
+      if (invitation) {
+        await navigate({ to: '/convite/$token', params: { token: invitation }, replace: true });
+        return;
       }
       const stateResponse = await fetch('/api/account/state', { credentials: 'include' });
       const state = stateResponse.ok ? await stateResponse.json() as { kind?: string } : null;
@@ -72,9 +82,10 @@ function LoginPage() {
       footer={<>Ainda não tem conta? <Link to="/cadastro" className="font-medium text-primary underline-offset-4 hover:underline">Criar conta grátis</Link></>}
     >
       <form onSubmit={submit} className="grid gap-5">
-        {emailWasVerified && !linkError && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">E-mail confirmado. Entre para continuar o cadastro da sua clínica.</p>}
+        {emailWasVerified && !linkError && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">E-mail confirmado. Entre para continuar.</p>}
         <AuthField label="E-mail" id="login-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" />
         <PasswordField id="login-password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" />
+        <Link to="/esqueci-senha" className="-mt-2 justify-self-start text-sm font-medium text-primary underline-offset-4 hover:underline">Esqueci minha senha</Link>
         {confirmationPending && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">Confira sua caixa de entrada para confirmar o e-mail. Você pode pedir um novo link abaixo.</p>}
         {resentTo && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">Enviamos um novo link para {resentTo}. Ele expira em 24 horas.</p>}
         {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}

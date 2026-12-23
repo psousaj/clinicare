@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { EditPatientDialog } from '@/components/EditPatientDialog';
 import { FollowupCard } from '@/components/FollowupCard';
 import { StatusBadge } from '@/components/StatusBadge';
+import { ReceptionPatientDetails } from '@/components/ReceptionPatientDetails';
 import { AppointmentDialog, NewFollowupDialog, StandaloneAttendanceDialog } from '@/components/dialogs';
 import { ContractSummary } from '@/components/ContractSummary';
 import { PatientTimeline } from '@/components/PatientTimeline';
@@ -13,15 +14,20 @@ import { StandaloneAnamnesisPanel } from '@/components/StandaloneAnamnesisPanel'
 import { QueryError } from '@/components/QueryState';
 import { Button } from '@/components/ui/button';
 import { dateTime } from '@/lib/format';
-import { eventsQuery, followupsQuery, combosQuery, patientHistoryQuery, patientsQuery, plansQuery, proceduresQuery, saasSubscriptionQuery } from '@/lib/queries';
+import { eventsQuery, followupsQuery, combosQuery, patientHistoryQuery, patientQuery, patientsQuery, plansQuery, proceduresQuery, saasSubscriptionQuery } from '@/lib/queries';
 import { useEntitlements } from '@/lib/entitlements';
+import { usePermissions } from '@/lib/permissions';
 import type { Followup } from '@/lib/schemas';
 
-export const Route = createFileRoute('/_app/pacientes/$patientId/')({ component: PatientDetail });
+export const Route = createFileRoute('/_app/pacientes/$patientId/')({ staticData: { access: 'patients.read' }, component: PatientDetail });
 
 function PatientDetail() {
   const { patientId } = Route.useParams();
-  const history = useQuery(patientHistoryQuery(patientId)),
+  const { can } = usePermissions();
+  const canSeeClinical = can('clinical'), canManageClinic = can('clinic.manage');
+  // O histórico é dado clínico (403 para a recepção), que recebe o cadastro por outra rota, sem as observações.
+  const history = useQuery({ ...patientHistoryQuery(patientId), enabled: canSeeClinical }),
+    record = useQuery({ ...patientQuery(patientId), enabled: !canSeeClinical }),
     followups = useQuery({
       ...followupsQuery,
       // Enquanto algum contrato estiver gerando em background, atualiza a lista
@@ -31,19 +37,20 @@ function PatientDetail() {
         return data?.some((followup) => followup.contracts.some((contract) => contract.status === 'generating')) ? 4000 : false;
       },
     });
-  const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), combos = useQuery(combosQuery), plans = useQuery(plansQuery);
+  const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), combos = useQuery({ ...combosQuery, enabled: canSeeClinical }), plans = useQuery({ ...plansQuery, enabled: canSeeClinical });
   const subscription = useQuery(saasSubscriptionQuery);
   const { has } = useEntitlements();
   const canUsePhotos = has('patient.session_photos');
   const canUseEvents = has('events');
   const canSeeRelationshipIndicators = has('patient.relationship_indicators');
-  const events = useQuery({ ...eventsQuery, enabled: canUseEvents });
+  const events = useQuery({ ...eventsQuery, enabled: canUseEvents && canSeeClinical });
   const [dialog, setDialog] = useState<'edit' | 'followup' | 'standalone' | 'appointment' | null>(null);
   const allFollowups = (followups.data ?? []).filter((followup) => followup.patientId === patientId);
   const patientFollowups = allFollowups.filter((followup) => followup.offerType !== 'procedure');
   const standaloneCharges = allFollowups.filter((followup) => followup.offerType === 'procedure');
 
-  const patient = history.data?.patient;
+  const source = canSeeClinical ? history : record;
+  const patient = canSeeClinical ? history.data?.patient : record.data;
   const upcoming = (history.data?.pending ?? []).filter((entry) => entry.type === 'appointment');
   const attendances = (history.data?.events ?? []).filter((entry) => entry.type === 'attendance' && entry.details?.id);
   const standaloneAnamneses = (history.data?.events ?? [])
@@ -71,24 +78,27 @@ function PatientDetail() {
           <div>
             <Link to="/pacientes" className="text-button mb-2"><ArrowLeft size={14} /> Pacientes</Link>
             <h2>{patient?.fullName ?? 'Paciente'}</h2>
-            <p className="section-note m-0">{[patient?.phone, patient?.email].filter(Boolean).join(' · ') || (history.isSuccess ? 'Sem contato' : '')}</p>
+            <p className="m-0 text-xs text-muted-foreground">{[patient?.phone, patient?.email].filter(Boolean).join(' · ') || (source.isSuccess ? 'Sem contato' : '')}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => setDialog('edit')} disabled={!patient}><Pencil /> Editar paciente</Button>
+            {canSeeClinical && <>
             {subscription.isPending
               ? <span role="status" className="text-sm text-muted-foreground">Verificando recursos do plano…</span>
               : subscription.isError && subscription.data === undefined
                 ? <span role="alert" className="text-sm text-destructive">Não foi possível verificar os recursos do plano.</span>
                 : canSeeRelationshipIndicators
               ? <Button variant="outline" asChild><Link to="/pacientes/$patientId/relacionamento" params={{ patientId }}><ChartNoAxesCombined /> Relacionamento</Link></Button>
-              : <Button variant="outline" asChild><Link to="/planos-saas"><ChartNoAxesCombined /> Relacionamento · Pró</Link></Button>}
+              : canManageClinic && <Button variant="outline" asChild><Link to="/planos-saas"><ChartNoAxesCombined /> Relacionamento · Pró</Link></Button>}
             <Button variant="outline" onClick={() => setDialog('standalone')}><Sparkles /> Atendimento avulso</Button>
             <Button variant="outline" onClick={() => setDialog('followup')}><ClipboardPlus /> Novo acompanhamento</Button>
+            </>}
             <Button onClick={() => setDialog('appointment')}><CalendarPlus /> Novo agendamento</Button>
           </div>
         </div>
-        <QueryError query={history} />
+        <QueryError query={source} />
       </section>
+      {!canSeeClinical && record.data && <><QueryError query={followups} /><ReceptionPatientDetails patientId={patientId} followups={allFollowups} loaded={followups.isSuccess} /></>}
       {history.data && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <div className="grid gap-4">

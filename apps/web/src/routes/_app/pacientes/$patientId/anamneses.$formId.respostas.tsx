@@ -6,7 +6,7 @@ import { SchemaForm } from '@/components/SchemaForm';
 import { dateTime } from '@/lib/format';
 import { appliedAnamnesisQuery, patientsQuery } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/pacientes/$patientId/anamneses/$formId/respostas')({ component: AnamnesisAnswers });
+export const Route = createFileRoute('/_app/pacientes/$patientId/anamneses/$formId/respostas')({ staticData: { access: 'clinical' }, component: AnamnesisAnswers });
 
 // Leitura das respostas de uma anamnese já enviada (mesmo formulário, travado).
 function AnamnesisAnswers() {

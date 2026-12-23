@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { saasPlansQuery, saasSubscriptionQuery, useRequestSaasPlan, useWithdrawSaasPlanRequest } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/planos-saas')({
+  staticData: { access: 'clinic.manage' },
   component: () => <SaasPlansPage />,
 });
 
@@ -36,12 +37,14 @@ const capabilityNames: Record<string, string> = {
   'catalog.combos': 'Combos',
   'catalog.clinical_plans': 'Planos clínicos',
   'anamnesis.public_links': 'Anamnese por link',
+  'contracts.editor': 'Editor visual de contratos',
   'contracts.generation': 'Geração de contratos com dados do paciente',
   'contracts.patient_signatures': 'Assinaturas eletrônicas pelo app',
   'finance.followups': 'Financeiro consolidado de acompanhamentos',
   events: 'Procedimentos do evento e inscrições',
   'patient.relationship_indicators': 'Indicadores de relacionamento por paciente',
   'signatures.govbr': 'Assinaturas externas GOV.BR',
+  'team.members': 'Equipe com acessos separados',
 };
 
 const formatPrice = (plan: { id: PlanId; priceCents: number | null; billingInterval: 'month' | 'year' | null }) => {

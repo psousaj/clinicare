@@ -46,16 +46,16 @@ export function AuthField({ label, id, hint, className, ...props }: { label: str
   );
 }
 
-export function PasswordField({ id, hint, ...props }: { id: string; hint?: string } & Omit<React.ComponentProps<typeof Input>, 'type' | 'id'>) {
+export function PasswordField({ id, hint, label = 'Senha', ...props }: { id: string; hint?: string; label?: string } & Omit<React.ComponentProps<typeof Input>, 'type' | 'id'>) {
   const [shown, setShown] = useState(false);
   return (
     <div className="grid gap-2">
-      <Label htmlFor={id}>Senha</Label>
+      <Label htmlFor={id}>{label}</Label>
       <div className="relative">
         <Input id={id} type={shown ? 'text' : 'password'} className="h-11 pr-11" aria-describedby={hint ? `${id}-hint` : undefined} {...props} />
         <button
           type="button"
-          aria-label={shown ? 'Ocultar senha' : 'Mostrar senha'}
+          aria-label={`${shown ? 'Ocultar' : 'Mostrar'} ${label.toLowerCase()}`}
           aria-pressed={shown}
           onClick={() => setShown((value) => !value)}
           className="absolute inset-y-0 right-0 grid w-11 cursor-pointer place-items-center rounded-r-lg border-0 bg-transparent text-[#5b6862] transition-colors duration-150 ease-out hover:text-[#25312d] focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"

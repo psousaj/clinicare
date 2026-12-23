@@ -6,11 +6,13 @@ import { PaymentDialog } from '@/components/dialogs';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { currency } from '@/lib/format';
+import { followupBalance } from '@/lib/payments';
+import { usePermissions } from '@/lib/permissions';
 import { patientsQuery, followupsQuery } from '@/lib/queries';
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
 import type { Followup } from '@/lib/schemas';
 
-export const Route = createFileRoute('/_app/financeiro')({ component: Finance });
+export const Route = createFileRoute('/_app/financeiro')({ staticData: { access: 'payments' }, component: Finance });
 
 function Finance() {
   const followups = useQuery(followupsQuery), patients = useQuery(patientsQuery);
@@ -18,9 +20,11 @@ function Finance() {
   const [paymentFollowup, setPaymentFollowup] = useState<Followup | null>(null);
   const [filter, setFilter] = useState<'all' | 'pending' | 'paid'>('all');
   const patientList = patients.data ?? [];
-  const entries = followups.data ?? [];
-  const received = (entry: Followup) => entry.payments.reduce((sum, payment) => sum + payment.amountCents, 0);
-  const balance = (entry: Followup) => Math.max(entry.priceCents - received(entry), 0);
+  const canStartFollowup = usePermissions().can('clinical');
+  // Sem os pagamentos na resposta não há saldo a calcular: a linha não entra nem na lista nem nos totais.
+  const entries = (followups.data ?? []).filter((entry) => followupBalance(entry) !== null);
+  const received = (entry: Followup) => followupBalance(entry)?.received ?? 0;
+  const balance = (entry: Followup) => followupBalance(entry)?.due ?? 0;
   const totalReceived = entries.reduce((sum, entry) => sum + received(entry), 0);
   const totalBalance = entries.reduce((sum, entry) => sum + balance(entry), 0);
   const openEntries = entries.filter((entry) => balance(entry) > 0).length;
@@ -34,7 +38,7 @@ function Finance() {
         <FinanceSummary label="A receber" amount={currency(totalBalance)} detail="Saldo pendente nos acompanhamentos" tone={totalBalance ? 'text-amber-700' : 'text-primary'} />
         <FinanceSummary label="Em aberto" amount={String(openEntries)} detail="Acompanhamentos com saldo" tone="text-foreground" />
       </div>}
-      {followups.isSuccess && entries.length === 0 && <p className="text-sm text-muted-foreground">Nenhum acompanhamento iniciado. Inicie um acompanhamento pela ficha do paciente para acompanhar pagamentos e saldos.</p>}
+      {followups.isSuccess && entries.length === 0 && <p className="text-sm text-muted-foreground">{canStartFollowup ? 'Nenhum acompanhamento iniciado. Inicie um acompanhamento pela ficha do paciente para acompanhar pagamentos e saldos.' : 'Nenhum acompanhamento iniciado. Os pagamentos aparecem aqui quando quem atende iniciar um acompanhamento.'}</p>}
       {followups.isPending && <p className="text-sm text-muted-foreground">Carregando acompanhamentos…</p>}
       {followups.isSuccess && <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Filtrar financeiro">
         {([['all', `Todos (${entries.length})`], ['pending', `Pendentes (${openEntries})`], ['paid', `Pagos (${entries.length - openEntries})`]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)} className={`rounded-full border px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${filter === value ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-white text-foreground hover:bg-muted'}`}>{label}</button>)}

@@ -7,7 +7,7 @@ import { SchemaForm } from '@/components/SchemaForm';
 import { Button } from '@/components/ui/button';
 import { patientHistoryQuery, patientsQuery, useAnswerAnamnesis } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/pacientes/$patientId/anamneses/$formId')({ component: FillAnamnesis });
+export const Route = createFileRoute('/_app/pacientes/$patientId/anamneses/$formId')({ staticData: { access: 'clinical' }, component: FillAnamnesis });
 
 function FillAnamnesis() {
   const { patientId, formId } = Route.useParams();

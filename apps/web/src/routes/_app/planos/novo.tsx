@@ -19,7 +19,7 @@ import { anamnesesQuery, combosQuery, contractsQuery, plansQuery, proceduresQuer
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import type { Anamnesis, Combo, Procedure } from '@/lib/schemas';
 
-export const Route = createFileRoute('/_app/planos/novo')({ validateSearch: z.object({ planId: z.string().optional() }), component: NewPlan });
+export const Route = createFileRoute('/_app/planos/novo')({ staticData: { access: 'catalog.write' }, validateSearch: z.object({ planId: z.string().optional() }), component: NewPlan });
 
 function toggle(list: string[], id: string, on: boolean) {
   return on ? [...list.filter((item) => item !== id), id] : list.filter((item) => item !== id);

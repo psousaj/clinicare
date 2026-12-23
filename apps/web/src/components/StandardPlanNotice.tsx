@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { PlansLink } from '@/components/PlansLink';
 import { FEATURE_UNAVAILABLE_TEXT, FEATURE_UNKNOWN_TEXT, useFeatureNotice } from '@/lib/entitlements';
 
 const DEFAULT_UPSELL = 'Combos, planos clínicos e acompanhamentos estão disponíveis no Standard.';
@@ -23,7 +23,7 @@ export function StandardPlanNotice({ feature = 'followups', upsell = DEFAULT_UPS
   return (
     <p role="note" className="rounded-lg border border-border bg-muted p-3 text-sm">
       {upsell}{' '}
-      <Link className="underline" to="/planos-saas">Conheça os planos</Link>
+      <PlansLink />
     </p>
   );
 }

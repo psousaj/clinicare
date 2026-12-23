@@ -10,11 +10,13 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { currency, type Tone } from '@/lib/format';
 import { useEntitlements } from '@/lib/entitlements';
+import { usePermissions } from '@/lib/permissions';
 import { anamnesesQuery, combosQuery, proceduresQuery, useUpdateCombo, useUpdateProcedure } from '@/lib/queries';
 import type { Combo } from '@/lib/schemas';
 import { cn } from '@/lib/utils';
 
 export const Route = createFileRoute('/_app/procedimentos/')({
+  staticData: { access: 'catalog.read' },
   validateSearch: z.object({
     aba: z.enum(['procedimentos', 'combos']).catch('procedimentos'),
     q: z.string().optional().catch(undefined),
@@ -48,7 +50,9 @@ function Catalog() {
   }, []);
   const navigate = useNavigate({ from: Route.fullPath });
   const procedures = useQuery(proceduresQuery), combos = useQuery(combosQuery), anamneses = useQuery(anamnesesQuery);
-  const canManageCombos = useEntitlements().has('catalog.combos');
+  const hasCombos = useEntitlements().has('catalog.combos');
+  const canEdit = usePermissions().can('catalog.write');
+  const canManageCombos = canEdit && hasCombos;
   const updateProcedure = useUpdateProcedure(), updateCombo = useUpdateCombo();
   const procedureList = procedures.data ?? [], comboList = combos.data ?? [];
   const setSearch = (patch: Partial<{ aba: typeof aba; q: string | undefined; status: typeof status }>) => navigate({ search: (current) => ({ ...current, ...patch }), replace: true });
@@ -84,7 +88,7 @@ function Catalog() {
         <div className="panel-header">
           <div><div className="section-kicker">CATÁLOGO</div><h2>Ofertas da clínica</h2></div>
           {aba === 'procedimentos'
-            ? <Button asChild className="max-md:w-full"><Link to="/procedimentos/novo"><Plus /> Novo procedimento</Link></Button>
+            ? canEdit && <Button asChild className="max-md:w-full"><Link to="/procedimentos/novo"><Plus /> Novo procedimento</Link></Button>
             : canManageCombos && <Button asChild className="max-md:w-full"><Link to="/procedimentos/combos/novo"><Plus /> Novo combo</Link></Button>}
         </div>
         <div className="mb-3 flex flex-wrap items-center gap-3 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto]">
@@ -106,7 +110,7 @@ function Catalog() {
           </div>
         </div>
         <QueryError query={aba === 'procedimentos' ? procedures : combos} />
-        {aba === 'combos' && !canManageCombos && <StandardPlanNotice feature="catalog.combos" />}
+        {aba === 'combos' && !hasCombos && <StandardPlanNotice feature="catalog.combos" />}
         {aba === 'procedimentos' ? (
           <div className="overflow-x-auto">
             {!isMobile && <table className="w-full border-collapse text-sm">
@@ -115,7 +119,7 @@ function Catalog() {
                 {shownProcedures.map((procedure) => (
                   <tr key={procedure.id} className={cn('border-b border-border transition-colors duration-150 hover:bg-muted/40', procedure.active === false && 'opacity-70')}>
                     <td className={td}>
-                      <Link to="/procedimentos/$procedureId" params={{ procedureId: procedure.id }} className="font-semibold text-foreground no-underline hover:text-primary">{procedure.name}</Link>
+                      {canEdit ? <Link to="/procedimentos/$procedureId" params={{ procedureId: procedure.id }} className="font-semibold text-foreground no-underline hover:text-primary">{procedure.name}</Link> : <span className="font-semibold text-foreground">{procedure.name}</span>}
                       {procedure.description && <div className="max-w-xs truncate text-xs text-muted-foreground">{procedure.description}</div>}
                     </td>
                     <td className={td}><StatusBadge tone={procedure.standalone === false ? 'warning' : 'neutral'}>{procedure.standalone === false ? 'Só combo/plano' : 'Avulso'}</StatusBadge></td>
@@ -124,8 +128,8 @@ function Catalog() {
                     <td className={cn(td, 'text-right font-semibold')}>{currency(procedure.priceCents)}</td>
                     <td className={td}><StatusBadge tone={procedure.active === false ? 'neutral' : 'success'}>{procedure.active === false ? 'Inativo' : 'Ativo'}</StatusBadge></td>
                     <td className={cn(td, 'text-right whitespace-nowrap')}>
-                      <Button variant="ghost" size="sm" asChild><Link to="/procedimentos/$procedureId" params={{ procedureId: procedure.id }} aria-label={`Editar ${procedure.name}`}><Pencil /> Editar</Link></Button>
-                      <Button variant="ghost" size="sm" className="bg-transparent hover:bg-muted" disabled={updateProcedure.isPending} onClick={() => updateProcedure.mutate({ id: procedure.id, active: procedure.active === false })}>{procedure.active === false ? 'Ativar' : 'Desativar'}</Button>
+                      {canEdit && <><Button variant="ghost" size="sm" asChild><Link to="/procedimentos/$procedureId" params={{ procedureId: procedure.id }} aria-label={`Editar ${procedure.name}`}><Pencil /> Editar</Link></Button>
+                      <Button variant="ghost" size="sm" className="bg-transparent hover:bg-muted" disabled={updateProcedure.isPending} onClick={() => updateProcedure.mutate({ id: procedure.id, active: procedure.active === false })}>{procedure.active === false ? 'Ativar' : 'Desativar'}</Button></>}
                     </td>
                   </tr>
                 ))}
@@ -136,7 +140,7 @@ function Catalog() {
                 <li key={procedure.id} className={cn('grid gap-3 rounded-xl border border-border bg-card p-4', procedure.active === false && 'opacity-70')}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <Link to="/procedimentos/$procedureId" params={{ procedureId: procedure.id }} className="block break-words font-semibold text-foreground no-underline">{procedure.name}</Link>
+                      {canEdit ? <Link to="/procedimentos/$procedureId" params={{ procedureId: procedure.id }} className="block break-words font-semibold text-foreground no-underline">{procedure.name}</Link> : <span className="block break-words font-semibold text-foreground">{procedure.name}</span>}
                       {procedure.description && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{procedure.description}</p>}
                     </div>
                     <StatusBadge tone={procedure.active === false ? 'neutral' : 'success'}>{procedure.active === false ? 'Inativo' : 'Ativo'}</StatusBadge>
@@ -147,10 +151,10 @@ function Catalog() {
                     {formsFor(procedure.id) > 0 && <span>{formsFor(procedure.id)} anamnese(s)</span>}
                     <span className="ml-auto text-base font-semibold tabular-nums text-foreground">{currency(procedure.priceCents)}</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
+                  {canEdit && <div className="grid grid-cols-2 gap-2">
                     <Button variant="outline" asChild><Link to="/procedimentos/$procedureId" params={{ procedureId: procedure.id }} aria-label={`Editar ${procedure.name}`}><Pencil /> Editar</Link></Button>
                     <Button variant="outline" disabled={updateProcedure.isPending} onClick={() => updateProcedure.mutate({ id: procedure.id, active: procedure.active === false })}>{procedure.active === false ? 'Ativar' : 'Desativar'}</Button>
-                  </div>
+                  </div>}
                 </li>
               ))}
             </ul>}
@@ -168,7 +172,7 @@ function Catalog() {
                   return (
                     <tr key={combo.id} className={cn('border-b border-border transition-colors duration-150 hover:bg-muted/40', combo.active === false && 'opacity-70')}>
                       <td className={td}>
-                        <Link to="/procedimentos/combos/$comboId" params={{ comboId: combo.id }} className="font-semibold text-foreground no-underline hover:text-primary">{combo.name}</Link>
+                        {canEdit ? <Link to="/procedimentos/combos/$comboId" params={{ comboId: combo.id }} className="font-semibold text-foreground no-underline hover:text-primary">{combo.name}</Link> : <span className="font-semibold text-foreground">{combo.name}</span>}
                         {combo.description && <div className="max-w-xs truncate text-xs text-muted-foreground">{combo.description}</div>}
                       </td>
                       <td className={td}>
@@ -197,7 +201,7 @@ function Catalog() {
                   <li key={combo.id} className={cn('grid gap-3 rounded-xl border border-border bg-card p-4', combo.active === false && 'opacity-70')}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <Link to="/procedimentos/combos/$comboId" params={{ comboId: combo.id }} className="block break-words font-semibold text-foreground no-underline">{combo.name}</Link>
+                        {canEdit ? <Link to="/procedimentos/combos/$comboId" params={{ comboId: combo.id }} className="block break-words font-semibold text-foreground no-underline">{combo.name}</Link> : <span className="block break-words font-semibold text-foreground">{combo.name}</span>}
                         {combo.description && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{combo.description}</p>}
                       </div>
                       <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
@@ -211,10 +215,10 @@ function Catalog() {
                         {combo.promotionalPriceCents != null ? <><span className="mr-2 text-xs font-normal text-muted-foreground line-through">{currency(combo.priceCents)}</span>{currency(combo.promotionalPriceCents)}</> : currency(combo.priceCents)}
                       </span>
                     </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      {canManageCombos && <><Button variant="outline" asChild><Link to="/procedimentos/combos/$comboId" params={{ comboId: combo.id }} aria-label={`Editar ${combo.name}`}><Pencil /> Editar</Link></Button>
-                      <Button variant="outline" disabled={updateCombo.isPending} onClick={() => updateCombo.mutate({ id: combo.id, active: combo.active === false })}>{combo.active === false ? 'Ativar' : 'Desativar'}</Button></>}
-                    </div>
+                    {canManageCombos && <div className="grid grid-cols-2 gap-2">
+                      <Button variant="outline" asChild><Link to="/procedimentos/combos/$comboId" params={{ comboId: combo.id }} aria-label={`Editar ${combo.name}`}><Pencil /> Editar</Link></Button>
+                      <Button variant="outline" disabled={updateCombo.isPending} onClick={() => updateCombo.mutate({ id: combo.id, active: combo.active === false })}>{combo.active === false ? 'Ativar' : 'Desativar'}</Button>
+                    </div>}
                   </li>
                 );
               })}

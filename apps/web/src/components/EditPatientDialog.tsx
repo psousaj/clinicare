@@ -2,11 +2,14 @@ import { FormDialog, Field } from '@/components/FormDialog';
 import { CpfField } from '@/components/CpfField';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { ClinicalNotesNotice } from '@/components/ClinicalNotesNotice';
+import { usePermissions } from '@/lib/permissions';
 import { useUpdatePatient } from '@/lib/queries';
 import type { Patient } from '@/lib/schemas';
 
 export function EditPatientDialog({ open, onOpenChange, patient }: { open: boolean; onOpenChange: (open: boolean) => void; patient: Patient }) {
   const update = useUpdatePatient(patient.id);
+  const canSeeNotes = usePermissions().can('clinical');
 
   return (
     <FormDialog
@@ -21,7 +24,8 @@ export function EditPatientDialog({ open, onOpenChange, patient }: { open: boole
         phone: String(form.get('phone') ?? '').trim() || null,
         cpf: String(form.get('cpf') ?? '').trim() || null,
         birthDate: String(form.get('birthDate') ?? '') || null,
-        notes: String(form.get('notes') ?? '').trim() || null,
+        // Sem ver as observações, enviá-las vazias apagaria o que outra pessoa registrou.
+        ...(canSeeNotes && { notes: String(form.get('notes') ?? '').trim() || null }),
       })}
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -30,10 +34,12 @@ export function EditPatientDialog({ open, onOpenChange, patient }: { open: boole
         <Field label="E-mail" name="email" type="email" defaultValue={patient.email ?? ''} />
         <Field label="Telefone" name="phone" type="tel" defaultValue={patient.phone ?? ''} />
         <CpfField defaultValue={patient.cpf ?? ''} />
-        <Label className="flex-col items-stretch gap-1.5 sm:col-span-2">
-          Observações
-          <Textarea name="notes" defaultValue={patient.notes ?? ''} />
-        </Label>
+        {canSeeNotes ? (
+          <Label className="flex-col items-stretch gap-1.5 sm:col-span-2">
+            Observações
+            <Textarea name="notes" defaultValue={patient.notes ?? ''} />
+          </Label>
+        ) : <ClinicalNotesNotice existing />}
       </div>
     </FormDialog>
   );

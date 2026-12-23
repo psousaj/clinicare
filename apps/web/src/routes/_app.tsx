@@ -1,72 +1,90 @@
-import { createFileRoute, Link, Outlet, redirect, useNavigate, useRouterState } from '@tanstack/react-router';
+import { createFileRoute, Link, Outlet, redirect, useMatches, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Layers, LayoutDashboard, LogOut, PartyPopper, Plus, Settings2, Sparkles, UsersRound, WalletCards, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { BlockedAccess, type BlockedState } from '@/components/BlockedAccess';
+import { NoAccess } from '@/components/NoAccess';
+import { QueryError } from '@/components/QueryState';
 import { QuickActions } from '@/components/QuickActions';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { onAccessBlocked, onPermissionRequired } from '@/lib/api';
 import { useEntitlements, useSaasSubscriptionPolling } from '@/lib/entitlements';
+import { usePermissions, type AccessRequirement } from '@/lib/permissions';
+import { useSignOut } from '@/lib/session';
 import { accountQuery, professionalProfileQuery, saasSubscriptionQuery, useUpdateInitialPasswordChoice } from '@/lib/queries';
 
 const navigation = [
-  { to: '/', label: 'Visão geral', title: 'Sua clínica, em um só lugar.', icon: LayoutDashboard },
-  { to: '/pacientes', label: 'Pacientes', title: 'Pacientes', icon: UsersRound },
-  { to: '/agenda', label: 'Agenda', title: 'Agenda semanal', icon: CalendarDays },
-  { to: '/procedimentos', label: 'Procedimentos', title: 'Procedimentos e combos', icon: Sparkles },
-  { to: '/planos', label: 'Planos', title: 'Planos', icon: Layers },
-  { to: '/eventos', label: 'Eventos', title: 'Eventos da clínica', icon: PartyPopper },
-  { to: '/formularios-anamnese', label: 'Formulários de anamnese', title: 'Formulários de anamnese', icon: ClipboardList },
-  { to: '/contratos', label: 'Contratos', title: 'Contratos da clínica', icon: FileText },
-  { to: '/documentos', label: 'Documentos', title: 'Assinaturas do representante', icon: FileSignature },
-  { to: '/financeiro', label: 'Financeiro', title: 'Acompanhamentos e pagamentos', icon: WalletCards },
-  { to: '/planos-saas', label: 'Planos Clínicare', title: 'Assinatura e planos', icon: BadgeCheck },
-] as const;
-const mobileNavigation = [navigation[0], navigation[1], navigation[2], navigation[8]] as const;
-const settingsEntry = { to: '/configuracoes', label: 'Configurações', title: 'Registro profissional e preferências da conta.' } as const;
+  { to: '/', label: 'Visão geral', title: 'Sua clínica, em um só lugar.', icon: LayoutDashboard, access: 'patients.read' },
+  { to: '/pacientes', label: 'Pacientes', title: 'Pacientes', icon: UsersRound, access: 'patients.read' },
+  { to: '/agenda', label: 'Agenda', title: 'Agenda semanal', icon: CalendarDays, access: 'schedule' },
+  { to: '/procedimentos', label: 'Procedimentos', title: 'Procedimentos e combos', icon: Sparkles, access: 'catalog.read' },
+  { to: '/planos', label: 'Planos', title: 'Planos', icon: Layers, access: 'catalog.read' },
+  { to: '/eventos', label: 'Eventos', title: 'Eventos da clínica', icon: PartyPopper, access: 'catalog.read' },
+  { to: '/formularios-anamnese', label: 'Formulários de anamnese', title: 'Formulários de anamnese', icon: ClipboardList, access: 'catalog.read' },
+  { to: '/contratos', label: 'Contratos', title: 'Contratos da clínica', icon: FileText, access: 'catalog.read' },
+  { to: '/documentos', label: 'Documentos', title: 'Assinaturas do representante', icon: FileSignature, access: 'documents' },
+  { to: '/financeiro', label: 'Financeiro', title: 'Acompanhamentos e pagamentos', icon: WalletCards, access: 'payments' },
+  { to: '/planos-saas', label: 'Planos Clínicare', title: 'Assinatura e planos', icon: BadgeCheck, access: 'clinic.manage' },
+] as const satisfies ReadonlyArray<{ to: string; label: string; title: string; icon: unknown; access: AccessRequirement }>;
+// Atalhos do rodapé no celular, em ordem de prioridade: cabem quatro. Quem não vê documentos ganha o financeiro.
+const mobileShortcuts = ['/', '/pacientes', '/agenda', '/documentos', '/financeiro'];
+const MOBILE_SHORTCUTS_LIMIT = 4;
+const settingsEntry = { to: '/configuracoes', label: 'Configurações', title: 'Preferências da conta e da clínica.' } as const;
 const planLabel = (id: 'free' | 'standard' | 'pro') => ({ free: 'Free', standard: 'Standard', pro: 'Pró' })[id];
 
+type AccountState = { kind?: string; tenant?: { name?: string } };
+
 export const Route = createFileRoute('/_app')({
-  beforeLoad: async () => {
+  beforeLoad: async (): Promise<{ blocked: BlockedState | null }> => {
     const response = await fetch('/api/account/state', { credentials: 'include' });
     if (response.status === 401) throw redirect({ to: '/login' });
-    const state = response.ok ? await response.json() as { kind?: string } : null;
+    const state = response.ok ? await response.json() as AccountState : null;
     if (state?.kind === 'onboarding') throw redirect({ to: '/onboarding' });
+    // Logado e vinculado, mas sem entrada: a tela própria aparece aqui mesmo. Redirecionar ao login ou ao onboarding daria volta.
+    if (state?.kind === 'member-inactive') return { blocked: { kind: 'member-inactive' } };
+    if (state?.kind === 'team-plan-required') return { blocked: { kind: 'team-plan-required', clinicName: state.tenant?.name ?? null } };
     if (state?.kind !== 'clinic') throw redirect({ to: '/login' });
+    return { blocked: null };
   },
-  component: AppLayout,
+  component: AuthenticatedArea,
 });
 
+function AuthenticatedArea() {
+  const { blocked } = Route.useRouteContext();
+  return blocked ? <BlockedAccess state={blocked} /> : <AppLayout />;
+}
+
+/** Reage aos 403 de acesso no meio do uso: relê o estado da conta (tela de bloqueio) ou as permissões (menu e telas). */
+function useAccessChanges() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    let checking = false;
+    // Várias consultas podem recusar juntas: uma releitura por vez basta.
+    const offBlocked = onAccessBlocked(() => {
+      if (checking) return;
+      checking = true;
+      void router.invalidate().finally(() => { checking = false; });
+    });
+    const offPermission = onPermissionRequired(() => {
+      if (queryClient.isFetching({ queryKey: accountQuery.queryKey }) === 0) void queryClient.invalidateQueries({ queryKey: accountQuery.queryKey });
+    });
+    return () => { offBlocked(); offPermission(); };
+  }, [router, queryClient]);
+}
+
 function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: () => void; mobile?: boolean }) {
-  const account = useQuery(accountQuery);
-  const profile = useQuery(professionalProfileQuery);
+  const { account, can } = usePermissions();
+  const profile = useQuery({ ...professionalProfileQuery, enabled: can('professional.self') });
   const saas = useQuery(saasSubscriptionQuery);
   const { has } = useEntitlements();
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
-  const [signingOut, setSigningOut] = useState(false);
-  const [signOutError, setSignOutError] = useState<string | null>(null);
+  const { signOut, signingOut, error: signOutError } = useSignOut(onNavigate);
   const userName = account.data?.user.name ?? '…';
   const tenantName = account.data?.tenant.name ?? '…';
   const council = profile.data?.registrationType && profile.data?.registrationNumber
     ? `${profile.data.registrationType} ${profile.data.registrationNumber}${profile.data.registrationState ? `/${profile.data.registrationState}` : ''}`
     : null;
-
-  async function signOut() {
-    if (signingOut) return;
-    setSigningOut(true);
-    setSignOutError(null);
-    try {
-      const response = await fetch('/api/auth/sign-out', { method: 'POST', credentials: 'include' });
-      if (!response.ok) throw new Error('Não foi possível encerrar a sessão. Tente novamente.');
-      queryClient.clear();
-      onNavigate();
-      await navigate({ to: '/login' });
-    } catch (error) {
-      setSignOutError(error instanceof Error ? error.message : 'Não foi possível encerrar a sessão. Tente novamente.');
-    } finally {
-      setSigningOut(false);
-    }
-  }
 
   return (
     <>
@@ -84,7 +102,7 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
       </div>
       <div className="nav-caption">MENU PRINCIPAL</div>
       <nav aria-label="Menu principal">
-        {navigation.filter(({ to }) => to !== '/eventos' || has('events')).map(({ to, label, icon: Icon }) => (
+        {navigation.filter(({ to, access }) => can(access) && (to !== '/eventos' || has('events'))).map(({ to, label, icon: Icon }) => (
           <Link key={to} to={to} className="nav-link" activeProps={{ className: 'active' }} activeOptions={{ exact: to === '/' }} onClick={onNavigate}>
             <Icon size={18} />
             <span>{label}</span>
@@ -115,9 +133,11 @@ function initials(name: string) {
 
 function AppLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const account = useQuery(accountQuery);
+  const { account, can } = usePermissions();
   const { has } = useEntitlements();
   useSaasSubscriptionPolling();
+  useAccessChanges();
+  const matches = useMatches();
   const initialPasswordChoice = useUpdateInitialPasswordChoice();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -126,7 +146,9 @@ function AppLayout() {
     ? settingsEntry
     : (visibleNavigation.find(({ to }) => (to === '/' ? pathname === '/' : pathname.startsWith(to))) ?? navigation[0]);
   const path = pathname.replace(/(.)\/$/, '$1');
-  const showNewPatient = path === '/pacientes';
+  const showNewPatient = path === '/pacientes' && can('patients.write');
+  const allowed = matches.every(({ staticData }) => staticData.access === undefined || can(staticData.access));
+  const dockNavigation = navigation.filter(({ to, access }) => mobileShortcuts.includes(to) && can(access)).slice(0, MOBILE_SHORTCUTS_LIMIT);
   const isSigning = pathname.includes('/assinar');
 
   async function chooseInitialPassword(choice: 'accepted' | 'declined') {
@@ -148,7 +170,7 @@ function AppLayout() {
             </div>
           </header>
           <div className="content-wrap">
-            {!isSigning && <section className="welcome-row">
+            {!(isSigning && allowed) && <section className="welcome-row">
               <div>
                 <h1>{current.title}</h1>
                 <p className="welcome-subtitle">Gestão de pacientes, procedimentos e cuidados.</p>
@@ -166,15 +188,19 @@ function AppLayout() {
                 <Button type="button" variant="ghost" disabled={initialPasswordChoice.isPending} onClick={() => { void chooseInitialPassword('declined').catch(() => undefined); }}>Manter por enquanto</Button>
               </section>
             )}
-            <Outlet />
-            {!isSigning && <footer className="page-footer">
+            {/* A tela só monta com as permissões conhecidas: assim nenhuma consulta que daria 403 chega a sair. */}
+            {account.data
+              ? allowed ? <Outlet /> : <NoAccess />
+              : account.isError ? <section className="panel"><QueryError query={account} /></section>
+                : <p className="text-sm text-muted-foreground" role="status">Carregando sua conta…</p>}
+            {!(isSigning && allowed) && <footer className="page-footer">
               <span>Clínicare <span className="brand-dot">.</span> Gestão feita com cuidado.</span>
             </footer>}
           </div>
         </main>
         <nav className="mobile-dock" aria-label="Atalhos principais">
           <div className="mobile-dock-links">
-            {mobileNavigation.map(({ to, label, icon: Icon }) => (
+            {dockNavigation.map(({ to, label, icon: Icon }) => (
               <Link key={to} to={to} className="mobile-dock-link" aria-label={label} title={label} activeProps={{ className: 'active' }} activeOptions={{ exact: to === '/' }} onClick={() => setMobileNavOpen(false)}>
                 <Icon size={20} aria-hidden="true" />
               </Link>

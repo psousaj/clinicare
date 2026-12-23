@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter, createQueryClient } from '../../router';
+import { rolePermissions } from '@/test-session';
 import { subscriptionFor } from '../../test-subscription';
 
 const historyResponse = () => ({
@@ -60,7 +61,7 @@ describe('representative signature page', () => {
       const method = init?.method ?? 'GET';
       calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
       if (url === '/api/account/state') return { ok: true, status: 200, json: async () => ({ kind: 'clinic', tenant: { id: 't1', name: 'Clínica Teste' }, user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' } }) };
-      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' } }) };
+      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' }, role: 'admin', permissions: rolePermissions.admin }) };
       if (url === '/api/saas/subscription') return { ok: true, status: 200, json: async () => (subscriptionFor('pro')) };
       if (url === '/api/auth/professional-profile') return { ok: true, status: 200, json: async () => ({ id: 'prof9', userId: 'u1', registrationType: 'CRM', registrationNumber: '123456', registrationState: 'SP', active: true }) };
       if (url === '/api/signature-pending') return { ok: true, status: 200, json: async () => queue() };
@@ -100,7 +101,7 @@ describe('representative signature page', () => {
       }
       if (url === '/api/signature-participants/prof1/preview') return { ok: true, status: 200, headers: { get: () => `"${'b'.repeat(64)}"` }, blob: async () => new Blob(['%PDF-1.4']) };
       if (url === '/api/auth/get-session') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', tenantId: 't1', name: 'Dra. Paula', email: 'paula@example.com' } }) };
-      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' } }) };
+      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' }, role: 'admin', permissions: rolePermissions.admin }) };
       if (url === '/api/saas/subscription') return { ok: true, status: 200, json: async () => (subscriptionFor('pro')) };
       if (url === '/api/auth/default-signature') return { ok: true, status: 200, json: async () => ({ signaturePng: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }) };
       if (url === '/api/auth/professional-profile') return { ok: true, status: 200, json: async () => ({ id: 'prof9', userId: 'u1', registrationType: 'CRM', registrationNumber: '123456', registrationState: 'SP', active: true }) };

@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { currency } from '@/lib/format';
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
+import { usePermissions } from '@/lib/permissions';
 import { useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
 
@@ -21,6 +22,8 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
   const cancelItem = useCancelFollowupItem();
   const cancelFollowup = useCancelFollowup();
   const { has } = useEntitlements();
+  // Registrar, retirar item e cancelar são de quem atende; a recepção só acompanha.
+  const canAct = usePermissions().can('clinical');
   const [cancelOpen, setCancelOpen] = useState(false);
   const open = followup.status !== 'completed' && followup.status !== 'cancelled';
   // Accordion começa aberto só para acompanhamentos em andamento; os
@@ -92,7 +95,12 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
           <strong>Anamnese pendente</strong> — responda para liberar o agendamento.
         </p>
       )}
-      {followup.offerType === 'event' && <p className="followup-card__note">Os Procedimentos do evento inteiros entram no acompanhamento. Deixe de realizar o que não for feito no dia.</p>}
+      {!canAct && state === 'active' && followup.blocked && (
+        <p className="followup-alert" role="status">
+          <strong>Aguardando liberação</strong> — quem atende precisa concluir uma pendência antes do agendamento.
+        </p>
+      )}
+      {canAct && followup.offerType === 'event' && <p className="followup-card__note">Os Procedimentos do evento inteiros entram no acompanhamento. Deixe de realizar o que não for feito no dia.</p>}
       {followup.items.map((item) => {
         const done = item.sessionsPerformed >= item.sessionsTotal;
         const skipped = !!item.cancelledAt;
@@ -110,7 +118,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
               ? <span className="text-xs font-medium text-muted-foreground">Não realizado</span>
               : done
                 ? <span className="text-xs font-medium text-primary">Concluído</span>
-                : (
+                : canAct && (
                   <span className="flex flex-wrap items-center justify-end gap-2">
                     {canRegister
                       ? (
@@ -168,7 +176,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
           ))}
         </ul>
       )}
-      {open && (
+      {canAct && open && (
         <footer className="followup-actions followup-actions--end" aria-label={`Ações de ${followup.offerName}`}>
           <Button
             type="button"

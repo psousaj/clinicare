@@ -1,9 +1,9 @@
 import { queryOptions, useMutation, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { api } from './api';
+import { api, ApiError } from './api';
 import { sha256Hex } from './sha256';
-import { anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, planSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema } from './schemas';
+import { acceptedInvitationSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -27,6 +27,8 @@ export const keys = {
   session: ['session'] as const,
   signatureHistory: (followupContractId: string) => ['signature-history', followupContractId] as const,
   defaultSignature: ['default-signature'] as const,
+  professionals: ['professionals'] as const,
+  team: ['team'] as const,
 };
 
 const list = <S extends z.ZodType>(key: QueryKey, path: string, schema: S) =>
@@ -74,6 +76,8 @@ export const sessionQuery = queryOptions({
 export const accountQuery = queryOptions({
   queryKey: ['account'] as const,
   queryFn: () => api('/api/auth/me', { schema: accountSchema, fallbackError: 'Não foi possível carregar os dados da conta.' }),
+  // Traz também papel e permissões, que um administrador pode ampliar enquanto a pessoa está logada.
+  refetchOnWindowFocus: true,
 });
 export const useSaveProfessionalProfile = () =>
   useApiMutation({
@@ -87,7 +91,7 @@ export const useUpdateAccount = () =>
     mutationFn: (body: { name?: string; clinicName?: string }) =>
       api('/api/auth/me', { method: 'PATCH', body, schema: accountSchema }),
     invalidate: [['account'], keys.session],
-    success: 'Dados da clínica atualizados.',
+    success: (_, { clinicName }) => clinicName === undefined ? 'Nome atualizado.' : 'Dados da clínica atualizados.',
   });
 export const useChangeAccountEmail = () =>
   useApiMutation({
@@ -119,6 +123,20 @@ export const appliedAnamnesisQuery = (id: string) =>
   queryOptions({ queryKey: ['applied-anamnesis', id] as const, queryFn: () => api(`/api/patient-anamneses/${id}`, { schema: appliedAnamnesisSchema, fallbackError: 'Não foi possível carregar as respostas.' }) });
 export const attendancesQuery = list(keys.attendances, '/api/attendances', attendanceSchema);
 export const appointmentsQuery = list(keys.appointments, '/api/appointments', appointmentSchema);
+// Agendamentos em aberto da clínica para a ficha de quem não vê o histórico clínico; a lista padrão só cobre 14 dias.
+const OPEN_APPOINTMENTS_DAYS = 365;
+export const openAppointmentsQuery = queryOptions({
+  queryKey: [...keys.appointments, 'open'] as const,
+  queryFn: () => {
+    const now = Date.now(), day = 86_400_000;
+    const range = new URLSearchParams({ from: new Date(now - 7 * day).toISOString(), to: new Date(now + OPEN_APPOINTMENTS_DAYS * day).toISOString() });
+    return api(`/api/appointments?${range}`, { schema: z.array(appointmentSchema), fallbackError: 'Não foi possível carregar os agendamentos.' });
+  },
+});
+export const professionalsQuery = list(keys.professionals, '/api/professionals', professionalSchema);
+export const patientQuery = (patientId: string) =>
+  queryOptions({ queryKey: [...keys.patients, patientId, 'record'] as const, queryFn: () => api(`/api/patients/${patientId}`, { schema: patientSchema, fallbackError: 'Não foi possível carregar o paciente.' }) });
+export const teamQuery = queryOptions({ queryKey: keys.team, queryFn: () => api('/api/team', { schema: teamSchema, fallbackError: 'Não foi possível carregar a equipe.' }) });
 export const attendanceQuery = (id: string) =>
   queryOptions({ queryKey: keys.attendance(id), queryFn: () => api(`/api/attendances/${id}`, { schema: attendanceSchema, fallbackError: 'Não foi possível carregar o atendimento.' }) });
 export const relationshipQuery = (patientId: string) =>
@@ -128,10 +146,16 @@ export const patientHistoryQuery = (patientId: string) =>
 export const publicFormQuery = (token: string) =>
   queryOptions({ queryKey: keys.publicForm(token), retry: false, queryFn: () => api(`/public/anamnesis/${token}`, { schema: publicAnamnesisSchema, fallbackError: 'Link inválido, expirado ou já enviado.' }) });
 
-type MutationConfig<V, R> = { mutationFn: (variables: V) => Promise<R>; invalidate: QueryKey[]; success?: string | ((result: R, variables: V) => string) };
+type MutationConfig<V, R> = {
+  mutationFn: (variables: V) => Promise<R>;
+  invalidate: QueryKey[];
+  success?: string | ((result: R, variables: V) => string);
+  /** Códigos de erro que a própria tela explica (ex.: com um link), sem o toast. */
+  handledErrors?: readonly string[];
+};
 
 // Invalida as listas afetadas e mostra o resultado (ou o erro da API) como toast.
-export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success }: MutationConfig<V, R>) {
+export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [] }: MutationConfig<V, R>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
@@ -139,7 +163,10 @@ export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success
       await Promise.all(invalidate.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       if (success) toast.success(typeof success === 'function' ? success(result, variables) : success);
     },
-    onError: (error: Error) => toast.error(error.message),
+    onError: (error: Error) => {
+      if (error instanceof ApiError && error.code && handledErrors.includes(error.code)) return;
+      toast.error(error.message);
+    },
   });
 }
 
@@ -250,10 +277,13 @@ export const useUpdateProcedure = () =>
 export const useUpdateCombo = () =>
   useApiMutation({ mutationFn: ({ id, ...body }: { id: string } & Record<string, unknown>) => api(`/api/combos/${id}`, { method: 'PUT', body, schema: anySchema }), invalidate: [keys.combos], success: 'Combo atualizado.' });
 export const useCreateCombo = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/combos', body), invalidate: [keys.combos], success: 'Combo cadastrado.' });
+/** 409 ao iniciar acompanhamento com contrato: quem gera o documento ainda não tem perfil profissional. */
+export const PROFESSIONAL_PROFILE_REQUIRED = 'PROFESSIONAL_PROFILE_REQUIRED';
 export const useCreateFollowup = () =>
   useApiMutation({
     mutationFn: (body: unknown) => post('/api/followups', body),
     invalidate: [...everything, keys.signaturePending],
+    handledErrors: [PROFESSIONAL_PROFILE_REQUIRED],
     success: (result) => {
       const contracts = (result as { contracts?: Array<{ status?: string }> } | null)?.contracts ?? [];
       return contracts.some((contract) => contract.status === 'generating')
@@ -289,7 +319,7 @@ export const useDeletePlan = () =>
 export const useAnswerAnamnesis = () =>
   useApiMutation({ mutationFn: ({ id, answers }: { id: string; answers: Record<string, unknown> }) => post(`/api/patient-anamneses/${id}/answers`, { answers }), invalidate: [keys.followups, keys.patients], success: 'Anamnese registrada.' });
 export const useCreateAppointment = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/appointments', body), invalidate: [keys.appointments, keys.patients], success: 'Agendamento criado.' });
-export const useUpdateAppointment = () => useApiMutation({ mutationFn: ({ id, ...body }: { id: string; startsAt: string; endsAt: string }) => api(`/api/appointments/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento atualizado.' });
+export const useUpdateAppointment = () => useApiMutation({ mutationFn: ({ id, ...body }: { id: string; startsAt?: string; endsAt?: string; professionalUserId?: string | null }) => api(`/api/appointments/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento atualizado.' });
 export const useCreatePayment = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/payments', body), invalidate: [keys.followups, keys.patients], success: 'Pagamento registrado.' });
 export const useDeleteAppointment = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/appointments/${id}`, { method: 'DELETE', schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento cancelado.' });
@@ -408,3 +438,50 @@ export const useWithdrawSaasPlanRequest = () => useApiMutation({
   invalidate: [keys.saasSubscription],
   success: 'Solicitação retirada.',
 });
+
+// Equipe. Mudar alguém da equipe muda também quem pode ser escolhido para atender.
+const teamRefresh = [keys.team, keys.professionals];
+export const useInviteMember = () => useApiMutation({
+  mutationFn: (body: { email: string; role: string }) => post('/api/team/invitations', body, invitationDeliverySchema),
+  invalidate: teamRefresh,
+});
+export const useResendInvitation = () => useApiMutation({
+  mutationFn: (id: string) => post(`/api/team/invitations/${id}/resend`, {}, invitationDeliverySchema),
+  invalidate: teamRefresh,
+});
+export const useRevokeInvitation = () => useApiMutation({
+  mutationFn: (id: string) => api(`/api/team/invitations/${id}`, { method: 'DELETE', schema: anySchema }),
+  invalidate: teamRefresh,
+  success: 'Convite cancelado. O link deixou de valer.',
+});
+export const useUpdateMember = () => useApiMutation({
+  mutationFn: ({ userId, ...body }: { userId: string; role?: string; active?: boolean }) => api(`/api/team/members/${userId}`, { method: 'PATCH', body, schema: teamMemberSchema }),
+  invalidate: teamRefresh,
+  success: (member, { active }) => active === undefined ? `Perfil de ${member.name} atualizado.` : active ? `${member.name} pode entrar de novo.` : `Acesso de ${member.name} desativado.`,
+});
+
+/** Recusas da remoção que o próprio diálogo mostra: a lista na tela podia estar velha. */
+export const MEMBER_REMOVAL_REFUSALS = ['TEAM_MEMBER_EMAIL_CONFIRMED', 'TEAM_MEMBER_HAS_HISTORY', 'TEAM_SELF_REMOVAL'] as const;
+export const useRemoveMember = () => useApiMutation({
+  mutationFn: (member: { userId: string; name: string }) => api(`/api/team/members/${member.userId}`, { method: 'DELETE', schema: anySchema }),
+  invalidate: teamRefresh,
+  success: (_, { name }) => `${name} saiu da equipe.`,
+  handledErrors: MEMBER_REMOVAL_REFUSALS,
+});
+
+// Convite público. O token só vai no caminho da chamada à API; não entra em título, storage nem mensagens.
+export const publicInvitationQuery = (token: string) => queryOptions({
+  queryKey: ['public-invitation', token] as const,
+  queryFn: () => api(`/public/invitations/${token}`, { schema: publicInvitationSchema, fallbackError: 'Convite inválido ou expirado.' }),
+  retry: (count, error) => count < 1 && !(error instanceof ApiError && error.status < 500),
+  gcTime: 0,
+});
+/** Quem está logado neste navegador, ou `null`: a página do convite também abre sem sessão. */
+export const invitationSessionQuery = queryOptions({
+  queryKey: ['invitation-session'] as const,
+  queryFn: () => api('/api/auth/get-session', { schema: sessionSchema.nullable(), fallbackError: 'Não foi possível verificar a sessão.' }),
+  staleTime: 0,
+  gcTime: 0,
+});
+export const acceptInvitation = (token: string, account?: { name: string; password: string }) =>
+  api(`/public/invitations/${token}/accept`, { method: 'POST', body: account ?? {}, schema: acceptedInvitationSchema, fallbackError: 'Não foi possível aceitar o convite.' });
