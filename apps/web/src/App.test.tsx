@@ -1407,7 +1407,7 @@ describe('Acompanhamentos', () => {
     renderAt('/pacientes/p1');
     const list = await screen.findByRole('list', { name: 'Contratos de Combo pele' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(list).getByRole('button', { name: /histórico de assinaturas/i })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Histórico de Contrato padrão' })).toBeInTheDocument();
   });
 
   it('disables attendance registration while the followup is idle', async () => {

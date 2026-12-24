@@ -28,15 +28,24 @@ export const currentRevisionOf = (history?: DocumentHistory) => {
 
 const list = new Intl.ListFormat('pt-BR', { type: 'conjunction' });
 
+const namesBy = (participants: Participant[], status: string, selfId?: string) => participants
+  .filter((participant) => participant.status === status)
+  .map((participant) => (participant.id === selfId ? 'você' : participant.roleLabel));
+const missingText = (pending: string[]) => `${pending.length > 1 ? 'Faltam' : 'Falta'} assinar: ${list.format(pending)}`;
+
+/** Estado em uma frase curta, para uma linha de lista; nulo quando não há assinatura a contar. */
+export function shortSigningState(participants: Participant[]) {
+  const pending = namesBy(participants, 'pending');
+  if (pending.length > 0) return { done: false, text: missingText(pending) };
+  return participants.length > 0 && participants.every((participant) => participant.status === 'signed') ? { done: true, text: 'Assinado por todos' } : null;
+}
+
 function signingState(participants: Participant[], selfId?: string) {
-  const names = (status: string) => participants
-    .filter((participant) => participant.status === status)
-    .map((participant) => (participant.id === selfId ? 'você' : participant.roleLabel));
-  const signed = names('signed');
-  const pending = names('pending');
+  const signed = namesBy(participants, 'signed', selfId);
+  const pending = namesBy(participants, 'pending', selfId);
   if (signed.length === 0 && pending.length === 0) return null;
   if (pending.length === 0) return 'Todos já assinaram.';
-  const missing = `${pending.length > 1 ? 'Faltam' : 'Falta'} assinar: ${list.format(pending)}.`;
+  const missing = `${missingText(pending)}.`;
   return signed.length === 0
     ? `Ninguém assinou ainda. ${missing}`
     : `${signed.length > 1 ? 'Já assinaram' : 'Já assinou'}: ${list.format(signed)}. ${missing}`;
@@ -75,13 +84,10 @@ export function CurrentDocument({ history, loading, downloadUrl, selfId, classNa
 const sectionTitle = 'm-0 mb-1.5 text-sm font-bold text-[#1f2a26]';
 const plainList = 'm-0 grid list-none gap-1.5 p-0';
 
-/** Recolhido por padrão. `onOpen` serve para buscar dados novos ao abrir. */
-export function RevisionHistory({ history, loading, onOpen, onRetry }: {
-  history?: DocumentHistory;
-  loading: boolean;
-  onOpen?: () => void;
-  onRetry?: () => void;
-}) {
+type HistoryProps = { history?: DocumentHistory; loading: boolean; onRetry?: () => void };
+
+/** Revisões, participantes, tentativas e eventos, sem moldura: quem usa decide onde e como abre. */
+export function RevisionHistoryContent({ history, loading, onRetry }: HistoryProps) {
   const revisions = history?.document?.revisions ?? [];
   const currentId = currentRevisionOf(history)?.id;
   // Papel de quem agiu, quando o nome sozinho não diz (ex.: "Marina Alves (Paciente)").
@@ -90,82 +96,91 @@ export function RevisionHistory({ history, loading, onOpen, onRetry }: {
     return label && label !== actor.name ? ` (${label})` : '';
   };
   return (
+    <div className="grid gap-4 text-sm text-[#40524a]">
+      {!history && (loading
+        ? <p className="m-0" role="status">Carregando o histórico…</p>
+        : (
+          <div className="flex flex-wrap items-center gap-3">
+            <p className="m-0 text-destructive" role="alert">Não foi possível carregar o histórico.</p>
+            {onRetry && <Button type="button" variant="outline" size="sm" onClick={onRetry}>Tentar de novo</Button>}
+          </div>
+        ))}
+      {history && (
+        <>
+          {revisions.length > 0 && (
+            <div>
+              <h3 className={sectionTitle}>Revisões</h3>
+              <p className="m-0 mb-2">Cada assinatura gera uma nova revisão do mesmo contrato. As anteriores ficam guardadas aqui.</p>
+              <ul className="m-0 grid list-none p-0" aria-label="Revisões preservadas">
+                {revisions.map((revision) => (
+                  <li key={revision.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-0 border-b border-solid border-[#eef1ed] py-1 last:border-b-0">
+                    <span>
+                      <strong className="text-[#1f2a26]">Revisão {revision.version}</strong> · {revision.originLabel}
+                      {revision.promotedBy && revision.promotedBy.methodLabel !== revision.originLabel && ` · ${revision.promotedBy.methodLabel}`} · {dateTime(revision.createdAt)}
+                    </span>
+                    {revision.id === currentId
+                      ? <span className="font-semibold text-[#194d40]">Documento atual</span>
+                      : revision.downloadUrl && (
+                        <a className="inline-flex min-h-11 items-center font-semibold text-[#26785f] underline underline-offset-4 md:min-h-9" href={revision.downloadUrl} download>
+                          Baixar PDF da revisão {revision.version}
+                        </a>
+                      )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {history.participants.length > 0 && (
+            <div>
+              <h3 className={sectionTitle}>Participantes</h3>
+              <ul className={plainList} aria-label="Participantes">
+                {history.participants.map((participant) => (
+                  <li key={participant.id}>{participant.roleLabel} · {participant.statusLabel}{participant.signedAt ? ` · ${dateTime(participant.signedAt)}` : ''}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {!!history.externalAttempts?.length && (
+            <div>
+              <h3 className={sectionTitle}>Tentativas pelo GOV.BR</h3>
+              <ul className={plainList} aria-label="Tentativas pelo GOV.BR">
+                {history.externalAttempts.map((attempt) => (
+                  <li key={attempt.id}>{attempt.lifecycleLabel}{attempt.validationLabel ? ` · ${attempt.validationLabel}` : ''}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {history.events.length > 0 && (
+            <div>
+              <h3 className={sectionTitle}>Eventos</h3>
+              <ol className={plainList} aria-label="Linha do tempo">
+                {history.events.map((event) => (
+                  <li key={event.id}>
+                    {dateTime(event.occurredAt)} — <strong>{event.actor.name}</strong>{roleOf(event.actor)} · {event.label}
+                    {event.method ? ` · ${event.method}` : ''}{event.revision ? ` · ${event.revision}` : ''}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {history.notice && <p className="m-0 text-xs text-muted-foreground">{history.notice}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Recolhido por padrão. `onOpen` serve para buscar dados novos ao abrir. */
+export function RevisionHistory({ onOpen, ...content }: HistoryProps & { onOpen?: () => void }) {
+  return (
     <details className="group min-w-0" onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }}>
       <summary className="inline-flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-semibold text-[#5b6b64] outline-none transition-colors hover:text-[#1f2a26] focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-9 [&::-webkit-details-marker]:hidden">
         <History className="size-4" aria-hidden="true" />
         Ver histórico de revisões
         <ChevronDown className="size-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>
-      <div className="mt-2 grid gap-4 rounded-2xl border border-[#e3e9e4] bg-white p-4 text-sm text-[#40524a] sm:p-5">
-        {!history && (loading
-          ? <p className="m-0" role="status">Carregando o histórico…</p>
-          : (
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="m-0 text-destructive" role="alert">Não foi possível carregar o histórico.</p>
-              {onRetry && <Button type="button" variant="outline" size="sm" onClick={onRetry}>Tentar de novo</Button>}
-            </div>
-          ))}
-        {history && (
-          <>
-            {revisions.length > 0 && (
-              <div>
-                <h3 className={sectionTitle}>Revisões</h3>
-                <p className="m-0 mb-2">Cada assinatura gera uma nova revisão do mesmo contrato. As anteriores ficam guardadas aqui.</p>
-                <ul className="m-0 grid list-none p-0" aria-label="Revisões preservadas">
-                  {revisions.map((revision) => (
-                    <li key={revision.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-0 border-b border-solid border-[#eef1ed] py-1 last:border-b-0">
-                      <span>
-                        <strong className="text-[#1f2a26]">Revisão {revision.version}</strong> · {revision.originLabel}
-                        {revision.promotedBy && revision.promotedBy.methodLabel !== revision.originLabel && ` · ${revision.promotedBy.methodLabel}`} · {dateTime(revision.createdAt)}
-                      </span>
-                      {revision.id === currentId
-                        ? <span className="font-semibold text-[#194d40]">Documento atual</span>
-                        : revision.downloadUrl && (
-                          <a className="inline-flex min-h-11 items-center font-semibold text-[#26785f] underline underline-offset-4 md:min-h-9" href={revision.downloadUrl} download>
-                            Baixar PDF da revisão {revision.version}
-                          </a>
-                        )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {history.participants.length > 0 && (
-              <div>
-                <h3 className={sectionTitle}>Participantes</h3>
-                <ul className={plainList} aria-label="Participantes">
-                  {history.participants.map((participant) => (
-                    <li key={participant.id}>{participant.roleLabel} · {participant.statusLabel}{participant.signedAt ? ` · ${dateTime(participant.signedAt)}` : ''}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {!!history.externalAttempts?.length && (
-              <div>
-                <h3 className={sectionTitle}>Tentativas pelo GOV.BR</h3>
-                <ul className={plainList} aria-label="Tentativas pelo GOV.BR">
-                  {history.externalAttempts.map((attempt) => (
-                    <li key={attempt.id}>{attempt.lifecycleLabel}{attempt.validationLabel ? ` · ${attempt.validationLabel}` : ''}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {history.events.length > 0 && (
-              <div>
-                <h3 className={sectionTitle}>Eventos</h3>
-                <ol className={plainList} aria-label="Linha do tempo">
-                  {history.events.map((event) => (
-                    <li key={event.id}>
-                      {dateTime(event.occurredAt)} — <strong>{event.actor.name}</strong>{roleOf(event.actor)} · {event.label}
-                      {event.method ? ` · ${event.method}` : ''}{event.revision ? ` · ${event.revision}` : ''}
-                    </li>
-                  ))}
-                </ol>
-              </div>
-            )}
-            {history.notice && <p className="m-0 text-xs text-muted-foreground">{history.notice}</p>}
-          </>
-        )}
+      <div className="mt-2 rounded-2xl border border-[#e3e9e4] bg-white p-4 sm:p-5">
+        <RevisionHistoryContent {...content} />
       </div>
     </details>
   );

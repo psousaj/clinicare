@@ -33,6 +33,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Limites de acesso por IP no site público, retirada dos metadados também da logo e da foto de perfil, e arquivos acima de 50 MB listados, com o motivo, em vez de entrarem na exportação de dados do paciente.
 
 ### Alterado
+- Na ficha, cada contrato do acompanhamento é uma linha: título, quem falta assinar e uma ação em destaque; o histórico abre em um clique e as ações raras ficam num menu. O estado deixa de dizer "Assinado" quando só o paciente assinou.
 - Telas de assinatura e histórico de assinaturas na ficha mostram um único documento atual, com um só download; as revisões anteriores ficam num histórico recolhido. O que é guardado não muda (#70).
 - A tela inicial mostra o que fazer hoje, no lugar dos contadores, da busca de pacientes e do painel de assinaturas.
 - O menu lateral põe o uso diário primeiro e agrupa Cadastros e Clínica; no celular, a barra leva também a Oportunidades e Financeiro, conforme o acesso.

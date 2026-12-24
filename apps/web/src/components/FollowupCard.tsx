@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronDown, FileSignature, Lock, QrCode } from 'lucide-react';
+import { ChevronDown, Lock, QrCode } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ContractSignatureHistory } from '@/components/ContractSignatureHistory';
+import { ContractRow, ContractSignatureHistory } from '@/components/ContractSignatureHistory';
 import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
@@ -176,7 +176,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
             <li key={contract.id ?? index} id={contract.id ? `followup-contract-${contract.id}` : undefined} className="followup-contract scroll-mt-24">
               {contract.id
                 ? <ContractSignatureHistory followupContractId={contract.id} title={contract.title ?? 'Contrato'} signedAt={contract.signedAt} status={contract.status} reprocessable={reprocessableContracts.some((item) => item.id === contract.id)} frozen={premiumFrozen} />
-                : <span className="flex flex-wrap items-center gap-2"><FileSignature className="size-3.5" /> {contract.title} · {contract.signedAt ? 'assinado' : 'assinatura pendente'}</span>}
+                : <ContractRow title={contract.title ?? 'Contrato'} state={contract.signedAt ? 'Assinado pelo paciente' : 'Assinatura pendente'} tone="neutral" />}
             </li>
           ))}
         </ul>
