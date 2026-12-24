@@ -379,6 +379,13 @@
       "when": 1795663000016,
       "tag": "0053_application_map",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795663000017,
+      "tag": "0054_clinicare_2_1_features",
+      "breakpoints": true
     }
   ]
 }

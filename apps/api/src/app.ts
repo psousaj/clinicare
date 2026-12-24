@@ -44,6 +44,7 @@ import { getDashboardToday } from './dashboard';
 import { getClinicProfile, updateClinicProfile } from './clinic-profile';
 import { clinicSiteEditor } from './clinic-site-editor';
 import { clinicSitePublic } from './clinic-site-public';
+import { featureRoutes } from './feature-routes';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -651,3 +652,5 @@ app.route('/', clinicSiteEditor);
 app.route('/', clinicSitePublic);
 // Mapa de aplicações, montado do mesmo jeito. A exigência de plano para editar o atendimento é a mesma daqui.
 app.route('/', applicationMapRoutes(requireFollowupAttendanceCapability));
+// Itens da 2.1 em diante entram no agregador, não aqui.
+app.route('/', featureRoutes);

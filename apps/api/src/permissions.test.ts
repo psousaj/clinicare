@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { app } from './app';
+import { featureRoutes } from './feature-routes';
 import {
   authorizeApiRoutes, CLINIC_ROLES, PERMISSION_MATRIX, permissionsFor, PUBLIC_API_ROUTES, roleAllows, ROUTE_PERMISSIONS,
 } from './permissions';
@@ -36,6 +37,11 @@ describe('negar por padrão', () => {
   it('toda rota /api/* declara a permissão ou está na lista de exceções', () => {
     const unmapped = [...new Set(apiRoutes().map(keyOf))].filter((key) => !PUBLIC_API_ROUTES.includes(key) && !ROUTE_PERMISSIONS[key]);
     expect(unmapped).toEqual([]);
+  });
+
+  it('enxerga as rotas montadas pelo agregador', () => {
+    const mounted = new Set(app.routes.map(keyOf));
+    expect(featureRoutes.routes.map(keyOf).filter((key) => !mounted.has(key))).toEqual([]);
   });
 
   it('não guarda mapeamento de rota que não existe', () => {

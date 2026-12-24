@@ -11,6 +11,7 @@ import {
 } from '@clinicare/db';
 import { app } from './app';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
+import { requireActivePatient } from './patients';
 
 integration('patient API with PostgreSQL', () => {
   let clinics: IntegrationClinic[];
@@ -103,5 +104,28 @@ integration('patient API with PostgreSQL', () => {
     expect(blocked.status).toBe(409);
     await getDatabase().update(patientPendingOperations).set({ resolvedAt: new Date() }).where(and(eq(patientPendingOperations.id, pending!.id), eq(patientPendingOperations.tenantId, clinic.tenantId)));
     expect((await app.request(`/api/patients/${id}`, { method: 'DELETE', headers: headers(clinic) })).status).toBe(200);
+  });
+
+  it('requireActivePatient locks the active patient and refuses missing, foreign and archived ones', async () => {
+    const [clinic, other] = clinics;
+    const database = getDatabase();
+    const { id } = await (await post(clinic!, { fullName: 'Paciente Travado' })).json() as { id: string };
+    const check = (tenantId: string, patientId: string) => database.transaction((tx) => requireActivePatient(tx, tenantId, patientId));
+
+    for (const [tenantId, patientId] of [[clinic!.tenantId, crypto.randomUUID()], [clinic!.tenantId, 'nao-e-uuid'], [other!.tenantId, id]] as const) {
+      await expect(check(tenantId, patientId)).rejects.toMatchObject({ status: 404 });
+    }
+
+    // Outra conexão não consegue a linha enquanto a transação que a conferiu estiver aberta, e consegue depois.
+    const lockNow = () => database.transaction((tx) => tx.select({ id: patients.id }).from(patients).where(eq(patients.id, id)).for('update', { noWait: true }));
+    await database.transaction(async (tx) => {
+      expect(await requireActivePatient(tx, clinic!.tenantId, id)).toMatchObject({ id, fullName: 'Paciente Travado' });
+      await expect(lockNow()).rejects.toMatchObject({ cause: { code: '55P03' } });
+    });
+    expect(await lockNow()).toHaveLength(1);
+
+    await database.update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, id));
+    await expect(check(clinic!.tenantId, id)).rejects.toMatchObject({ status: 409, code: 'PATIENT_ARCHIVED' });
+    await expect(check(other!.tenantId, id)).rejects.toMatchObject({ status: 404 });
   });
 });

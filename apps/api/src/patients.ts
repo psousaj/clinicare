@@ -20,6 +20,22 @@ export const DEFAULT_TENANT_ID = '00000000-0000-0000-0000-000000000001';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export function isUuid(value: string): boolean { return UUID.test(value); }
 
+type Transaction = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
+
+/**
+ * Toda escrita sobre um paciente começa por aqui: trava a linha até o fim da transação, para arquivar ou apagar
+ * não correr junto. Chame antes de gravar qualquer linha que aponte para o paciente: a FK já o trava de leve,
+ * e subir essa trava depois pode dar deadlock entre duas escritas.
+ */
+export async function requireActivePatient(tx: Transaction, tenantId: string, patientId: string): Promise<PatientRow> {
+  const [patient] = isUuid(patientId)
+    ? await tx.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId))).for('update')
+    : [];
+  if (!patient) throw Object.assign(new Error('Paciente não encontrado.'), { status: 404 });
+  if (patient.deletedAt) throw Object.assign(new Error('Este paciente está arquivado.'), { status: 409, code: 'PATIENT_ARCHIVED' });
+  return patient;
+}
+
 export type PatientInput = { fullName?: unknown; email?: unknown; phone?: unknown; cpf?: unknown; birthDate?: unknown; notes?: unknown };
 
 type ProtectedField = 'email' | 'phone' | 'cpf' | 'notes';
