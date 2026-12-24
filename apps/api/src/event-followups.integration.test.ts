@@ -193,6 +193,23 @@ integration('PostgreSQL event followups', () => {
     expect((await api(`/api/followups/${comboFollowup.id}/items/${comboFollowup.items[0].id}/cancel`, 'POST', {})).status).toBe(400);
   });
 
+  it('lets an item be dropped after its confirmed appointment had the attendance cancelled', async () => {
+    const f = await fixture();
+    const patientId = await newPatient();
+    const created = await (await enroll(patientId, f)).json() as any;
+    const solo = created.items.find((item: any) => item.procedureId === f.a);
+    await getDatabase().update(followups).set({ status: 'active' }).where(eq(followups.id, created.id));
+    const drop = () => api(`/api/followups/${created.id}/items/${solo.id}/cancel`, 'POST', {});
+    const booked = await (await api('/api/appointments', 'POST', { patientId, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), items: [{ followupItemId: solo.id }] })).json() as any;
+    expect((await api(`/api/appointments/${booked.id}/confirm`, 'POST', {})).status).toBe(200);
+    expect((await drop()).status).toBe(409);
+    const [attendance] = await getDatabase().select().from(attendances).where(eq(attendances.followupItemId, solo.id));
+    expect((await api(`/api/attendances/${attendance!.id}/cancel`, 'PATCH', { reason: 'Lançado por engano' })).status).toBe(200);
+    // O agendamento segue confirmado e não pode ser cancelado: não pode mais segurar o item.
+    expect((await getDatabase().select().from(appointments).where(eq(appointments.id, booked.id)))[0]!.status).toBe('confirmed');
+    expect((await drop()).status).toBe(200);
+  });
+
   it('refuses to schedule or perform a cancelled event item', async () => {
     const f = await fixture();
     const patientId = await newPatient();

@@ -441,7 +441,7 @@ integration('financeiro e repasse com PostgreSQL', () => {
     expect(money(await commissionOf(headers, id, month))).toEqual([[250, 250, null]]);
   });
 
-  it('procedimento avulso não cria acompanhamento: entra na contagem, sem valor', async () => {
+  it('procedimento avulso gera cobrança ao ser realizado: entra no repasse pelo preço, a liberar', async () => {
     const own = await clinic('single');
     const headers = own.headers();
     const id = await userIdOf(headers);
@@ -452,8 +452,8 @@ integration('financeiro e repasse com PostgreSQL', () => {
     });
     await ok(headers, 'POST', `/api/appointments/${appointment.id}/confirm`, {}, 200);
     const detail = await commissionOf(headers, id, civilDateOf(new Date()).slice(0, 7));
-    expect(detail.lines).toEqual([expect.objectContaining({ patientId, valueCents: null, releasedCents: null, pendingCents: null, commissionCents: null })]);
-    expect(detail.summary).toEqual({ ...emptyGroup, attendances: 1, withoutValue: 1, commissionCents: 0 });
+    expect(detail.lines).toEqual([expect.objectContaining({ patientId, valueCents: 900, releasedCents: 0, pendingCents: 900, commissionCents: null })]);
+    expect(detail.summary).toEqual({ ...emptyGroup, attendances: 1, valueCents: 900, pendingCents: 900, commissionCents: 0 });
   });
 
   it('evento: o total devido é o valor realizado, e o pacote só vale quando feito inteiro', async () => {

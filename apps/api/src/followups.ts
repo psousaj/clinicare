@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { paymentResponse } from './payments';
 import { findProfessionalProfile } from './professionals';
+import { reservingStatuses } from './scheduling';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, comboAnamneses, combos, comboItems, eventAnamneses, eventContracts, eventItems, events, planVersionAnamneses,
   appointments, appointmentItems, contracts, contractVersions, followupContracts, followupItems, followupSnapshots, followups,
@@ -201,37 +202,56 @@ export async function createFollowup(tenantId: string, patientId: string, offerT
   });
 }
 
-export async function getFollowup(tenantId: string, followupId: string, executor: any = getDatabase(), view: FollowupView) {
-  const row = (await executor.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, followupId))))[0];
-  if (!row) return null;
+/**
+ * Respostas dos acompanhamentos informados, com tudo lido em lote: a lista tem um registro por atendimento avulso
+ * (ADR 0018) e não pode custar consultas por linha. `only` restringe a leitura a um acompanhamento.
+ */
+async function describeFollowups(executor: any, tenantId: string, rows: any[], view: FollowupView, only?: string) {
+  if (!rows.length) return [];
+  const of = (table: { tenantId: any; followupId: any }, ...extra: any[]) => and(eq(table.tenantId, tenantId), only ? eq(table.followupId, only) : isNotNull(table.followupId), ...extra);
   const [items, contractsRows, anamnesesRows, paymentRows] = await Promise.all([
-    executor.select().from(followupItems).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.followupId, followupId))),
-    executor.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.followupId, followupId), sql`${followupContracts.status} <> 'cancelled'`)),
-    executor.select().from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.followupId, followupId))),
-    view.payments ? executor.select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.followupId, followupId))) : null,
+    executor.select().from(followupItems).where(of(followupItems)),
+    executor.select().from(followupContracts).where(of(followupContracts, sql`${followupContracts.status} <> 'cancelled'`)),
+    executor.select().from(appliedAnamneses).where(of(appliedAnamneses)),
+    view.payments ? executor.select().from(payments).where(of(payments)) : null,
   ]);
   const latestContracts = new Map<string, any>();
   for (const contract of contractsRows as any[]) {
-    const key = contract.contractId;
+    const key = `${contract.followupId}:${contract.contractId}`;
     const previous = latestContracts.get(key);
     if (!previous || new Date(contract.createdAt).getTime() > new Date(previous.createdAt).getTime()) latestContracts.set(key, contract);
   }
   const visibleContractRows = [...latestContracts.values()];
   const processRows = visibleContractRows.length ? await executor.select().from(signatureProcesses).where(and(eq(signatureProcesses.tenantId, tenantId), inArray(signatureProcesses.followupContractId, visibleContractRows.map((x: any) => x.id)))) : [];
   const participantRows = processRows.length ? await executor.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, tenantId), inArray(signatureParticipants.processId, processRows.map((x: any) => x.id)))) : [];
-  const responseItems = items.map((item: any) => ({ ...idShape(item), procedureId: item.procedureId, procedureName: item.procedureName, priceCents: item.priceCents, sessionsTotal: item.sessionsTotal, sessionsPerformed: item.sessionsPerformed, comboId: item.comboId ?? null, comboName: item.comboName ?? null, packagePriceCents: item.packagePriceCents ?? null, cancelledAt: item.cancelledAt ?? null }));
-  const responseAnamneses = anamnesesRows.map((form: any) => ({ id: form.id, title: form.titleSnapshot, required: form.required, schemaSnapshot: form.schemaSnapshot, answered: !!form.submittedAt, submittedAt: form.submittedAt, validUntil: form.validUntil }));
-  const responseContracts = visibleContractRows.map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed' }; });
-  const response = { ...idShape(row), offerName: row.offerNameSnapshot, items: responseItems, contracts: view.documents ? responseContracts : [], anamneses: view.clinical ? responseAnamneses : [], ...(paymentRows ? { payments: paymentRows.filter((payment: any) => !payment.deletedAt).map(paymentResponse) } : {}), blocked: row.status === 'idle' || responseAnamneses.some((form: any) => form.required && !form.answered) };
-  // Motivo do cancelamento é texto livre sobre o caso.
-  if (view.clinical) return response;
-  const { cancellationReason: _reason, ...visible } = response as typeof response & { cancellationReason?: string | null };
-  return visible as typeof response;
+  const byFollowup = (list: any[]) => {
+    const groups = new Map<string, any[]>();
+    for (const item of list) groups.set(item.followupId, [...(groups.get(item.followupId) ?? []), item]);
+    return (id: string) => groups.get(id) ?? [];
+  };
+  const itemsOf = byFollowup(items), contractsOf = byFollowup(visibleContractRows), anamnesesOf = byFollowup(anamnesesRows), paymentsOf = byFollowup(paymentRows ?? []);
+  return rows.map((row) => {
+    const responseItems = itemsOf(row.id).map((item: any) => ({ ...idShape(item), procedureId: item.procedureId, procedureName: item.procedureName, priceCents: item.priceCents, sessionsTotal: item.sessionsTotal, sessionsPerformed: item.sessionsPerformed, comboId: item.comboId ?? null, comboName: item.comboName ?? null, packagePriceCents: item.packagePriceCents ?? null, cancelledAt: item.cancelledAt ?? null }));
+    const responseAnamneses = anamnesesOf(row.id).map((form: any) => ({ id: form.id, title: form.titleSnapshot, required: form.required, schemaSnapshot: form.schemaSnapshot, answered: !!form.submittedAt, submittedAt: form.submittedAt, validUntil: form.validUntil }));
+    const responseContracts = contractsOf(row.id).map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed' }; });
+    const response = { ...idShape(row), offerName: row.offerNameSnapshot, items: responseItems, contracts: view.documents ? responseContracts : [], anamneses: view.clinical ? responseAnamneses : [], ...(paymentRows ? { payments: paymentsOf(row.id).filter((payment: any) => !payment.deletedAt).map(paymentResponse) } : {}), blocked: row.status === 'idle' || responseAnamneses.some((form: any) => form.required && !form.answered) };
+    // Motivo do cancelamento é texto livre sobre o caso.
+    if (view.clinical) return response;
+    const { cancellationReason: _reason, ...visible } = response as typeof response & { cancellationReason?: string | null };
+    return visible as typeof response;
+  });
+}
+
+export async function getFollowup(tenantId: string, followupId: string, executor: any = getDatabase(), view: FollowupView) {
+  const row = (await executor.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, followupId))))[0];
+  if (!row) return null;
+  return (await describeFollowups(executor, tenantId, [row], view, followupId))[0]!;
 }
 
 export async function listFollowups(tenantId: string, view: FollowupView) {
-  const rows = await getDatabase().select().from(followups).where(eq(followups.tenantId, tenantId)).orderBy(desc(followups.createdAt));
-  return Promise.all(rows.map((row) => getFollowup(tenantId, row.id, getDatabase(), view)));
+  const db = getDatabase();
+  const rows = await db.select().from(followups).where(eq(followups.tenantId, tenantId)).orderBy(desc(followups.createdAt));
+  return describeFollowups(db, tenantId, rows, view);
 }
 
 export async function updateFollowupState(tenantId: string, followupId: string, status: 'completed' | 'cancelled', reason: string | undefined, view: FollowupView) {
@@ -293,7 +313,7 @@ export async function cancelFollowupItem(tenantId: string, followupId: string, i
         .innerJoin(appointments, and(eq(appointments.tenantId, appointmentItems.tenantId), eq(appointments.id, appointmentItems.appointmentId)))
         .where(and(
           eq(appointmentItems.tenantId, tenantId), eq(appointmentItems.followupItemId, item.id),
-          inArray(appointments.status, ['planned', 'confirmed', 'rescheduled']), isNull(appointments.deletedAt),
+          inArray(appointments.status, [...reservingStatuses]), isNull(appointments.deletedAt),
           sql`${appointmentItems.confirmationStatus} <> 'deselected'`,
         ));
       if (Number(reserved[0]?.total ?? 0) > 0) throw conflict('Cancele o agendamento deste item antes de deixá-lo de fora.');

@@ -64,7 +64,10 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
   const confirmed = await patientConfirmations(db, tenantId, appointmentRows);
   // O histórico é só de quem tem `clinical`: a recepção não chega aqui, nem sabe que há mapa.
   const maps = await applicationSummaries(db, tenantId, attendanceIds);
+  // O registro de cobrança do avulso não é acompanhamento: não vira evento, e o atendimento sai como avulso.
+  const charges = new Set(followupRows.filter((row) => row.offerType === 'procedure').map((row) => row.id));
   const attendanceDetails = (row: any) => ({
+    standalone: !row.followupId || charges.has(row.followupId),
     id: row.id, _id: row.id, patientId: row.patientId, appointmentId: row.appointmentId, performedByUserId: row.performedByUserId,
     performedByName: names.get(row.performedByUserId) ?? null,
     followupId: row.followupId, followupItemId: row.followupItemId, procedureId: row.procedureId,
@@ -89,7 +92,7 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
   const answers = (row: any) => row.answersCiphertext ? JSON.parse(decryptValue({ ciphertext: row.answersCiphertext, nonce: row.answersNonce, keyVersion: row.answersKeyVersion }, buildProtectedAad(tenantId, 'applied_anamneses', row.id, 'answers'))) : undefined;
 const anamnesisDetails = (row: any) => ({ id: row.id, _id: row.id, patientId: row.patientId, followupId: row.followupId, procedureId: row.procedureId, anamnesisId: row.anamnesisId, version: row.version, title: row.titleSnapshot, titleSnapshot: row.titleSnapshot, schemaSnapshot: row.schemaSnapshot, required: row.required, submittedAt: row.submittedAt, validUntil: row.validUntil, createdAt: row.createdAt, answers: answers(row) });
   const events: any[] = [
-    ...followupRows.map((row) => ({ type: 'followup', at: row.createdAt, title: `Acompanhamento: ${row.offerNameSnapshot}`, details: { ...idShape(row), offerName: row.offerNameSnapshot, items: itemRows.filter((item) => item.followupId === row.id).map(idShape) } })),
+    ...followupRows.filter((row) => !charges.has(row.id)).map((row) => ({ type: 'followup', at: row.createdAt, title: `Acompanhamento: ${row.offerNameSnapshot}`, details: { ...idShape(row), offerName: row.offerNameSnapshot, items: itemRows.filter((item) => item.followupId === row.id).map(idShape) } })),
     ...appointmentRows.map((row) => ({ type: 'appointment', at: row.startsAt, title: `Agendamento · ${({ planned: 'agendado', confirmed: 'confirmado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'faltou' } as Record<string, string>)[row.status] ?? row.status}`, details: { ...appointmentDetails(row), professionalName: names.get(row.professionalUserId!) ?? null, patientConfirmedAt: confirmed.get(row.id) ?? null } })),
     ...attendanceRows.map((row) => {
       const label = row.status === 'cancelled' ? 'cancelado' : 'realizado';

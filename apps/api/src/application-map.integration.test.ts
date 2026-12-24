@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
-  applicationProducts, appointments, attendanceApplications, attendances, clinicAuditLog, clinicEntitlements, clinicSubscriptions, closeDatabase,
+  applicationProducts, appointments, attendanceApplications, attendances, clinicAuditLog, clinicEntitlements, clinicSubscriptions, closeDatabase, combos,
   followupItems, followups, getDatabase, migrateDatabase, patients, platformAdmins, procedures,
 } from '@clinicare/db';
 import { app } from './app';
@@ -94,6 +94,7 @@ integration('Mapa de aplicações com PostgreSQL', () => {
       await db.delete(appointments).where(inArray(appointments.tenantId, tenantIds));
       await db.delete(followupItems).where(inArray(followupItems.tenantId, tenantIds));
       await db.delete(followups).where(inArray(followups.tenantId, tenantIds));
+      await db.delete(combos).where(inArray(combos.tenantId, tenantIds));
       await db.delete(procedures).where(inArray(procedures.tenantId, tenantIds));
       await db.delete(patients).where(inArray(patients.tenantId, tenantIds));
     }
@@ -296,8 +297,9 @@ integration('Mapa de aplicações com PostgreSQL', () => {
     expect((await historyAttendance(admin.headers(), patientId, attendanceId)).applicationMap.points).toBe(1);
 
     // Atendimento de acompanhamento: a mesma exigência de plano que a edição dele faz.
-    const followupId = randomUUID(), itemId = randomUUID(), procedureId = await newProcedure(admin.tenantId);
-    await getDatabase().insert(followups).values({ id: followupId, tenantId: admin.tenantId, patientId, offerType: 'procedure', offerId: procedureId, offerNameSnapshot: 'Oferta', priceCents: 100 });
+    const followupId = randomUUID(), itemId = randomUUID(), comboId = randomUUID(), procedureId = await newProcedure(admin.tenantId);
+    await getDatabase().insert(combos).values({ id: comboId, tenantId: admin.tenantId, name: 'Oferta', priceCents: 100 });
+    await getDatabase().insert(followups).values({ id: followupId, tenantId: admin.tenantId, patientId, offerType: 'combo', offerId: comboId, comboId, offerNameSnapshot: 'Oferta', priceCents: 100 });
     await getDatabase().insert(followupItems).values({ id: itemId, tenantId: admin.tenantId, followupId, procedureId, procedureName: 'Aplicação', sessionsTotal: 2, sessionsPerformed: 1, durationMinutes: 30, priceCents: 100, sessionSchema: {} });
     const linked = await newAttendance(admin.tenantId, patientId, '2026-05-11T13:00:00Z', { followupId, followupItemId: itemId, procedureId });
     await getDatabase().insert(clinicEntitlements).values({ tenantId: admin.tenantId, featureId: 'appointments.followup_sessions', mode: 'revoke', reason: 'Teste de integração', createdByAdminId: platformAdminId });

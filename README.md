@@ -53,7 +53,21 @@ Para gerar os segredos próprios do app no formato esperado, rode `bun run secre
 
 1. **Pare a 1.x.** A 2.0 aplica as migrations ao subir, e elas criam índices e alteram tabelas em uso. Não suba a 2.0 com a 1.x atendendo.
 2. **Faça o backup** com o sistema já parado e confira que o arquivo abre: `pg_dump --format=custom --file=clinicare-1x.dump "$DATABASE_URL"` e `pg_restore --list clinicare-1x.dump`. Guarde junto as chaves do `.env` (sem elas os dados protegidos não abrem). O [runbook de recuperação](docs/migrations/saas-inventory-and-recovery.md) descreve o ensaio de restauração.
-3. **Suba a 2.0** e acompanhe o log. Todas as migrations pendentes rodam numa única transação: ou entram todas, ou o banco fica como estava.
+3. **Confira os dados que a 2.0 lê de outro jeito**, com as duas consultas abaixo (só leitura). O esperado é **zero linhas** nas duas.
+
+   ```bash
+   psql "$DATABASE_URL" <<'SQL'
+   BEGIN TRANSACTION READ ONLY;
+   -- Acompanhamentos de procedimento anteriores à 2.0: ela os trataria como cobrança de atendimento avulso.
+   SELECT tenant_id, id, patient_id, status, price_cents, created_at FROM clinicare.followups WHERE offer_type = 'procedure';
+   -- Estornos gravados como relação entre pagamentos: o financeiro da 2.0 os ignora e conta o pagamento como recebido.
+   SELECT tenant_id, payment_id, related_payment_id, created_at FROM clinicare.payment_relations WHERE relation_type = 'refund';
+   ROLLBACK;
+   SQL
+   ```
+
+   Nenhuma versão da API em PostgreSQL criou `followups` com `offer_type = 'procedure'`, e o banco começou vazio ([ADR 0003](docs/adr/0003-persistencia-postgresql-drizzle-jsonb.md)). Se vier alguma linha em qualquer das consultas, **pare e avalie antes de subir a 2.0**.
+4. **Suba a 2.0** e acompanhe o log. Todas as migrations pendentes rodam numa única transação: ou entram todas, ou o banco fica como estava.
 
 Se outra conexão segurar uma tabela, a migration espera no máximo 3 s por trava e tenta até cinco vezes, com intervalos de 1, 2, 4 e 8 s, registrando `Migration attempt N of 5`. Esgotadas as tentativas (cerca de 30 s), aparece `Migration failed` e a API não sobe. Encontre quem está usando o banco, pare e suba de novo. Outros erros de migration falham na primeira vez.
 

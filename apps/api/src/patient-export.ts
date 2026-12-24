@@ -459,7 +459,7 @@ async function treatments(ctx: Context) {
   return ctx.followups.map((row) => ({
     número: ctx.followupNumber(row.id),
     oferta: row.offerNameSnapshot,
-    tipo: translate({ procedure: 'procedimento avulso', combo: 'combo', plan: 'plano', event: 'evento' }, row.offerType),
+    tipo: translate({ procedure: 'atendimento avulso', combo: 'combo', plan: 'plano', event: 'evento' }, row.offerType),
     situação: translate({ idle: 'aguardando assinatura', active: 'em andamento', completed: 'concluído', cancelled: 'cancelado' }, row.status),
     valor: money(row.priceCents),
     dataDoEvento: row.eventDate,

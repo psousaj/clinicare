@@ -16,8 +16,13 @@ export function buildRelationship(followups: any[], attendances: any[], payments
     return {
       id: String(followup._id), offerName: followup.offerName, priceCents: followup.priceCents, isEvent, paidCents,
       pendingCents: Math.max(0, followup.priceCents - paidCents), dueForPerformedCents: Math.max(0, performedValue - paidCents), sessionsTotal, sessionsPerformed,
+      // O registro de cobrança do avulso não é acompanhamento (ADR 0018): só o dinheiro dele entra nos totais.
+      standalone: followup.offerType === 'procedure', cancelled: followup.status === 'cancelled',
     };
   });
+  const tracked = followupRows.filter((row) => !row.standalone);
+  // Avulso cancelado não é devido; o que foi pago por ele continua contando como pago.
+  const charged = followupRows.filter((row) => !row.standalone || !row.cancelled);
 
   const performedAt = attendances.map((attendance) => new Date(attendance.performedAt).getTime()).sort((a, b) => a - b);
   const gaps = performedAt.slice(1).map((time, index) => (time - performedAt[index]) / 86400000);
@@ -46,12 +51,12 @@ export function buildRelationship(followups: any[], attendances: any[], payments
   }
 
   const paidCents = sum(followupRows.map((row) => row.paidCents));
-  const contractedCents = sum(followupRows.filter((row) => !row.isEvent).map((row) => row.priceCents));
+  const contractedCents = sum(charged.filter((row) => !row.isEvent).map((row) => row.priceCents));
   return {
     totals: {
-      followups: followups.length, attendancesPerformed: attendances.length, attendancesContracted: sum(followupRows.map((row) => row.sessionsTotal)),
+      followups: tracked.length, attendancesPerformed: attendances.length, attendancesContracted: sum(tracked.map((row) => row.sessionsTotal)),
       minutesTotal: sum(attendances.map((attendance) => attendance.durationMinutes ?? 0)), attendancesWithoutDuration: attendances.filter((attendance) => !attendance.durationMinutes).length,
-      contractedCents, paidCents, pendingCents: sum(followupRows.map((row) => row.pendingCents)), dueForPerformedCents: sum(followupRows.map((row) => row.dueForPerformedCents)),
+      contractedCents, paidCents, pendingCents: sum(charged.map((row) => row.pendingCents)), dueForPerformedCents: sum(charged.map((row) => row.dueForPerformedCents)),
       noShows: appointments.filter((appointment) => appointment.status === 'no_show').length,
     },
     firstAttendanceAt: performedAt.length ? new Date(performedAt[0]) : null,
@@ -59,7 +64,7 @@ export function buildRelationship(followups: any[], attendances: any[], payments
     nextAppointmentAt: upcoming.length ? new Date(upcoming[0]) : null,
     averageIntervalDays: gaps.length ? Math.round((sum(gaps) / gaps.length) * 10) / 10 : null,
     monthly,
-    followups: followupRows,
+    followups: tracked.map(({ standalone: _standalone, cancelled: _cancelled, ...row }) => row),
     procedures: [...byProcedure.values()].sort((a, b) => b.attendances - a.attendances),
   };
 }

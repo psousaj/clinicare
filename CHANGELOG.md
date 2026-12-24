@@ -40,9 +40,13 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Criar acompanhamento com contrato a gerar sem perfil profissional é recusado na hora, em vez de deixar o contrato com falha.
 - O estado da conta e a conclusão do cadastro devolvem da clínica apenas o identificador e o nome.
 - O histórico do paciente devolve dos agendamentos apenas os campos usados, sem as colunas cifradas das notas.
+- Todo atendimento avulso novo, ao ser realizado, gera uma cobrança com o preço do procedimento: entra no a receber, aceita pagamento, Pix e recibo, aparece no radar e passa a ter valor no repasse. Cancelar o atendimento cancela a cobrança e mantém o que já foi pago no recebido. Os avulsos anteriores ficam como estão.
 
 ### Corrigido
+- Item de evento com atendimento cancelado pode ser deixado de fora, mesmo com o agendamento já confirmado.
+- Sessão já realizada não conta mais também como reservada: dá para agendar todas as sessões contratadas de um combo ou plano.
 - Pagamento não é registrado em dobro quando a conexão cai: sem rede o envio falha na hora, em vez de sair depois sem aviso, e repetir a mesma tentativa, mesmo depois de fechar o diálogo, não lança outro pagamento.
+- Registrar um atendimento avulso pela ficha do paciente, sem agendamento, era recusado pela API.
 
 ## 1.x
 

@@ -64,21 +64,23 @@ type Transaction = Parameters<Parameters<ReturnType<typeof getDatabase>['transac
 
 /** Trava o acompanhamento da clínica: é o que põe em fila quem lê o saldo para receber ou cobrar. */
 export async function lockFollowup(tx: Transaction, tenantId: string, followupId: string) {
-  const locked = await tx.execute(sql`select id, status, price_cents from followups where tenant_id = ${tenantId} and id = ${followupId} for update`);
+  const locked = await tx.execute(sql`select id, status, price_cents, offer_type from followups where tenant_id = ${tenantId} and id = ${followupId} for update`);
   if (!locked.rows?.length) throw notFound('Acompanhamento não encontrado.');
-  return locked.rows[0] as { id: string; status: string; price_cents: number };
+  return locked.rows[0] as { id: string; status: string; price_cents: number; offer_type: string };
 }
 
 /** O estado do acompanhamento travado aceita receber este valor? Vale para o registro do pagamento e para a cobrança. */
-export async function assertPaymentAllowed(tx: Transaction, tenantId: string, followup: { id: string; status: string; price_cents: number }, amountCents: number) {
-  if (followup.status === 'cancelled') throw conflict('Acompanhamento cancelado não aceita pagamentos.');
+export async function assertPaymentAllowed(tx: Transaction, tenantId: string, followup: { id: string; status: string; price_cents: number; offer_type: string }, amountCents: number) {
+  // O registro do avulso não é acompanhamento (ADR 0018): a recusa não o chama assim.
+  const standalone = followup.offer_type === 'procedure';
+  if (followup.status === 'cancelled') throw conflict(standalone ? 'Atendimento avulso cancelado não aceita pagamentos.' : 'Acompanhamento cancelado não aceita pagamentos.');
   if (!['idle', 'active', 'completed'].includes(followup.status)) throw conflict('Estado do acompanhamento não aceita pagamentos.');
 
   const paidRows = await tx.select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)` }).from(payments).where(and(
     eq(payments.tenantId, tenantId), eq(payments.followupId, followup.id), isNull(payments.deletedAt),
   ));
   const balance = Number(followup.price_cents) - Number(paidRows[0]?.total ?? 0);
-  if (balance <= 0) throw conflict('Acompanhamento não possui saldo disponível.');
+  if (balance <= 0) throw conflict(standalone ? 'Atendimento avulso não possui saldo disponível.' : 'Acompanhamento não possui saldo disponível.');
   if (amountCents > balance) throw conflict('O pagamento excede o saldo disponível.');
 }
 

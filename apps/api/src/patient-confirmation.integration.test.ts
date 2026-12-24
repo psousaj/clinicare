@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DEFAULT_MESSAGE_TEMPLATES } from '@clinicare/config/whatsapp';
 import {
-  appointmentConfirmations, appointmentItems, appointments, attendances, clinicSubscriptions, closeDatabase, getDatabase, migrateDatabase,
-  patients, procedures, tenants, userTenantMemberships,
+  appointmentConfirmations, appointmentItems, appointments, attendances, clinicSubscriptions, closeDatabase, followupItems, followups, getDatabase,
+  migrateDatabase, patients, procedures, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { app } from './app';
 import { confirmationDay, confirmPresence, createConfirmationLink, listTomorrowConfirmations, readConfirmation, revokeAppointmentConfirmation } from './appointment-confirmations';
@@ -94,7 +94,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
 
   afterAll(async () => {
     if (previousTimeZone === undefined) delete process.env.CLINIC_TIME_ZONE; else process.env.CLINIC_TIME_ZONE = previousTimeZone;
-    for (const table of [appointmentConfirmations, attendances, appointmentItems, appointments, procedures, patients]) {
+    for (const table of [appointmentConfirmations, attendances, appointmentItems, appointments, followupItems, followups, procedures, patients]) {
       await getDatabase().delete(table).where(inArray(table.tenantId, tenantIds));
     }
     await cleanupIntegrationClinics(tenantIds);
