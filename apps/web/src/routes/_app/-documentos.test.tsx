@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter, createQueryClient } from '../../router';
@@ -162,5 +162,45 @@ describe('representative signature page', () => {
     // Mesmo sem URL para renderizar, o bloco permanece com um estado de
     // carregamento em vez de sumir da tela como antes.
     expect(await screen.findByText('Confira e ajuste a posição da assinatura')).toBeInTheDocument();
+  });
+
+  // O jsdom não tira da árvore acessível o conteúdo de um <details> fechado.
+  const visibleDownloads = () => screen.getAllByRole('link', { name: /baixar/i }).filter((link) => {
+    const details = link.closest('details');
+    return !details || details.open;
+  });
+
+  it('highlights one current document and keeps the previous revisions in a collapsed history', async () => {
+    mockRepresentativeFetch(true);
+    const fallback = globalThis.fetch;
+    const history = historyResponse();
+    history.document.currentRevisionId = 'r2';
+    const url = (id: string) => `/api/signature-participants/prof1/revisions/${id}/pdf`;
+    globalThis.fetch = vi.fn(async (input: string, init?: RequestInit) => input.startsWith('/api/signature-history')
+      ? {
+          ok: true, status: 200,
+          json: async () => ({
+            ...history,
+            document: {
+              ...history.document,
+              revisions: [
+                { ...history.document.revisions[0], downloadUrl: url('r1') },
+                { id: 'r2', version: 2, originLabel: 'Manuscrita local', hash: 'b'.repeat(64), createdAt: '2026-10-06T10:00:00.000Z', promotedBy: { role: 'patient', methodLabel: 'Manuscrita local' }, downloadUrl: url('r2') },
+              ],
+            },
+          }),
+        }
+      : fallback(input, init)) as unknown as typeof fetch;
+    const user = userEvent.setup();
+    renderAssinarPage();
+
+    const current = await screen.findByRole('region', { name: 'Documento atual' });
+    expect(await within(current).findByText('Já assinou: Paciente. Falta assinar: Representante da clínica.')).toBeInTheDocument();
+    expect(within(current).getByRole('link', { name: 'Baixar PDF' })).toHaveAttribute('href', url('r2'));
+    expect(visibleDownloads()).toHaveLength(1);
+
+    await user.click(screen.getByText('Ver histórico de revisões'));
+    expect(screen.getByRole('link', { name: 'Baixar PDF da revisão 1' })).toHaveAttribute('href', url('r1'));
+    expect(visibleDownloads()).toHaveLength(2);
   });
 });

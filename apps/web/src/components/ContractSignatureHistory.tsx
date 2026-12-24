@@ -1,18 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { Check, FileDown, FileSignature, History, Link2, RefreshCw } from 'lucide-react';
+import { Check, FileSignature, History, Link2, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { QueryError } from '@/components/QueryState';
+import { CurrentDocument, currentRevisionOf, RevisionHistory } from '@/components/signing/SignatureDocument';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { dateTime } from '@/lib/format';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { signatureHistoryQuery, useGenerateFollowupContract, useRefreshSignatureLink, useReprocessFollowupContract } from '@/lib/queries';
 
 // Bloco do contrato aplicado no painel: rótulo, nome + status sempre
-// visíveis, ação de copiar o link ao lado e histórico expansível com
-// revisões para download, tentativas e linha do tempo de eventos.
+// visíveis, ação de copiar o link ao lado e painel expansível com o
+// documento atual (único download em destaque) e, recolhido dentro dele, o
+// histórico de revisões, tentativas e eventos.
 // Texto neutro: assinatura eletrônica simples, sem alegar certificação,
 // reconhecimento de firma ou aprovação jurídica.
 //
@@ -87,6 +88,7 @@ export function ContractSignatureHistory({ followupContractId, title, signedAt, 
       {open && (
         <div className="signature-history">
           <QueryError query={history} />
+          {history.isPending && <p className="m-0" role="status">Carregando o histórico…</p>}
           {history.data && (
             <>
               <div className="signature-history__head">
@@ -95,48 +97,14 @@ export function ContractSignatureHistory({ followupContractId, title, signedAt, 
                   {history.data.process.statusLabel}
                 </StatusBadge>
               </div>
-              <ul className="signature-history__list" aria-label="Participantes">
-                {history.data.participants.map((participant) => (
-                  <li key={participant.id} className="signature-history__row">
-                    <span>{participant.roleLabel}</span>
-                    <StatusBadge tone={participant.status === 'signed' ? 'success' : 'neutral'}>{participant.statusLabel}</StatusBadge>
-                    {participant.signedAt && <span className="text-muted-foreground">{dateTime(participant.signedAt)}</span>}
-                  </li>
-                ))}
-              </ul>
-              {history.data.document?.revisions && (
-                <ul className="signature-history__list" aria-label="Revisões preservadas">
-                  {history.data.document.revisions.map((revision) => (
-                    <li key={revision.id} className="signature-history__row signature-history__row--card">
-                      <span className="signature-history__revision">
-                        <strong>Revisão {revision.version}</strong>
-                        <span>{revision.originLabel}</span>
-                        {revision.promotedBy && <span className="text-muted-foreground">{revision.promotedBy.methodLabel}</span>}
-                        <span className="text-muted-foreground">{dateTime(revision.createdAt)}</span>
-                      </span>
-                      {revision.downloadUrl && <a className="text-button inline-flex items-center gap-1" href={revision.downloadUrl}><FileDown className="size-3.5" /> Baixar PDF</a>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {history.data.externalAttempts.length > 0 && (
-                <ul className="signature-history__list" aria-label="Tentativas externas">
-                  {history.data.externalAttempts.map((attempt) => (
-                    <li key={attempt.id} className="signature-history__row">GOV.BR · {attempt.lifecycleLabel}{attempt.validationLabel ? ` · ${attempt.validationLabel}` : ''}</li>
-                  ))}
-                </ul>
-              )}
-              <ol className="signature-history__list" aria-label="Linha do tempo">
-                {history.data.events.map((event) => (
-                  <li key={event.id} className="signature-history__row">
-                    <span className="text-muted-foreground">{dateTime(event.occurredAt)}</span>
-                    <span><strong>{event.actor.name}</strong> ({event.actor.role}) — {event.label}</span>
-                    {event.method && <span className="text-muted-foreground">{event.method}</span>}
-                    {event.revision && <span className="text-muted-foreground">{event.revision}</span>}
-                  </li>
-                ))}
-              </ol>
-              {history.data.notice && <p className="signature-history__notice">{history.data.notice}</p>}
+              {history.data.document || history.data.participants.length > 0
+                ? (
+                  <>
+                    <CurrentDocument history={history.data} loading={false} downloadUrl={currentRevisionOf(history.data)?.downloadUrl} />
+                    <RevisionHistory history={history.data} loading={false} />
+                  </>
+                )
+                : history.data.notice && <p className="signature-history__notice">{history.data.notice}</p>}
             </>
           )}
         </div>

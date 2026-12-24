@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { getDocument, renderAllPages, usePdfDocument, type PageGeometry } from '@/components/signing/DocumentViewer';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
 import { PreviewPdf } from '@/components/signing/PreviewPdf';
+import { CurrentDocument, currentRevisionOf, RevisionHistory } from '@/components/signing/SignatureDocument';
 import { SignChecklist, SigningSteps } from '@/components/signing/SignChecklist';
 import { StampPreview } from '@/components/signing/StampPreview';
 import { QueryError } from '@/components/QueryState';
@@ -79,9 +80,7 @@ function RepresentativeSignPage() {
     history.data?.participants.find((participant) => participant.role === 'professional' && participant.status !== 'signed') ??
     history.data?.participants.find((participant) => participant.role === 'professional');
   const participantId = search.participant ?? professional?.id;
-  const currentRevision =
-    history.data?.document?.revisions.find((revision) => revision.id === history.data?.document?.currentRevisionId) ??
-    history.data?.document?.revisions.at(-1);
+  const currentRevision = currentRevisionOf(history.data);
   const documentId = history.data?.document?.id;
   const fallback = pending.data?.find((item) => item.contractId === followupContractId);
   const title = history.data?.contract.title ?? fallback?.title ?? 'Documento';
@@ -617,15 +616,13 @@ function RepresentativeSignPage() {
           <span className="text-[#85908b]" aria-hidden="true">·</span>
           <span className="text-sm text-[#5b6b64]">{queueIndex >= 0 ? `Documento ${queueIndex + 1} de ${queue.length}` : 'Documento pendente'}</span>
           <span className="min-w-0 flex-1 truncate font-medium text-[#1f2a26]">{patientName || title}</span>
-          {pdfDownloadUrl && (
-            <Button variant="outline" size="sm" asChild>
-              <a href={pdfDownloadUrl} download><Download size={15} aria-hidden="true" /> Baixar PDF</a>
-            </Button>
-          )}
         </nav>
-        <div>
-          <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-[#1f2a26] sm:text-[32px]">Assinar como representante</h1>
-          <p className="m-0 text-base text-[#4a5a53]">{patientName || 'Paciente'} · {title}</p>
+        <div className="grid gap-4 md:flex md:items-center md:justify-between md:gap-6">
+          <div className="min-w-0">
+            <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-[#1f2a26] sm:text-[32px]">Assinar como representante</h1>
+            <p className="m-0 text-base text-[#4a5a53]">{patientName || 'Paciente'} · {title}</p>
+          </div>
+          {(history.data || history.isPending) && <CurrentDocument className="md:w-[26rem] md:flex-none" history={history.data} loading={history.isPending} downloadUrl={pdfDownloadUrl} />}
         </div>
         <SigningSteps
           stepIndex={Math.min(stepIndex, steps.length - 1)}
@@ -793,7 +790,7 @@ function RepresentativeSignPage() {
           </div>
         </aside>
       </div>
-
+      {history.data && <RevisionHistory history={history.data} loading={false} />}
     </div>
   );
 }

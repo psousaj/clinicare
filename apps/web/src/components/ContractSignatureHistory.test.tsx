@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ContractSignatureHistory } from './ContractSignatureHistory';
@@ -11,7 +11,7 @@ const historyResponse = () => ({
   document: {
     id: 'd1', currentRevisionId: 'r2', hasExternalSignatures: true,
     revisions: [
-      { id: 'r1', version: 1, originLabel: 'Original', hash: 'a'.repeat(64), size: 100, parentRevisionId: null, createdAt: '2026-10-06T09:00:00.000Z', promotedBy: null, downloadUrl: null },
+      { id: 'r1', version: 1, originLabel: 'Original', hash: 'a'.repeat(64), size: 100, parentRevisionId: null, createdAt: '2026-10-06T09:00:00.000Z', promotedBy: null, downloadUrl: '/api/signature-participants/pp1/revisions/r1/pdf' },
       { id: 'r2', version: 2, originLabel: 'Externa GOV.BR', hash: 'b'.repeat(64), size: 200, parentRevisionId: 'r1', createdAt: '2026-10-06T10:00:00.000Z', promotedBy: { role: 'patient', method: 'govbr_external', methodLabel: 'Externa GOV.BR' }, downloadUrl: '/api/signature-participants/pp1/revisions/r2/pdf' },
     ],
   },
@@ -31,20 +31,59 @@ describe('ContractSignatureHistory', () => {
     vi.restoreAllMocks();
   });
 
-  it('expands panel history with states, revisions, attempts and timeline', async () => {
-    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => historyResponse() })) as unknown as typeof fetch;
+  const mockHistory = (body: unknown) => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch;
+  };
+  const openPanel = async () => {
     const user = userEvent.setup();
     render(<QueryClientProvider client={new QueryClient()}><ContractSignatureHistory followupContractId="c1" title="Contrato Teste" /></QueryClientProvider>);
-
     await user.click(screen.getByRole('button', { name: 'Histórico de assinaturas' }));
-    expect((await screen.findAllByText('Pendente')).length).toBeGreaterThanOrEqual(2);
-    expect((await screen.findAllByText(/Externa GOV.BR/)).length).toBeGreaterThanOrEqual(2);
-    expect(await screen.findByText(/Assinatura confirmada/)).toBeInTheDocument();
-    expect(await screen.findByText(/Paciente Teste/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Baixar PDF/ })).toHaveAttribute('href', '/api/signature-participants/pp1/revisions/r2/pdf');
-    expect(await screen.findByText(/não constitui certificado ICP-Brasil/)).toBeInTheDocument();
+    return user;
+  };
+  // O jsdom não tira da árvore acessível o conteúdo de um <details> fechado.
+  const visibleDownloads = () => screen.getAllByRole('link', { name: /baixar/i }).filter((link) => {
+    const details = link.closest('details');
+    return !details || details.open;
+  });
+
+  it('highlights one current document and keeps the revisions collapsed', async () => {
+    mockHistory(historyResponse());
+    await openPanel();
+
+    const current = await screen.findByRole('region', { name: 'Documento atual' });
+    expect(within(current).getByText('Já assinou: Paciente. Falta assinar: Representante da clínica.')).toBeInTheDocument();
+    expect(within(current).getByRole('link', { name: 'Baixar PDF' })).toHaveAttribute('href', '/api/signature-participants/pp1/revisions/r2/pdf');
+    expect(visibleDownloads()).toHaveLength(1);
+    expect(screen.getByText('Ver histórico de revisões').closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText(/Assinatura confirmada/)).not.toBeVisible();
     const request = (fetch as ReturnType<typeof vi.fn>).mock.calls[0][0] as string;
     expect(request).toContain('/api/signature-history?followupContractId=c1');
+  });
+
+  it('opens the history with the previous revisions, attempts, participants and timeline', async () => {
+    mockHistory(historyResponse());
+    const user = await openPanel();
+    await user.click(await screen.findByText('Ver histórico de revisões'));
+
+    const [original, latest] = within(screen.getByRole('list', { name: 'Revisões preservadas' })).getAllByRole('listitem');
+    expect(original).toHaveTextContent('Revisão 1 · Original');
+    expect(within(original!).getByRole('link', { name: 'Baixar PDF da revisão 1' })).toHaveAttribute('href', '/api/signature-participants/pp1/revisions/r1/pdf');
+    expect(latest).toHaveTextContent(/Revisão 2 · Externa GOV.BR.*Documento atual/);
+    expect(within(latest!).queryByRole('link')).not.toBeInTheDocument();
+    expect(visibleDownloads()).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Participantes' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Tentativas pelo GOV.BR' })).getByText('Concluída · validada')).toBeVisible();
+    expect(within(screen.getByRole('list', { name: 'Linha do tempo' })).getByRole('listitem')).toHaveTextContent('Paciente Teste (Paciente) · Assinatura confirmada · Externa GOV.BR · revisão 2');
+    expect(screen.getByText(/não constitui certificado ICP-Brasil/)).toBeVisible();
+  });
+
+  it('shows only the notice while the document is still being generated', async () => {
+    mockHistory({ ...historyResponse(), document: null, participants: [], externalAttempts: [], events: [], notice: 'O documento do contrato ainda está sendo gerado.' });
+    await openPanel();
+
+    expect(await screen.findByText('O documento do contrato ainda está sendo gerado.')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Documento atual' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Ver histórico de revisões')).not.toBeInTheDocument();
   });
 
   it('shows the patient link action without expanding and copies the link', async () => {

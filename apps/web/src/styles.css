@@ -1010,36 +1010,6 @@ nav {
   font-size: 12px;
 }
 
-.signature-history__list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 6px;
-  font-size: 12px;
-}
-
-.signature-history__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
-.signature-history__row--card {
-  justify-content: space-between;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 8px 10px;
-}
-
-.signature-history__revision {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-}
-
 .signature-history__notice {
   margin: 0;
   font-size: 11px;
