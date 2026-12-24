@@ -20,7 +20,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - O convite avisa, antes do formulário, quando a clínica está sem o recurso de equipe.
 - Exportação dos dados do paciente (LGPD): o administrador baixa um ZIP com `dados.json`, um `resumo.html` que abre sem internet, as fotos e os contratos. O que foi cancelado ou excluído sai marcado, o que não pôde ser lido é avisado e cada exportação fica na auditoria da clínica.
 - Financeiro completo (plano Pró): despesas com categoria, vencimento, pagamento e exclusão com motivo; relatório mensal com recebido, despesas pagas, sobra, comparação com o mês anterior, série de 12 meses, o que há a receber e as despesas em aberto.
-- Repasse por profissional (plano Pró): percentual por pessoa com data de início e valor de cada sessão realizada no mês, sem gerar pagamento.
+- Repasse por profissional (plano Pró): percentual por pessoa com data de início, calculado sobre o que o paciente já pagou das sessões realizadas, sem gerar pagamento.
 - Recibo do pagamento com valor por extenso, em todos os planos.
 - CNPJ, endereço e telefone da clínica editáveis por quem a administra.
 - CRM em Kanban (plano Pró), em Oportunidades: quadro para arrastar ou mover pelo menu, com etapas fixas, ordem definida pelo cartão vizinho, motivo de perda, histórico e conversão em paciente que reaproveita o cadastro existente. A exportação dos dados do paciente passa a incluir as oportunidades ligadas a ele.

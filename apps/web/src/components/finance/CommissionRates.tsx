@@ -25,7 +25,7 @@ export function CommissionRates({ query, onSet }: { query: UseQueryResult<Commis
   return (
     <section className="panel grid gap-3" aria-label="Percentuais de repasse">
       <h2 className="m-0 font-display text-[17px] font-bold tracking-tight">Percentual de cada pessoa</h2>
-      <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">Cada percentual vale a partir da sua data de início. Para mudar daqui em diante, crie um novo: o que já passou continua com o anterior.</p>
+      <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">Vale o percentual do dia da sessão, mesmo que o paciente pague depois. Para mudar daqui em diante, crie um novo: as sessões já feitas continuam com o anterior.</p>
       <QueryError query={query} />
       {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando percentuais…</p>}
       <ul className="m-0 grid list-none p-0">

@@ -1,9 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { onlineManager } from '@tanstack/react-query';
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClinicRole } from '@/lib/permissions';
+import { commissionSummaryQuery, useCancelAttendance, useCancelFollowup, useConfirmAppointment, useCreateAttendance, useCreatePayment } from '@/lib/queries';
+import { createQueryClient } from '@/router';
 import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 import { subscriptionFor } from '@/test-subscription';
 
@@ -18,7 +20,7 @@ const followups = [
   followup('f2', 'p2', 'Combo Verão', 30000, [payment('pay3', 30000, '2026-12-01')]),
   followup('f3', 'p2', 'Plano Antigo', 77700, [], { status: 'cancelled' }),
 ];
-const group = (attendances: number, valueCents: number, withoutValue = 0) => ({ attendances, valueCents, withoutValue });
+const group = (attendances: number, valueCents: number, releasedCents: number, pendingCents: number, withoutValue = 0) => ({ attendances, valueCents, releasedCents, pendingCents, withoutValue });
 const totals = (receivedCents: number, expensesCents: number) => ({ receivedCents, expensesCents, balanceCents: receivedCents - expensesCents });
 const change = (currentCents: number, previousCents: number, percent: number | null) => ({ currentCents, previousCents, changeCents: currentCents - previousCents, percent });
 const months = ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
@@ -32,8 +34,8 @@ const report = {
 const expense = (id: string, description: string, amountCents: number, dueOn: string, paidOn: string | null = null) => ({ id, description, category: 'rent', amountCents, dueOn, paidOn, overdue: !paidOn && dueOn < '2026-12-23', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:00:00Z' });
 const rent = expense('e1', 'Aluguel da sala', 150000, '2026-12-10'), gloves = expense('e2', 'Luvas', 8000, '2026-12-28'), light = expense('e3', 'Energia', 20000, '2026-12-05', '2026-12-04'), old = expense('e4', 'Contador', 30000, '2026-11-20');
 const summary = {
-  month: '2026-12', totals: [{ userId: 'u1', name: 'Ana Souza', ...group(4, 80000, 1), commissionCents: 32000 }],
-  withoutRate: [{ userId: 'u2', name: 'Caio Lima', ...group(2, 30000) }], withoutProfessional: group(3, 45000),
+  month: '2026-12', totals: [{ userId: 'u1', name: 'Ana Souza', ...group(4, 80000, 50000, 30000, 1), commissionCents: 20000 }],
+  withoutRate: [{ userId: 'u2', name: 'Caio Lima', ...group(2, 30000, 10000, 20000) }], withoutProfessional: group(3, 45000, 0, 45000),
 };
 const rates = [
   { userId: 'u1', name: 'Ana Souza', role: 'professional', active: true, rates: [{ startsOn: '2026-06-01', basisPoints: 3750 }, { startsOn: '2026-12-01', basisPoints: 4000 }] },
@@ -245,15 +247,19 @@ describe('Despesas', () => {
 });
 
 describe('Repasse', () => {
-  it('mostra o total por pessoa e o que ficou de fora', async () => {
+  it('mostra recebido, falta pagar e repasse por pessoa, e o que entrou sem gerar repasse', async () => {
     stub('admin');
     renderAt('/financeiro?tab=commissions');
     const table = await screen.findByRole('table', { name: 'Repasse por pessoa em dezembro de 2026' });
-    expect(within(table).getByRole('rowheader', { name: /Ana Souza/ }).closest('tr')).toHaveTextContent(money('R$ 320,00'));
-    expect(screen.getByText(/Conta cada sessão realizada no mês, mesmo que o paciente ainda não tenha pago/)).toHaveTextContent('cálculo para a sua gestão');
+    const row = within(table).getByRole('rowheader', { name: /Ana Souza/ }).closest('tr')!;
+    expect(row).toHaveTextContent(/4 sessões no valor de R\$\s800,00 \(1 sem preço\)/);
+    expect(within(row).getAllByRole('cell').slice(0, 3).map((cell) => cell.textContent)).toEqual([expect.stringMatching(/500,00/), expect.stringMatching(/300,00/), expect.stringMatching(/200,00/)]);
+    expect(screen.getByText(/recebe conforme o paciente paga: se ele pagou metade, conta metade/)).toHaveTextContent(/atrasado entra no mês em que chega; pagamento adiantado, no mês da sessão.*cálculo para a sua gestão/);
+    expect(document.body).not.toHaveTextContent(/mesmo que o paciente ainda não tenha pago/);
+    expect(screen.getByText(/os pacientes ainda não pagaram/)).toHaveTextContent(/300,00 destas sessões\. Quando pagarem, a parte de cada pessoa entra no mês do pagamento/);
     const outside = screen.getByRole('region', { name: 'Fora do total acima' });
-    expect(outside).toHaveTextContent(/Caio Lima2 sessões, R\$\s300,00 em sessões/);
-    expect(outside).toHaveTextContent(/Sem profissional3 sessões, R\$\s450,00 em sessões/);
+    expect(outside).toHaveTextContent(/Caio LimaR\$\s100,00 recebidos sem gerar repasse2 sessões no valor de R\$\s300,00, em dias sem percentual/);
+    expect(outside).toHaveTextContent(/Sem profissionalNada recebido no mês3 sessões no valor de R\$\s450,00, sem o registro de quem atendeu/);
     expect(screen.getAllByRole('link', { name: 'Ver sessões de Ana Souza' })[0]).toHaveAttribute('href', '/financeiro/repasse/u1?month=2026-12');
     const own = await screen.findByRole('list', { name: 'Percentuais de Ana Souza' });
     expect(within(own).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['40% a partir de 01/12/2026', '37,5% de 01/06/2026 a 30/11/2026']);
@@ -301,19 +307,93 @@ describe('Repasse', () => {
     expect(dialog).toHaveTextContent('As que estavam sem percentual nesse período passam a contar.');
   });
 
-  it('o detalhe lista cada sessão, inclusive as sem valor e sem percentual', async () => {
-    const line = (attendanceId: string, patientName: string, valueCents: number | null, basisPoints: number | null, commissionCents: number | null) => ({ attendanceId, date: '2026-12-03', patientName, procedureName: 'Peeling', valueCents, basisPoints, commissionCents });
-    stub('admin', { 'GET /api/finance/commissions/u1': () => ({ month: '2026-12', userId: 'u1', name: 'Ana Souza', summary: { ...group(3, 40000, 1), commissionCents: 8000 }, lines: [line('a1', 'Marina', 20000, 4000, 8000), line('a2', 'João', null, 4000, null), line('a3', 'Rita', 20000, null, null)] }) });
+  it('mês sem nada a repassar explica os dois motivos, na lista e no detalhe', async () => {
+    const nothing = group(0, 0, 0, 0);
+    stub('admin', {
+      'GET /api/finance/commissions': () => ({ month: '2026-12', totals: [], withoutRate: [], withoutProfessional: nothing }),
+      'GET /api/finance/commissions/u1': () => ({ month: '2026-12', userId: 'u1', name: 'Ana Souza', summary: { ...nothing, commissionCents: 0 }, lines: [] }),
+    });
+    renderAt('/financeiro?tab=commissions');
+    expect((await screen.findByRole('heading', { name: 'Nada para repassar em dezembro de 2026' })).parentElement).toHaveTextContent('Nenhuma sessão foi feita no mês e nenhum pagamento de sessão já feita entrou.');
+    cleanup();
+    renderAt('/financeiro/repasse/u1?month=2026-12');
+    expect(await screen.findByRole('heading', { name: 'Nada para repassar em dezembro de 2026' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Imprimir/ })).not.toBeInTheDocument();
+  });
+
+  it('explica a diferença quando recebido e falta pagar não somam o valor das sessões', async () => {
+    stub('admin', { 'GET /api/finance/commissions': () => ({ ...summary, totals: [{ userId: 'u1', name: 'Ana Souza', ...group(2, 50000, 12500, 7500), commissionCents: 5000 }] }) });
+    renderAt('/financeiro?tab=commissions');
+    expect(await screen.findByText(/a diferença já tinha sido paga em meses anteriores ou é de sessão sem cobrança/)).toBeInTheDocument();
+    cleanup();
+    stub('admin');
+    renderAt('/financeiro?tab=commissions');
+    await screen.findByRole('table');
+    expect(screen.queryByText(/a diferença já tinha sido paga/)).not.toBeInTheDocument();
+  });
+
+  it('sem ninguém com percentual, o aviso não fala de um total que não existe', async () => {
+    stub('admin', { 'GET /api/finance/commissions': () => ({ ...summary, totals: [] }) });
+    renderAt('/financeiro?tab=commissions');
+    expect(await screen.findByRole('region', { name: 'Sem repasse calculado' })).toHaveTextContent(/100,00 recebidos sem gerar repasse/);
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('o detalhe separa a sessão antiga paga agora e mostra os números como vieram da API', async () => {
+    const line = (attendanceId: string, date: string, patientName: string, cents: [number | null, number | null, number | null], basisPoints: number | null, commissionCents: number | null) =>
+      ({ attendanceId, date, patientName, procedureName: 'Peeling', valueCents: cents[0], releasedCents: cents[1], pendingCents: cents[2], basisPoints, commissionCents });
+    stub('admin', { 'GET /api/finance/commissions/u1': () => ({
+      // O resumo difere da soma das linhas em 1 centavo de propósito: a tela não recalcula.
+      month: '2026-12', userId: 'u1', name: 'Ana Souza', summary: { ...group(6, 100001, 45001, 35001, 1), commissionCents: 12001 },
+      lines: [
+        line('a0', '2025-12-30', 'Lia', [20000, 5000, 5000], 4000, 2000), line('a1', '2026-12-03', 'Marina', [20000, 20000, 0], 4000, 8000), line('a2', '2026-12-04', 'João', [null, null, null], 4000, null),
+        line('a3', '2026-12-05', 'Rita', [20000, 10000, 10000], null, null), line('a4', '2026-12-06', 'Davi', [20000, 0, 20000], 4000, 0), line('a5', '2026-12-07', 'Nina', [20000, 10000, 10000], 4000, 4000),
+      ],
+    }) });
     const print = vi.fn();
     vi.stubGlobal('print', print);
     const user = userEvent.setup();
     renderAt('/financeiro/repasse/u1?month=2026-12');
     const sheet = await screen.findByRole('article', { name: 'Repasse de Ana Souza em dezembro de 2026' });
-    expect(within(sheet).getAllByRole('row')).toHaveLength(4);
+    const figure = (label: string) => within(sheet).getByText(label, { selector: 'dt' }).parentElement;
+    expect(figure('Repasse')).toHaveTextContent(money('R$ 120,01'));
+    expect(figure('Recebido no mês')).toHaveTextContent(money('R$ 450,01'));
+    expect(figure('Falta o paciente pagar')).toHaveTextContent(money('R$ 350,01'));
+    expect(figure('Valor das 6 sessões listadas')).toHaveTextContent(money('R$ 1.000,01'));
+
+    const [, earlier, own] = within(sheet).getAllByRole('rowgroup');
+    expect(within(earlier!).getByRole('rowheader')).toHaveTextContent('Sessões de meses anteriores, com pagamento em dezembro');
+    expect(earlier).toHaveTextContent('30/12/25');
+    expect(earlier).toHaveTextContent('Outra parte já tinha sido paga antes.');
+    expect(within(own!).getByRole('rowheader')).toHaveTextContent('Sessões feitas em dezembro');
+    expect(own).not.toHaveTextContent('Outra parte já tinha sido paga antes.');
+    const row = (name: string) => within(sheet).getByText(name).closest('tr');
+    expect(row('Marina')).toHaveTextContent(/Paga inteira no mês: R\$\s200,00\./);
+    expect(row('Nina')).toHaveTextContent(/Recebido no mês R\$\s100,00, de R\$\s200,00\. Falta pagar R\$\s100,00\./);
+    expect(row('Davi')).toHaveTextContent(/Nada recebido no mês\. Falta pagar R\$\s200,00\./);
+    expect(row('João')).toHaveTextContent('Sem preço gravado.');
+    expect(row('Rita')).toHaveTextContent('sem percentual');
+    expect(sheet).toHaveTextContent('“Falta pagar” é só das sessões desta lista, até hoje.');
     expect(sheet).toHaveTextContent('1 sessão não tem preço gravado e não entra no repasse.');
-    expect(sheet).toHaveTextContent('1 sessão foi feita em dias sem percentual definido e não entra no repasse.');
+    expect(sheet).toHaveTextContent('1 sessão foi feita em dias sem percentual definido: o que o paciente paga dela não gera repasse.');
     await user.click(screen.getByRole('button', { name: 'Imprimir ou salvar em PDF' }));
     expect(print).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['registrar pagamento', () => useCreatePayment(), { followupId: 'f1', amountCents: 100, method: 'pix' }],
+    ['registrar atendimento', () => useCreateAttendance(), {}],
+    ['confirmar agendamento', () => useConfirmAppointment(), { id: 'x' }],
+    ['cancelar atendimento', () => useCancelAttendance(), { id: 'x', reason: 'engano' }],
+    ['cancelar acompanhamento', () => useCancelFollowup(), { followupId: 'x', reason: 'desistiu' }],
+  ] as Array<[string, () => { mutateAsync: (variables: never) => Promise<unknown> }, unknown]>)('%s faz o repasse em cache ser relido', async (_, useAction, variables) => {
+    const done = () => ({ id: 'novo' });
+    stub('admin', { 'POST /api/payments': done, 'POST /api/attendances': done, 'POST /api/appointments/x/confirm': done, 'PATCH /api/attendances/x/cancel': done, 'POST /api/followups/x/cancel': done });
+    const client = createQueryClient(), { queryKey } = commissionSummaryQuery('2026-12');
+    client.setQueryData(queryKey, summary);
+    const { result } = renderHook(useAction, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+    await result.current.mutateAsync(variables as never);
+    expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
   });
 
   it('a recepção não abre o detalhe do repasse', async () => {

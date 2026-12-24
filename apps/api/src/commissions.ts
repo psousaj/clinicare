@@ -1,15 +1,15 @@
 /**
- * Repasse por profissional (ADR 0013): cálculo gerencial, refeito a cada leitura a partir das sessões realizadas
- * e do preço fechado do acompanhamento. Nada é gravado além dos percentuais.
+ * Repasse por profissional (ADR 0013): cálculo gerencial, refeito a cada leitura a partir das sessões realizadas,
+ * do preço do acompanhamento e do que o paciente já pagou. Nada é gravado além dos percentuais.
  */
-import { and, asc, eq, gte, inArray, isNotNull, lt, or } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
+import { union } from 'drizzle-orm/pg-core';
 import {
-  attendances, authUsers, followupItems, followups, getDatabase, patients, professionalCommissions, userTenantMemberships,
+  attendances, authUsers, followupItems, followups, getDatabase, patients, payments, professionalCommissions, userTenantMemberships,
 } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
-import { civilDateOf } from './civil-date';
 import { recordClinicAudit } from './clinic-audit';
-import { commissionReport, type CommissionLine } from './commission';
+import { commissionReport } from './commission';
 import { invalidInput, requireCivilDate, requireMonth } from './finance-input';
 import { monthBoundsUtc } from './finance-report';
 import { isClinicRole, roleAllows } from './permissions';
@@ -31,44 +31,56 @@ const groupBy = <T, K>(rows: readonly T[], key: (row: T) => K) => {
 };
 
 /**
- * Sessões realizadas no mês, com o valor de cada uma. O valor depende de todos os itens e atendimentos do
- * acompanhamento, inclusive os de outros meses, lidos em lote por uma subconsulta. Uma única fotografia do banco.
+ * Repasse do mês. Parte dos acompanhamentos com pagamento ou sessão no mês: só neles algo pode ser liberado. O valor
+ * de cada sessão depende de todos os itens e atendimentos do acompanhamento, inclusive os de outros meses, lidos em
+ * lote. Uma única fotografia do banco.
  */
-async function valuedMonth(tenantId: string, month: string) {
-  const { start, end } = monthBoundsUtc(month);
+async function monthlyReport(tenantId: string, month: string, now: Date) {
+  const period = monthBoundsUtc(month);
   return getDatabase().transaction(async (tx) => {
     const inMonth = and(
       eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'),
-      gte(attendances.performedAt, start), lt(attendances.performedAt, end),
+      gte(attendances.performedAt, period.start), lt(attendances.performedAt, period.end),
     );
-    const performed = await tx.select({
-      id: attendances.id, followupId: attendances.followupId, performedAt: attendances.performedAt,
-      performedByUserId: attendances.performedByUserId, patientId: attendances.patientId, procedureName: attendances.procedureName,
-    }).from(attendances).where(inMonth);
-    const followupIds = tx.select({ id: attendances.followupId }).from(attendances).where(and(inMonth, isNotNull(attendances.followupId)));
+    const touched = union(
+      tx.select({ id: followups.id }).from(followups).innerJoin(payments, and(eq(payments.tenantId, followups.tenantId), eq(payments.followupId, followups.id)))
+        .where(and(eq(followups.tenantId, tenantId), isNull(payments.deletedAt), gte(payments.receivedAt, period.start), lt(payments.receivedAt, period.end))),
+      tx.select({ id: followups.id }).from(followups).innerJoin(attendances, and(eq(attendances.tenantId, followups.tenantId), eq(attendances.followupId, followups.id)))
+        .where(inMonth),
+    );
     const followupRows = await tx.select({ id: followups.id, offerType: followups.offerType, priceCents: followups.priceCents })
-      .from(followups).where(and(eq(followups.tenantId, tenantId), inArray(followups.id, followupIds)));
+      .from(followups).where(and(eq(followups.tenantId, tenantId), inArray(followups.id, touched)));
     const itemRows = await tx.select({
       id: followupItems.id, followupId: followupItems.followupId, createdAt: followupItems.createdAt, sessionsTotal: followupItems.sessionsTotal,
       priceCents: followupItems.priceCents, comboId: followupItems.comboId, packagePriceCents: followupItems.packagePriceCents,
-    }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), inArray(followupItems.followupId, followupIds)));
+    }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), inArray(followupItems.followupId, touched)));
+    const paymentRows = await tx.select({ followupId: payments.followupId, receivedAt: payments.receivedAt, amountCents: payments.amountCents })
+      .from(payments).where(and(eq(payments.tenantId, tenantId), isNull(payments.deletedAt), inArray(payments.followupId, touched)));
+    // Os atendimentos desses acompanhamentos, de qualquer mês, e os do mês sem acompanhamento.
     const sessionRows = await tx.select({
-      id: attendances.id, followupId: attendances.followupId, followupItemId: attendances.followupItemId,
-      performedAt: attendances.performedAt, status: attendances.status,
-    }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'), inArray(attendances.followupId, followupIds)));
+      id: attendances.id, followupId: attendances.followupId, followupItemId: attendances.followupItemId, status: attendances.status,
+      performedAt: attendances.performedAt, performedByUserId: attendances.performedByUserId, patientId: attendances.patientId,
+      procedureName: attendances.procedureName,
+    }).from(attendances).where(and(
+      eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'),
+      or(inArray(attendances.followupId, touched), and(isNull(attendances.followupId), inMonth)),
+    ));
 
     const items = groupBy<ValuedItem & { followupId: string }, string>(itemRows, (row) => row.followupId);
     const sessions = groupBy<ValuedAttendance & { followupId: string | null }, string | null>(sessionRows, (row) => row.followupId);
+    const received = groupBy(paymentRows, (row) => row.followupId);
     const values = new Map<string, number | null>();
     for (const followup of followupRows) {
       for (const [id, cents] of sessionValues(followup, items.get(followup.id) ?? [], sessions.get(followup.id) ?? [])) values.set(id, cents);
     }
     const rates = await tx.select({ userId: professionalCommissions.userId, startsOn: professionalCommissions.startsOn, basisPoints: professionalCommissions.basisPoints })
       .from(professionalCommissions).where(eq(professionalCommissions.tenantId, tenantId));
-    const report = commissionReport(performed.map((row) => ({
-      id: row.id, performedByUserId: row.performedByUserId, date: civilDateOf(row.performedAt), valueCents: values.get(row.id) ?? null,
-    })), rates);
-    return { report, attendances: performed };
+    const report = commissionReport({
+      period, now, rates,
+      attendances: sessionRows.map((row) => ({ ...row, valueCents: values.get(row.id) ?? null })),
+      followups: followupRows.map((row) => ({ id: row.id, totalDueCents: row.priceCents, payments: received.get(row.id) ?? [] })),
+    });
+    return { report, attendances: sessionRows };
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }
 
@@ -76,9 +88,9 @@ const byName = <T extends { name: string; userId: string }>(rows: T[]) =>
   rows.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.userId.localeCompare(b.userId));
 
 /** Totais do mês por pessoa. */
-export async function getCommissionSummary(tenantId: string, monthInput: unknown) {
+export async function getCommissionSummary(tenantId: string, monthInput: unknown, now = new Date()) {
   const month = requireMonth(monthInput);
-  const { report } = await valuedMonth(tenantId, month);
+  const { report } = await monthlyReport(tenantId, month, now);
   const names = await memberNames(getDatabase(), [...report.totals, ...report.withoutRate].map((row) => row.userId));
   const named = <T extends { userId: string }>(rows: T[]) => byName(rows.map((row) => ({ ...row, name: names.get(row.userId) ?? '' })));
   return { month, totals: named(report.totals), withoutRate: named(report.withoutRate), withoutProfessional: report.withoutProfessional };
@@ -93,10 +105,10 @@ async function requireMember(tenantId: string, userId: string) {
 }
 
 /** Sessões de uma pessoa no mês, linha a linha. */
-export async function getCommissionDetail(tenantId: string, userId: string, monthInput: unknown) {
+export async function getCommissionDetail(tenantId: string, userId: string, monthInput: unknown, now = new Date()) {
   const month = requireMonth(monthInput);
   const member = await requireMember(tenantId, userId);
-  const { report, attendances: performed } = await valuedMonth(tenantId, month);
+  const { report, attendances: performed } = await monthlyReport(tenantId, month, now);
   const own = report.lines.filter((line) => line.performedByUserId === userId);
   const byId = new Map(performed.map((row) => [row.id, row]));
   const patientIds = [...new Set(own.map((line) => byId.get(line.attendanceId)!.patientId))];
@@ -105,22 +117,20 @@ export async function getCommissionDetail(tenantId: string, userId: string, mont
       .where(and(eq(patients.tenantId, tenantId), inArray(patients.id, patientIds)))
     : [];
   const patientNames = new Map(patientRows.map((row) => [row.id, row.name]));
-  const line = ({ attendanceId, date, valueCents, basisPoints, commissionCents }: CommissionLine) => {
-    const attendance = byId.get(attendanceId)!;
+  const lines = own.map(({ attendanceId, date, performedAt, valueCents, releasedCents, pendingCents, basisPoints, commissionCents }) => {
+    const { patientId, procedureName } = byId.get(attendanceId)!;
     return {
-      attendanceId, date, performedAt: attendance.performedAt, patientId: attendance.patientId,
-      patientName: patientNames.get(attendance.patientId) ?? '', procedureName: attendance.procedureName,
-      valueCents, basisPoints, commissionCents,
+      attendanceId, date, performedAt, patientId, patientName: patientNames.get(patientId) ?? '', procedureName,
+      valueCents, releasedCents, pendingCents, basisPoints, commissionCents,
     };
-  };
-  const lines = own.map(line).sort((a, b) => a.performedAt.getTime() - b.performedAt.getTime() || a.attendanceId.localeCompare(b.attendanceId));
+  });
+  const sum = (key: 'valueCents' | 'releasedCents' | 'pendingCents' | 'commissionCents') => lines.reduce((total, row) => total + (row[key] ?? 0), 0);
   return {
     month, userId, name: member.name,
     summary: {
       attendances: lines.length,
       withoutValue: lines.filter((row) => row.valueCents === null).length,
-      valueCents: lines.reduce((total, row) => total + (row.valueCents ?? 0), 0),
-      commissionCents: lines.reduce((total, row) => total + (row.commissionCents ?? 0), 0),
+      valueCents: sum('valueCents'), releasedCents: sum('releasedCents'), pendingCents: sum('pendingCents'), commissionCents: sum('commissionCents'),
     },
     lines,
   };

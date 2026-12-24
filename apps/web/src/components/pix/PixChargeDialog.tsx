@@ -16,7 +16,7 @@ import { currency } from '@/lib/format';
 import { parseReais, reaisInput } from '@/lib/money';
 import { followupBalance } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
-import { createPixCharge, keys, patientsQuery, PAYMENT_REPEATED, pixSettingsQuery, registerPayment } from '@/lib/queries';
+import { createPixCharge, keys, patientsQuery, PAYMENT_REPEATED, paymentRefresh, pixSettingsQuery, registerPayment } from '@/lib/queries';
 import type { Followup, PixCharge } from '@/lib/schemas';
 import { firstName, messageAmount, useMessageTemplate } from '@/lib/whatsapp';
 
@@ -89,7 +89,7 @@ function ChargeForm({ followup, due, patientName, patientPhone, onClose }: { fol
     mutationFn: ({ amountCents }: PixCharge) => registerPayment(queryClient, { followupId: followup.id, amountCents, method: 'pix' }),
     onSuccess: ({ repeated }, { amountCents }) => { toast.success(repeated ? PAYMENT_REPEATED : `Pagamento de ${currency(amountCents)} registrado.`); onClose(); },
     // Também na falha: a resposta pode ter se perdido depois de o pagamento ser gravado.
-    onSettled: () => Promise.all([keys.followups, keys.patients].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
+    onSettled: () => Promise.all(paymentRefresh.map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
 
   useEffect(() => { if (charge) result.current?.focus(); }, [charge]);

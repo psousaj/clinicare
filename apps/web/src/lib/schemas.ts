@@ -343,7 +343,8 @@ export const financeReportSchema = monthTotals.extend({
   receivableCents: z.number(),
   openExpenses: z.looseObject({ count: z.number(), amountCents: z.number(), overdueCount: z.number(), overdueCents: z.number() }),
 });
-const commissionGroup = z.looseObject({ attendances: z.number(), withoutValue: z.number(), valueCents: z.number() });
+/** `releasedCents`: do valor das sessões, o que o paciente pagou no mês. `pendingCents`: o que ainda faltava pagar no fim dele. */
+const commissionGroup = z.looseObject({ attendances: z.number(), withoutValue: z.number(), valueCents: z.number(), releasedCents: z.number(), pendingCents: z.number() });
 export const commissionSummarySchema = z.looseObject({
   month: z.string(),
   totals: z.array(commissionGroup.extend({ userId: z.string(), name: z.string(), commissionCents: z.number() })),
@@ -355,7 +356,7 @@ export const commissionDetailSchema = z.looseObject({
   summary: commissionGroup.extend({ commissionCents: z.number() }),
   lines: z.array(z.looseObject({
     attendanceId: z.string(), date: z.string(), patientName: z.string(), procedureName: z.string(),
-    valueCents: z.number().nullable(), basisPoints: z.number().nullable(), commissionCents: z.number().nullable(),
+    valueCents: z.number().nullable(), releasedCents: z.number().nullable(), pendingCents: z.number().nullable(), basisPoints: z.number().nullable(), commissionCents: z.number().nullable(),
   })),
 });
 export const commissionMemberSchema = z.looseObject({

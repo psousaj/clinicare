@@ -78,6 +78,12 @@ const expense = (change: Record<string, unknown> = {}) => ({ description: 'Alugu
 const setRate = (headers: Headers_, userId: string, startsOn: string, basisPoints: number) =>
   call(headers, 'PUT', `/api/finance/commission-rates/${userId}/${startsOn}`, { basisPoints });
 
+/** Resumo e linhas do repasse de uma pessoa no mês. */
+const commissionOf = (headers: Headers_, userId: string, month: string) => ok(headers, 'GET', `/api/finance/commissions/${userId}?month=${month}`);
+/** [liberado, falta pagar, repasse] de cada linha. */
+const money = (detail: any) => detail.lines.map((line: any) => [line.releasedCents, line.pendingCents, line.commissionCents]);
+const emptyGroup = { attendances: 0, withoutValue: 0, valueCents: 0, releasedCents: 0, pendingCents: 0 };
+
 /** Toda rota nova, com um corpo válido. */
 const financeRoutes = (userId: string): Array<[string, string, unknown?]> => [
   ['GET', '/api/finance/expenses?month=2025-03'],
@@ -347,43 +353,145 @@ integration('financeiro e repasse com PostgreSQL', () => {
     const dropped = await perform(headers, await comboFollowup(own, patientId, 500, [{ priceCents: 500, sessions: 1 }]), 0, '2025-02-11T15:00:00Z');
     await ok(headers, 'PATCH', `/api/attendances/${dropped.id}/cancel`, { reason: 'engano' });
 
-    const monthOf = async (month: string) => (await ok(headers, 'GET', `/api/finance/commissions/${id}?month=${month}`)).summary;
+    await pay(headers, combo.id, 10_001, '2025-01-05T15:00:00Z');
+    const monthOf = async (month: string) => (await commissionOf(headers, id, month)).summary;
     const [january, february, march] = [await monthOf('2025-01'), await monthOf('2025-02'), await monthOf('2025-03')];
     expect([january.attendances, february.attendances, march.attendances]).toEqual([2, 1, 1]);
     expect(january.valueCents + february.valueCents + march.valueCents).toBe(10_001);
+    expect(january.releasedCents + february.releasedCents + march.releasedCents).toBe(10_001);
 
     // Cancelar o acompanhamento não apaga o valor das sessões feitas.
     await perform(headers, await comboFollowup(own, patientId, 800, [{ priceCents: 400, sessions: 2 }]), 0, '2025-05-10T15:00:00Z');
     const [cancelled] = await getDatabase().select({ id: followups.id }).from(followups).where(and(eq(followups.tenantId, own.tenantId), eq(followups.priceCents, 800)));
+    await pay(headers, cancelled!.id, 400, '2025-05-11T15:00:00Z');
     await ok(headers, 'POST', `/api/followups/${cancelled!.id}/cancel`, { reason: 'desistiu' }, 200);
-    expect((await monthOf('2025-05')).valueCents).toBe(400);
+    // Metade paga: metade da sessão feita, mesmo com o acompanhamento cancelado.
+    expect(await monthOf('2025-05')).toMatchObject({ valueCents: 400, releasedCents: 200, pendingCents: 200 });
   });
 
-  it('evento: avulso pelo preço da sessão e pacote só quando feito inteiro', async () => {
-    const own = await clinic('event');
+  it('libera pelo recebido: adiantado, atrasado, parcial, pagamento excluído, outros meses e outros profissionais', async () => {
+    const own = await clinic('received');
+    const headers = own.headers();
+    const ownerId = await userIdOf(headers);
+    const doctor = await addIntegrationMember(app, own.tenantId, 'professional', 'Bruna Alves');
+    await ok(headers, 'PUT', `/api/finance/commission-rates/${ownerId}/2025-01-01`, { basisPoints: 5000 });
+    await ok(headers, 'PUT', `/api/finance/commission-rates/${doctor.userId}/2025-01-01`, { basisPoints: 1000 });
+    // Muda o percentual depois dos atendimentos e antes dos pagamentos atrasados: não vale para eles.
+    await ok(headers, 'PUT', `/api/finance/commission-rates/${ownerId}/2025-04-01`, { basisPoints: 9000 });
+    const patientId = await newPatient(own, 'Zulmira Quintanilha');
+
+    // Adiantado: pago em janeiro, sessão em março.
+    const early = await comboFollowup(own, patientId, 2_000, [{ priceCents: 1000, sessions: 1 }]);
+    await pay(headers, early.id, 2_000, '2025-01-05T15:00:00Z');
+    await perform(headers, early, 0, '2025-03-10T15:00:00Z');
+    // Parcial: combo de 4 sessões de 1000, uma em janeiro, outra em fevereiro (de outra pessoa); metade paga em março.
+    const half = await comboFollowup(own, patientId, 4_000, [{ priceCents: 1000, sessions: 4 }]);
+    await perform(headers, half, 0, '2025-01-10T15:00:00Z');
+    await perform(headers, half, 0, '2025-02-10T15:00:00Z', doctor.userId);
+    const wrong = await pay(headers, half.id, 4_000, '2025-02-15T15:00:00Z');
+    await ok(headers, 'DELETE', `/api/payments/${wrong.id}`, { reason: 'lançado errado' });
+    await pay(headers, half.id, 2_000, '2025-03-15T15:00:00Z');
+    // Sem sessão alguma ainda não gera repasse.
+    const idle = await comboFollowup(own, patientId, 7_000, [{ priceCents: 1000, sessions: 1 }]);
+    await pay(headers, idle.id, 7_000, '2025-03-01T15:00:00Z');
+
+    expect(await commissionOf(headers, ownerId, '2025-01')).toMatchObject({ summary: { attendances: 1, valueCents: 1000, releasedCents: 0, pendingCents: 1000, commissionCents: 0 } });
+    expect((await commissionOf(headers, ownerId, '2025-02')).lines).toEqual([]);
+    const march = await commissionOf(headers, ownerId, '2025-03');
+    expect(march.lines.map((line: any) => [line.date, line.valueCents, line.releasedCents, line.pendingCents, line.basisPoints, line.commissionCents])).toEqual([
+      ['2025-01-10', 1000, 500, 500, 5000, 250], ['2025-03-10', 2000, 2000, 0, 5000, 1000],
+    ]);
+    expect(march.summary).toEqual({ attendances: 2, withoutValue: 0, valueCents: 3000, releasedCents: 2500, pendingCents: 500, commissionCents: 1250 });
+    expect(await ok(headers, 'GET', '/api/finance/commissions?month=2025-03')).toEqual({
+      month: '2025-03',
+      totals: [
+        { userId: doctor.userId, name: 'Bruna Alves', attendances: 1, withoutValue: 0, valueCents: 1000, releasedCents: 500, pendingCents: 500, commissionCents: 50 },
+        { userId: ownerId, name: expect.any(String), attendances: 2, withoutValue: 0, valueCents: 3000, releasedCents: 2500, pendingCents: 500, commissionCents: 1250 },
+      ],
+      withoutRate: [],
+      withoutProfessional: emptyGroup,
+    });
+
+    // Quitado em maio, fora de qualquer mês com sessão: só o que faltava, pelo percentual do dia do atendimento.
+    const rest = await pay(headers, half.id, 2_000, '2025-05-02T15:00:00Z');
+    expect(money(await commissionOf(headers, ownerId, '2025-05'))).toEqual([[500, 0, 250]]);
+    expect(money(await commissionOf(headers, doctor.userId, '2025-05'))).toEqual([[500, 0, 50]]);
+    // Excluir um pagamento muda meses já vistos.
+    await ok(headers, 'DELETE', `/api/payments/${rest.id}`, { reason: 'cheque voltou' });
+    expect((await commissionOf(headers, ownerId, '2025-05')).lines).toEqual([]);
+  });
+
+  it('respeita a virada do mês no fuso e o mês corrente vai até agora', async () => {
+    const own = await clinic('boundary');
     const headers = own.headers();
     const id = await userIdOf(headers);
     const patientId = await newPatient(own, 'Zulmira Quintanilha');
+    const followup = await comboFollowup(own, patientId, 1_000, [{ priceCents: 500, sessions: 2 }]);
+    // São Paulo está três horas atrás: 02h59 de 1º de abril em UTC ainda é março.
+    await perform(headers, followup, 0, '2025-04-01T02:59:00Z');
+    await pay(headers, followup.id, 500, '2025-04-01T03:00:00Z');
+    expect(money(await commissionOf(headers, id, '2025-03'))).toEqual([[0, 500, null]]);
+    expect(money(await commissionOf(headers, id, '2025-04'))).toEqual([[250, 250, null]]);
+
+    // Sessão e pagamento com data futura não contam enquanto a data não chega.
+    const month = civilDateOf(new Date()).slice(0, 7);
+    await pay(headers, followup.id, 500, new Date(Date.now() + 3_600_000).toISOString());
+    expect((await commissionOf(headers, id, month)).lines).toEqual([]);
+    await perform(headers, followup, 0, new Date().toISOString());
+    expect(money(await commissionOf(headers, id, month))).toEqual([[250, 250, null]]);
+  });
+
+  it('procedimento avulso não cria acompanhamento: entra na contagem, sem valor', async () => {
+    const own = await clinic('single');
+    const headers = own.headers();
+    const id = await userIdOf(headers);
+    const patientId = await newPatient(own, 'Zulmira Quintanilha');
+    const procedureId = await newProcedure(own.tenantId, 900);
+    const appointment = await ok(headers, 'POST', '/api/appointments', {
+      patientId, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 1_800_000).toISOString(), items: [{ procedureId }],
+    });
+    await ok(headers, 'POST', `/api/appointments/${appointment.id}/confirm`, {}, 200);
+    const detail = await commissionOf(headers, id, civilDateOf(new Date()).slice(0, 7));
+    expect(detail.lines).toEqual([expect.objectContaining({ patientId, valueCents: null, releasedCents: null, pendingCents: null, commissionCents: null })]);
+    expect(detail.summary).toEqual({ ...emptyGroup, attendances: 1, withoutValue: 1, commissionCents: 0 });
+  });
+
+  it('evento: o total devido é o valor realizado, e o pacote só vale quando feito inteiro', async () => {
+    const own = await clinic('event');
+    const headers = own.headers();
+    const id = await userIdOf(headers);
+    await ok(headers, 'PUT', `/api/finance/commission-rates/${id}/2025-01-01`, { basisPoints: 10_000 });
+    const patientId = await newPatient(own, 'Zulmira Quintanilha');
     const [single, first, second, comboId, followupId, eventId] = [await newProcedure(own.tenantId, 700), await newProcedure(own.tenantId, 1000), await newProcedure(own.tenantId, 3000), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const today = civilDateOf(new Date());
     // Evento com contrato nasce ocioso; aqui interessam os itens, então o acompanhamento é gravado já ativo.
-    await getDatabase().insert(events).values({ id: eventId, tenantId: own.tenantId, name: 'Dia do cuidado', eventDate: '2025-06-07' });
-    await getDatabase().insert(followups).values({ id: followupId, tenantId: own.tenantId, patientId, offerType: 'event', offerId: eventId, eventId, eventDate: '2025-06-07', status: 'active', offerNameSnapshot: 'Dia do cuidado', priceCents: 0 });
+    await getDatabase().insert(events).values({ id: eventId, tenantId: own.tenantId, name: 'Dia do cuidado', eventDate: today });
+    await getDatabase().insert(followups).values({ id: followupId, tenantId: own.tenantId, patientId, offerType: 'event', offerId: eventId, eventId, eventDate: today, status: 'active', offerNameSnapshot: 'Dia do cuidado', priceCents: 0 });
     const item = (procedureId: string, priceCents: number, sessionsTotal: number, pack = false) => ({
       id: crypto.randomUUID(), tenantId: own.tenantId, followupId, procedureId, procedureName: 'Item', sessionsTotal, durationMinutes: 30, priceCents, sessionSchema: {},
-      ...(pack ? { comboId, comboName: 'Pacote', packagePriceCents: 2001 } : {}),
+      ...(pack ? { comboId, comboName: 'Pacote', packagePriceCents: 2000 } : {}),
     });
     const items = [item(single, 700, 2), item(first, 1000, 1, true), item(second, 3000, 1, true)];
     await getDatabase().insert(followupItems).values(items);
-    const session = (index: number) => ({
-      tenantId: own.tenantId, patientId, followupId, followupItemId: items[index]!.id, performedByUserId: id,
-      procedureId: items[index]!.procedureId, procedureName: 'Item', performedAt: new Date('2025-06-07T15:00:00Z'), schemaSnapshot: {},
-    });
-    const value = async () => (await ok(headers, 'GET', `/api/finance/commissions/${id}?month=2025-06`)).summary.valueCents;
+    const month = today.slice(0, 7);
+    const summary = async () => (await commissionOf(headers, id, month)).summary;
 
-    await getDatabase().insert(attendances).values([session(0), session(1)]);
-    expect(await value()).toBe(700);
-    await getDatabase().insert(attendances).values(session(2));
-    expect(await value()).toBe(700 + 2001);
+    // Nada realizado: o acompanhamento vale zero e não há o que receber nem dividir.
+    expect(await summary()).toMatchObject({ valueCents: 0, releasedCents: 0, commissionCents: 0 });
+    await ok(headers, 'POST', '/api/attendances', { patientId, followupItemId: items[0]!.id });
+    await pay(headers, followupId, 700);
+    expect(await summary()).toMatchObject({ valueCents: 700, releasedCents: 700, pendingCents: 0, commissionCents: 700 });
+
+    // Pacote feito inteiro no mesmo ato: o devido vai a 2700, e os 700 pagos passam a valer para todas as sessões.
+    const appointment = await ok(headers, 'POST', '/api/appointments', {
+      patientId, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3_600_000).toISOString(),
+      items: [{ followupItemId: items[1]!.id, quantity: 1 }, { followupItemId: items[2]!.id, quantity: 1 }],
+    });
+    await ok(headers, 'POST', `/api/appointments/${appointment.id}/confirm`, {}, 200);
+    // 700, 500 e 1500 × 700 / 2700, cada um arredondado.
+    expect(await summary()).toEqual({ attendances: 3, withoutValue: 0, valueCents: 2700, releasedCents: 181 + 130 + 389, pendingCents: 519 + 370 + 1111, commissionCents: 700 });
+    await pay(headers, followupId, 2000);
+    expect(await summary()).toMatchObject({ valueCents: 2700, releasedCents: 2700, pendingCents: 0, commissionCents: 2700 });
   });
 
   it('repasse por pessoa: percentual no meio do mês, sem profissional, sem percentual e quem foi desativado', async () => {
@@ -394,6 +502,7 @@ integration('financeiro e repasse com PostgreSQL', () => {
     const desk = await addIntegrationMember(app, own.tenantId, 'reception', 'Carla Balcão');
     const patientId = await newPatient(own, 'Zulmira Quintanilha');
     const followup = await comboFollowup(own, patientId, 40_004, [{ priceCents: 1000, sessions: 4 }]);
+    await pay(headers, followup.id, 40_004, '2025-07-01T15:00:00Z');
     await perform(headers, followup, 0, '2025-07-10T15:00:00Z', doctor.userId); // Sem percentual ainda.
     await perform(headers, followup, 0, '2025-07-15T15:00:00Z', doctor.userId);
     await perform(headers, followup, 0, '2025-07-20T15:00:00Z', doctor.userId);
@@ -419,18 +528,18 @@ integration('financeiro e repasse com PostgreSQL', () => {
     const report = await ok(headers, 'GET', '/api/finance/commissions?month=2025-07');
     expect(report).toEqual({
       month: '2025-07',
-      totals: [{ userId: doctor.userId, name: 'Bruna Alves', attendances: 2, withoutValue: 0, valueCents: 20_002, commissionCents: 3_000 + 5_001 }],
-      withoutRate: [{ userId: doctor.userId, name: 'Bruna Alves', attendances: 1, withoutValue: 0, valueCents: 10_001 }],
-      withoutProfessional: { attendances: 1, withoutValue: 0, valueCents: 10_001 },
+      totals: [{ userId: doctor.userId, name: 'Bruna Alves', attendances: 2, withoutValue: 0, valueCents: 20_002, releasedCents: 20_002, pendingCents: 0, commissionCents: 3_000 + 5_001 }],
+      withoutRate: [{ userId: doctor.userId, name: 'Bruna Alves', attendances: 1, withoutValue: 0, valueCents: 10_001, releasedCents: 10_001, pendingCents: 0 }],
+      withoutProfessional: { attendances: 1, withoutValue: 0, valueCents: 10_001, releasedCents: 10_001, pendingCents: 0 },
     });
     const detail = await ok(headers, 'GET', `/api/finance/commissions/${doctor.userId}?month=2025-07`);
-    expect(detail.summary).toEqual({ attendances: 3, withoutValue: 0, valueCents: 30_003, commissionCents: 8_001 });
+    expect(detail.summary).toEqual({ attendances: 3, withoutValue: 0, valueCents: 30_003, releasedCents: 30_003, pendingCents: 0, commissionCents: 8_001 });
     expect(detail.lines.map((line: any) => [line.date, line.basisPoints, line.valueCents, line.commissionCents])).toEqual([
       ['2025-07-10', null, 10_001, null], ['2025-07-15', 3000, 10_001, 3_000], ['2025-07-20', 5000, 10_001, 5_001],
     ]);
     expect(detail.lines[0]).toMatchObject({ patientId, patientName: 'Zulmira Quintanilha', procedureName: expect.any(String), performedAt: '2025-07-10T15:00:00.000Z' });
     // Nada de outra clínica.
-    expect(await ok(other.headers(), 'GET', '/api/finance/commissions?month=2025-07')).toEqual({ month: '2025-07', totals: [], withoutRate: [], withoutProfessional: { attendances: 0, withoutValue: 0, valueCents: 0 } });
+    expect(await ok(other.headers(), 'GET', '/api/finance/commissions?month=2025-07')).toEqual({ month: '2025-07', totals: [], withoutRate: [], withoutProfessional: emptyGroup });
 
     const rates = await ok(headers, 'GET', '/api/finance/commission-rates');
     expect(rates.map((row: any) => row.userId).sort()).toEqual([doctor.userId, ownerId].sort());

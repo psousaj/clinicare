@@ -257,7 +257,10 @@ export const PAYMENT_REPEATED = 'Esse pagamento já estava registrado e não ent
 
 const post = <S extends z.ZodType>(path: string, body: unknown, schema: S = anySchema as unknown as S) => api(path, { method: 'POST', body, schema });
 const patientRefresh = [keys.patients];
-const everything = [keys.patients, keys.procedures, keys.anamneses, keys.contracts, keys.combos, keys.plans, keys.events, keys.followups, keys.appointments, keys.attendances];
+// Atendimento e pagamento mudam o repasse e o que há a receber: `keys.finance` vai junto.
+const everything = [keys.patients, keys.procedures, keys.anamneses, keys.contracts, keys.combos, keys.plans, keys.events, keys.followups, keys.appointments, keys.attendances, keys.finance];
+/** O que um pagamento registrado muda. */
+export const paymentRefresh = [keys.followups, keys.patients, keys.finance];
 
 export const useCreatePatient = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/patients', body), invalidate: patientRefresh, success: 'Paciente cadastrado.' });
 export const useUpdatePatient = (id: string) =>
@@ -379,7 +382,7 @@ export const useCreateFollowup = () =>
 export const useCancelFollowupItem = () =>
   useApiMutation({
     mutationFn: ({ followupId, itemId }: { followupId: string; itemId: string }) => post(`/api/followups/${followupId}/items/${itemId}/cancel`, {}),
-    invalidate: [keys.followups, keys.appointments, keys.patients],
+    invalidate: [keys.followups, keys.appointments, keys.patients, keys.finance],
     success: 'Item fora do que será realizado.',
   });
 // Cancelamento do acompanhamento inteiro (motivo obrigatório no backend).
@@ -388,7 +391,7 @@ export const useCancelFollowupItem = () =>
 export const useCancelFollowup = () =>
   useApiMutation({
     mutationFn: ({ followupId, reason }: { followupId: string; reason: string }) => post(`/api/followups/${followupId}/cancel`, { reason }),
-    invalidate: [keys.followups, keys.signaturePending, keys.appointments, keys.patients],
+    invalidate: [keys.followups, keys.signaturePending, keys.appointments, keys.patients, keys.finance],
     success: 'Acompanhamento cancelado.',
   });
 export const useCreatePlan = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/plans', body), invalidate: [keys.plans], success: 'Plano cadastrado.' });
@@ -406,7 +409,7 @@ export const useAnswerAnamnesis = () =>
 export const useCreateAppointment = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/appointments', body), invalidate: [keys.appointments, keys.patients], success: 'Agendamento criado.' });
 export const useUpdateAppointment = () => useApiMutation({ mutationFn: ({ id, ...body }: { id: string; startsAt?: string; endsAt?: string; professionalUserId?: string | null }) => api(`/api/appointments/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento atualizado.' });
 export function useCreatePayment() {
-  const client = useQueryClient(), invalidate = [keys.followups, keys.patients];
+  const client = useQueryClient(), invalidate = paymentRefresh;
   return useApiMutation({
     // Também na falha a lista é relida: a resposta pode ter se perdido depois de o pagamento ser gravado.
     mutationFn: (body: PaymentInput) => registerPayment(client, body).catch((error: unknown) => {

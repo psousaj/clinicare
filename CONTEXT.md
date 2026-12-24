@@ -394,11 +394,11 @@ Gasto da própria clínica, com descrição, categoria de uma lista fechada (alu
 _Avoid_: conta a pagar, saída de caixa, custo do procedimento
 
 **Percentual de repasse**:
-Fração do valor de cada sessão que cabe a quem a realizou, definida pelo administrador por pessoa, com data de início. Vale o de início mais recente até o dia do atendimento.
+Fração do valor liberado de cada sessão que cabe a quem a realizou, definida pelo administrador por pessoa, com data de início. Vale o de início mais recente até o dia do atendimento.
 _Avoid_: comissão de venda, salário
 
 **Repasse**:
-Quanto cabe a um profissional pelas sessões realizadas num mês: o valor de cada sessão (parte do preço contratado, ou o preço do evento) vezes o percentual de repasse, mesmo que o paciente ainda não tenha pago. É um número gerencial, refeito a cada consulta; não é um pagamento e não fecha o mês (ADR 0013).
+Quanto cabe a um profissional num mês pelo que o paciente pagou das sessões que ele realizou: recebe conforme o paciente paga. Metade do combo paga libera metade do valor das sessões já feitas, inclusive de meses anteriores; o percentual é o do dia do atendimento. É um número gerencial, refeito a cada consulta; não é um pagamento e não fecha o mês (ADR 0013).
 _Avoid_: folha de pagamento, acerto, comissão paga
 
 **Recibo**:
