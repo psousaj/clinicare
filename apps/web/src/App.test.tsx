@@ -1647,7 +1647,7 @@ describe('Atendimento avulso', () => {
     const user = userEvent.setup();
     renderAt('/pacientes/p1');
     expect(await screen.findByRole('heading', { name: 'Atendimentos avulsos' })).toBeInTheDocument();
-    expect(screen.getAllByText(/Anamnese pendente/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('region', { name: 'Anamneses pendentes' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /novo agendamento/i }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/anamnese pendente/i);
@@ -1879,7 +1879,7 @@ describe('Relacionamento do paciente', () => {
   it('shows attendances, total time, paid and pending values', async () => {
     routes['GET /api/patients/p1/relationship'] = () => report();
     renderAt('/pacientes/p1/relacionamento');
-    expect(await screen.findByText('2 de 4')).toBeInTheDocument();
+    expect(await screen.findByText('2 de 4 sessões contratadas')).toBeInTheDocument();
     expect(screen.getByText('2h 15min')).toBeInTheDocument();
     expect(screen.getAllByText(/R\$\s*150,00/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/R\$\s*250,00/).length).toBeGreaterThan(0);
@@ -1888,8 +1888,8 @@ describe('Relacionamento do paciente', () => {
     expect(screen.getByRole('heading', { name: 'Atendimentos por mês' })).toBeInTheDocument();
   });
 
-  it('explains when the patient has no followups yet', async () => {
-    routes['GET /api/patients/p1/relationship'] = () => report({ totals: { ...report().totals, followups: 0 } });
+  it('explains when the patient has no followups nor attendances yet', async () => {
+    routes['GET /api/patients/p1/relationship'] = () => report({ totals: { ...report().totals, followups: 0, attendancesPerformed: 0, paidCents: 0 } });
     renderAt('/pacientes/p1/relacionamento');
     expect(await screen.findByText(/ainda não tem acompanhamentos/)).toBeInTheDocument();
   });

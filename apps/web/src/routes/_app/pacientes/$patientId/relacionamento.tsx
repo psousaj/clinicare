@@ -47,6 +47,9 @@ function Relationship() {
     ? { paidCents, contractedCents, pendingCents, dueForPerformedCents } : null;
   const monthly = (data?.monthly ?? []).map((row) => ({ ...row, label: monthLabel(row.month), duration: row.minutes ? duration(row.minutes) : '—' }));
   const followups = (data?.followups ?? []).map((row) => ({ name: row.offerName, Pago: (row.paidCents ?? 0) / 100, Pendente: (row.pendingCents ?? 0) / 100 }));
+  // Só com avulsos não há acompanhamento, mas há atendimento, tempo e valores a mostrar.
+  const hasContent = !!totals && (totals.followups > 0 || totals.attendancesPerformed > 0 || (totals.paidCents ?? 0) > 0);
+  const contractedDone = (data?.followups ?? []).reduce((sum, row) => sum + row.sessionsPerformed, 0);
   const procedures = (data?.procedures ?? []).map((row) => ({ name: row.name, Minutos: row.minutes, attendances: row.attendances }));
   const money = (value: unknown) => currency(Math.round(Number(value) * 100));
 
@@ -65,14 +68,14 @@ function Relationship() {
         {subscription.isPending && <p className="section-note" role="status">Verificando recursos do plano…</p>}
         {subscription.isError && subscription.data === undefined && <p className="section-note" role="alert">Não foi possível verificar os recursos do plano.</p>}
         {subscription.data && !canSeeRelationship && <p className="section-note" role="status">Os indicadores de relacionamento estão disponíveis no Pró. <PlansLink /></p>}
-        {totals?.followups === 0 && <p className="section-note" role="status">Este paciente ainda não tem acompanhamentos. Inicie um acompanhamento pela ficha para acompanhar o relacionamento.</p>}
+        {totals && !hasContent && <p className="m-0 text-sm text-[#5b6862]" role="status">Este paciente ainda não tem acompanhamentos nem atendimentos. Os indicadores aparecem depois do primeiro.</p>}
       </section>
-      {data && totals && totals.followups > 0 && (
+      {data && totals && hasContent && (
         <>
           <section className="stats-grid">
-            <Card heading="Atendimentos realizados" icon={Sparkles} tone="violet" value={`${totals.attendancesPerformed} de ${totals.attendancesContracted}`} foot="Realizadas × contratadas" />
+            <Card heading="Atendimentos realizados" icon={Sparkles} tone="violet" value={String(totals.attendancesPerformed)} foot={totals.attendancesContracted ? `${contractedDone} de ${totals.attendancesContracted} sessões contratadas` : totals.attendancesPerformed ? 'Só atendimentos avulsos' : 'Nenhum realizado'} />
             <Card heading="Tempo de atendimento" icon={Clock} tone="peach" value={duration(totals.minutesTotal)} foot={totals.attendancesWithoutDuration ? `${totals.attendancesWithoutDuration} atendimento(s) sem duração informada` : 'Soma da duração das sessões'} />
-            {values && <Card heading="Valores pagos" icon={Wallet} tone="mint" value={currency(values.paidCents)} foot={`de ${currency(values.contractedCents)} contratados`} />}
+            {values && <Card heading="Valores pagos" icon={Wallet} tone="mint" value={currency(values.paidCents)} foot={`Acompanhamentos e avulsos, sem cancelados: ${currency(values.contractedCents)}`} />}
             {values && <Card heading="Valores pendentes" icon={HandCoins} tone="blue" value={currency(values.pendingCents)} foot={`${currency(values.dueForPerformedCents)} já realizados e não pagos`} />}
             <Card heading="Último atendimento" icon={CalendarDays} tone="violet" value={data.lastAttendanceAt ? shortDate(data.lastAttendanceAt) : '—'} foot={data.firstAttendanceAt ? `Primeira em ${shortDate(data.firstAttendanceAt)}` : 'Nenhum atendimento ainda'} />
             <Card heading="Próximo agendamento" icon={CalendarClock} tone="peach" value={data.nextAppointmentAt ? shortDate(data.nextAppointmentAt) : '—'} foot={data.nextAppointmentAt ? 'Agenda em aberto' : 'Nada agendado'} />
@@ -91,7 +94,7 @@ function Relationship() {
                 </BarChart>
               </ResponsiveContainer>
             </Chart>
-            {values && <Chart title="Pago × pendente por acompanhamento" empty={followups.length === 0 ? 'Sem acompanhamentos.' : undefined}>
+            {values && followups.length > 0 && <Chart title="Pago × pendente por acompanhamento">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={followups} layout="vertical" margin={{ left: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} />
@@ -115,7 +118,7 @@ function Relationship() {
                 </BarChart>
               </ResponsiveContainer>
             </Chart>
-            {values && <section className="panel">
+            {values && followups.length > 0 && <section className="panel">
               <div className="panel-header"><div><div className="section-kicker">FINANCEIRO</div><h2>Saldo por acompanhamento</h2></div></div>
               {data.followups.map((row) => (
                 <div className="procedure-row" key={row.id}>

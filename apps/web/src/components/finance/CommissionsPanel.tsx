@@ -100,7 +100,7 @@ export function CommissionsPanel({ month: requested, onMonth }: { month: string;
           </p>
         )}
         {unexplained && <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">O recebido e o que falta não somam o valor das sessões porque a diferença já tinha sido paga em meses anteriores ou é de sessão sem cobrança.</p>}
-        {total('withoutValue') > 0 && <p className="m-0 text-xs text-[#5b6862]">Sessão sem preço é atendimento avulso, sem acompanhamento, ou além das sessões contratadas: não há preço para calcular o repasse.</p>}
+        {total('withoutValue') > 0 && <p className="m-0 text-xs text-[#5b6862]">Sessão sem preço é atendimento avulso antigo, de antes da cobrança automática, ou além das sessões contratadas: não há preço para calcular o repasse.</p>}
         {data && pending > 0 && (
           <section aria-labelledby="commission-pending" className="grid gap-1 rounded-lg bg-[#fbf1d9] p-3 text-[#5f430b] sm:px-4">
             <h3 id="commission-pending" className="m-0 flex items-center gap-2 text-sm font-semibold"><TriangleAlert className="size-4 shrink-0" aria-hidden="true" /> {data.totals.length ? 'Fora do total acima' : 'Sem repasse calculado'}</h3>

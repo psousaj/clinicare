@@ -257,10 +257,11 @@ export const PAYMENT_REPEATED = 'Esse pagamento já estava registrado e não ent
 
 const post = <S extends z.ZodType>(path: string, body: unknown, schema: S = anySchema as unknown as S) => api(path, { method: 'POST', body, schema });
 const patientRefresh = [keys.patients];
-// Atendimento e pagamento mudam o repasse e o que há a receber: `keys.finance` vai junto.
-const everything = [keys.patients, keys.procedures, keys.anamneses, keys.contracts, keys.combos, keys.plans, keys.events, keys.followups, keys.appointments, keys.attendances, keys.finance];
+// Atendimento e pagamento mudam o repasse, o que há a receber, o painel do dia e o radar.
+const money = [keys.finance, keys.dashboard, keys.recovery];
+const everything = [keys.patients, keys.procedures, keys.anamneses, keys.contracts, keys.combos, keys.plans, keys.events, keys.followups, keys.appointments, keys.attendances, ...money];
 /** O que um pagamento registrado muda. */
-export const paymentRefresh = [keys.followups, keys.patients, keys.finance];
+export const paymentRefresh = [keys.followups, keys.patients, ...money];
 
 export const useCreatePatient = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/patients', body), invalidate: patientRefresh, success: 'Paciente cadastrado.' });
 export const useUpdatePatient = (id: string) =>
@@ -426,7 +427,7 @@ export const useConfirmAppointment = () => useApiMutation({ mutationFn: ({ id, s
 export const useNoShowAppointment = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => post(`/api/appointments/${id}/no-show`, { reason }), invalidate: [keys.appointments, keys.followups, keys.patients], success: 'Não comparecimento registrado.' });
 export const useCancelAttendance = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => api(`/api/attendances/${id}/cancel`, { method: 'PATCH', body: { reason }, schema: anySchema }), invalidate: everything, success: 'Atendimento cancelado.' });
 export const useUpdateAttendance = (id: string) =>
-  useApiMutation({ mutationFn: (body: { notes?: string | null; data?: Record<string, unknown>; durationMinutes?: number | null }) => api(`/api/attendances/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.attendance(id), keys.patients], success: 'Acompanhamento salvo.' });
+  useApiMutation({ mutationFn: (body: { notes?: string | null; data?: Record<string, unknown>; durationMinutes?: number | null }) => api(`/api/attendances/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.attendance(id), keys.patients], success: 'Atendimento salvo.' });
 /** Sem toast: a tela do mapa mostra o resultado junto das marcações, que continuam lá em caso de falha. */
 export function useSaveApplicationMap(attendanceId: string, patientId: string) {
   const queryClient = useQueryClient(), { queryKey } = applicationMapQuery(attendanceId);
@@ -463,6 +464,33 @@ export const useAddAttendancePhoto = (id: string) =>
 export const useDeleteAttendancePhoto = (id: string) =>
   useApiMutation({ mutationFn: (photoId: string) => api(`/api/attendances/${id}/photos/${photoId}`, { method: 'DELETE', schema: anySchema }), invalidate: [keys.attendance(id), keys.patients], success: 'Foto removida.' });
 export const useCreateAttendance = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/attendances', body, createdSchema), invalidate: everything, success: 'Atendimento registrado como realizado.' });
+/** 409: uma tentativa anterior deste avulso já foi gravada, com outro conteúdo (ou o atendimento dela foi cancelado). */
+export const ATTENDANCE_ID_CONFLICT = 'ATTENDANCE_ID_CONFLICT';
+export type StandaloneAttendanceInput = { patientId: string; procedureId: string; data: Record<string, unknown>; notes: string | null };
+/**
+ * Avulso registrado direto pela ficha, que também gera a cobrança. A tentativa é do paciente e do procedimento, e não
+ * do que foi digitado: reescrever a observação depois de uma resposta perdida não pode cobrar de novo.
+ */
+export function useCreateStandaloneAttendance() {
+  const client = useQueryClient();
+  return useApiMutation({
+    mutationFn: async (body: StandaloneAttendanceInput) => {
+      const { patientId, procedureId } = body;
+      const listed = client.getQueryData(patientHistoryQuery(patientId).queryKey)?.events ?? [];
+      try {
+        const { id } = await withAttemptKey(client, { standaloneAttendance: { patientId, procedureId } }, randomUuid, (attemptId) => post('/api/attendances', { ...body, id: attemptId }, createdSchema), ATTENDANCE_ID_CONFLICT);
+        return { id, repeated: listed.some((entry) => entry.type === 'attendance' && entry.details?.id === id) };
+      } catch (error) {
+        // A resposta pode ter se perdido depois de gravar: a ficha precisa mostrar o que entrou.
+        for (const queryKey of everything) void client.invalidateQueries({ queryKey });
+        throw error;
+      }
+    },
+    invalidate: everything,
+    handledErrors: [ATTENDANCE_ID_CONFLICT],
+    success: ({ repeated }) => repeated ? 'Esse atendimento já estava registrado e não entrou de novo. Se for outra sessão, registre mais uma vez.' : 'Atendimento registrado como realizado.',
+  });
+}
 
 export const useRequestAnamnesis = () =>
   useApiMutation({

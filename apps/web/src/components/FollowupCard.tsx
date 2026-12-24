@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { currency } from '@/lib/format';
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
-import { followupBalance, useCanChargePix } from '@/lib/payments';
+import { followupBalance, isStandaloneCharge, useCanChargePix } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
 import { useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
@@ -59,7 +59,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
         type="button"
         className="followup-card__head followup-card__toggle"
         aria-expanded={expanded}
-        aria-label={`${expanded ? 'Minimizar' : 'Expandir'} acompanhamento ${followup.offerName}`}
+        aria-label={`${expanded ? 'Minimizar' : 'Expandir'} ${isStandaloneCharge(followup) ? 'atendimento avulso' : 'acompanhamento'} ${followup.offerName}`}
         onClick={() => setExpanded((value) => !value)}
       >
         <span className="followup-card__title">

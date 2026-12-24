@@ -172,7 +172,7 @@ function AppLayout() {
     : (visibleNavigation.find(({ to }) => (pathname === to || (to !== '/' && pathname.startsWith(`${to}/`)))) ?? navigation[0]);
   const path = pathname.replace(/(.)\/$/, '$1');
   const subtitle = path === '/' ? capitalize(fullDate(clinicToday()))
-    : current.to === '/financeiro' ? can('finance') ? 'Recebimentos, visão do mês, despesas e repasse da equipe.' : 'Pagamentos dos acompanhamentos e recibos.'
+    : current.to === '/financeiro' ? can('finance') ? 'Recebimentos, visão do mês, despesas e repasse da equipe.' : 'Pagamentos de acompanhamentos e avulsos, com recibo.'
       : current.to === '/radar' ? 'Quem chamar hoje, e por quê.'
         : current.to === '/site-da-clinica' ? 'A página pública para divulgar no WhatsApp e no Instagram.'
           : 'Gestão de pacientes, procedimentos e cuidados.';

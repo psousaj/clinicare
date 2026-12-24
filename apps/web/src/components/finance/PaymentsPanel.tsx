@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
 import { count, paymentMethodText } from '@/lib/finance';
 import { currency, offerKinds, shortDate } from '@/lib/format';
-import { followupBalance, useCanChargePix } from '@/lib/payments';
+import { followupBalance, isStandaloneCharge, useCanChargePix } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
 import { followupsQuery, patientsQuery } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
@@ -23,7 +23,7 @@ const filterLabels: Record<PaymentFilter, string> = { all: 'Todos', pending: 'A 
 const PAGE = 30, RECENT_PAYMENTS = 2;
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
-/** O que falta receber. Acompanhamento cancelado não recebe mais nada, então não deve. */
+/** O que falta receber. O que foi cancelado não recebe mais nada, então não deve. */
 const dueOf = (followup: Followup) => followup.status === 'cancelled' ? 0 : followupBalance(followup)?.due ?? 0;
 const receivedOf = (followup: Followup) => followupBalance(followup)?.received ?? 0;
 
@@ -36,7 +36,7 @@ function situation(followup: Followup) {
 
 type PaymentsPanelProps = { q: string; filter: PaymentFilter; onSearch: (next: { q?: string; filter?: PaymentFilter }) => void };
 
-/** Recebimentos: o saldo de cada acompanhamento, cobrar, registrar e emitir recibo. Os totais da clínica são só de quem tem `finance`. */
+/** Recebimentos: o saldo de cada acompanhamento e de cada avulso realizado, cobrar, registrar e emitir recibo. Os totais da clínica são só de quem tem `finance`. */
 export function PaymentsPanel({ q, filter, onSearch }: PaymentsPanelProps) {
   const followups = useQuery(followupsQuery), patients = useQuery(patientsQuery);
   const { has } = useEntitlements();
@@ -64,9 +64,9 @@ export function PaymentsPanel({ q, filter, onSearch }: PaymentsPanelProps) {
       <div className="panel-header"><h2>Recebimentos</h2></div>
       <QueryError query={followups} />
       <QueryError query={patients} />
-      {followups.isPending && <p role="status" className="text-sm text-[#5b6862]">Carregando acompanhamentos…</p>}
+      {followups.isPending && <p role="status" className="text-sm text-[#5b6862]">Carregando recebimentos…</p>}
       {followups.isSuccess && entries.length === 0 && (
-        <p className="m-0 text-sm text-[#5b6862]">{can('clinical') ? 'Nenhum acompanhamento iniciado. Inicie um pela ficha do paciente e ele aparece aqui para cobrar e registrar o pagamento.' : 'Nenhum acompanhamento iniciado. Os pagamentos aparecem aqui quando quem atende iniciar um acompanhamento.'}</p>
+        <p className="m-0 text-sm text-[#5b6862]">Nada para receber ainda. {can('clinical') ? 'Inicie um acompanhamento ou realize um atendimento avulso, e a cobrança aparece aqui.' : 'A cobrança aparece aqui quando quem atende iniciar um acompanhamento ou realizar um atendimento avulso.'}</p>
       )}
       {entries.length > 0 && (
         <>
@@ -79,17 +79,17 @@ export function PaymentsPanel({ q, filter, onSearch }: PaymentsPanelProps) {
             <FilterPills label="Filtrar recebimentos" options={paymentFilters.map((value) => [value, filterLabels[value]] as const)} value={filter} onChange={(value) => search({ filter: value })} />
           </div>
           {anyDue && !has('finance.pix_charge') && <div className="mb-4"><StandardPlanNotice feature="finance.pix_charge" upsell="Cobrar no Pix com QR e copia e cola está disponível no Standard e no Pró." /></div>}
-          <p role="status" className="sr-only">{count(found.length, 'acompanhamento encontrado', 'acompanhamentos encontrados')}</p>
+          <p role="status" className="sr-only">{count(found.length, 'resultado', 'resultados')}</p>
           {found.length === 0 && (
             <p className="m-0 text-sm text-[#5b6862]">
-              {q.trim() ? `Nenhum acompanhamento de “${q.trim()}”${filter === 'all' ? '' : ' neste filtro'}. ` : 'Nenhum acompanhamento neste filtro. '}
+              {q.trim() ? `Nada encontrado para “${q.trim()}”${filter === 'all' ? '' : ' neste filtro'}. ` : 'Nada neste filtro. '}
               <button type="button" className="text-button" onClick={() => search({ q: '', filter: 'all' })}>Ver todos</button>
             </p>
           )}
           <ul className="m-0 grid list-none p-0">
             {found.slice(0, limit).map((followup) => (
-              <FollowupRow
-                key={followup.id} followup={followup} patientName={people.get(followup.patientId)?.fullName ?? (patients.isPending ? 'Carregando…' : 'Paciente fora do cadastro ativo')}
+              <ChargeRow
+                key={followup.id} followup={followup} detail={`${offerKinds[followup.offerType]}: ${followup.offerName}${isStandaloneCharge(followup) && followup.completedAt ? `, ${shortDate(followup.completedAt)}` : ''}`} heading={people.get(followup.patientId)?.fullName ?? (patients.isPending ? 'Carregando…' : 'Paciente fora do cadastro ativo')}
                 onPay={() => setPaymentFollowup(followup)} onCharge={() => setPixFollowupId(followup.id)}
               />
             ))}
@@ -122,7 +122,8 @@ export function FilterPills<T extends string>({ label, options, value, onChange 
   );
 }
 
-function FollowupRow({ followup, patientName, onPay, onCharge }: { followup: Followup; patientName: string; onPay: () => void; onCharge: () => void }) {
+/** Uma cobrança: situação, valores, pagamentos com recibo e as ações de receber. */
+export function ChargeRow({ followup, heading, detail, onPay, onCharge }: { followup: Followup; heading: string; detail?: string; onPay: () => void; onCharge: () => void }) {
   const { has, isPending, isError } = useEntitlements();
   const canCharge = useCanChargePix()(followup);
   const title = useId();
@@ -134,8 +135,8 @@ function FollowupRow({ followup, patientName, onPay, onCharge }: { followup: Fol
       <article aria-labelledby={title} className="grid min-w-0 gap-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <h3 id={title} className="m-0 text-[15px] font-semibold wrap-anywhere">{patientName}</h3>
-            <p className="m-0 mt-0.5 text-sm text-[#5b6862] wrap-anywhere">{offerKinds[followup.offerType]}: {followup.offerName}</p>
+            <h3 id={title} className="m-0 text-[15px] font-semibold wrap-anywhere">{heading}</h3>
+            {detail && <p className="m-0 mt-0.5 text-sm text-[#5b6862] wrap-anywhere">{detail}</p>}
           </div>
           <StatusBadge tone={tone}>{label}</StatusBadge>
         </div>
@@ -169,7 +170,7 @@ const Amount = ({ label, cents, strong = false }: { label: string; cents: number
   </div>
 );
 
-/** Pagamentos do acompanhamento, do mais recente para o mais antigo, cada um com o seu recibo. */
+/** Pagamentos de uma cobrança, do mais recente para o mais antigo, cada um com o seu recibo. */
 function PaymentList({ followup }: { followup: Followup }) {
   const [expanded, setExpanded] = useState(false);
   const payments = (followup.payments ?? []).filter((payment) => payment.id && payment.receivedAt).sort((a, b) => b.receivedAt!.localeCompare(a.receivedAt!));

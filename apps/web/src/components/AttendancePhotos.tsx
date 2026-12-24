@@ -14,7 +14,7 @@ const allowed = ['image/jpeg', 'image/png', 'image/webp'];
 const maxBytes = 10_000_000;
 
 // Anexa e lista as fotos da sessão, agrupadas por momento (antes/durante/depois).
-export function AttendancePhotos({ attendanceId, photos }: { attendanceId: string; photos: AttendancePhoto[] }) {
+export function AttendancePhotos({ attendanceId, photos, readOnly = false }: { attendanceId: string; photos: AttendancePhoto[]; readOnly?: boolean }) {
   const add = useAddAttendancePhoto(attendanceId), remove = useDeleteAttendancePhoto(attendanceId);
   const [phase, setPhase] = useState<Phase>('before');
   const [notes, setNotes] = useState('');
@@ -40,7 +40,7 @@ export function AttendancePhotos({ attendanceId, photos }: { attendanceId: strin
   return (
     <section className="panel grid gap-4">
       <div className="panel-header"><div><div className="section-kicker">FOTOS DO ATENDIMENTO</div><h2>Antes, durante e depois</h2></div></div>
-      <div className="grid gap-3 rounded-lg border border-dashed border-[#cfdcd3] bg-[#f7f8f5] p-4">
+      {!readOnly && <div className="grid gap-3 rounded-lg border border-dashed border-[#cfdcd3] bg-[#f7f8f5] p-4">
         <div role="radiogroup" aria-label="Momento da foto" className="inline-flex w-fit divide-x overflow-hidden rounded-lg border border-border bg-white">
           {phases.map((key) => (
             <button
@@ -60,7 +60,7 @@ export function AttendancePhotos({ attendanceId, photos }: { attendanceId: strin
         <Button type="button" variant="outline" className="w-fit" disabled={uploading} onClick={() => input.current?.click()}>
           <ImagePlus /> {uploading ? 'Enviando…' : `Anexar foto (${photoPhases[phase].toLowerCase()})`}
         </Button>
-      </div>
+      </div>}
       {photos.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhuma foto anexada ainda.</p>}
       {phases.map((key) => {
         const group = photos.filter((photo) => photo.phase === key);
@@ -77,9 +77,9 @@ export function AttendancePhotos({ attendanceId, photos }: { attendanceId: strin
                         <img src={photo.url} alt={photo.notes || `Foto ${photoPhases[key].toLowerCase()}`} loading="lazy" className="size-full object-cover transition-transform group-hover:scale-105" />
                       </a>
                     ) : <span className="grid size-full place-items-center px-2 text-center text-xs text-muted-foreground">Pré-visualização indisponível</span>}
-                    <Button type="button" size="icon" variant="secondary" className="absolute right-1.5 top-1.5 size-7 opacity-0 shadow group-hover:opacity-100 focus-visible:opacity-100" aria-label="Remover foto" disabled={remove.isPending} onClick={() => remove.mutate(photo.id)}>
+                    {!readOnly && <Button type="button" size="icon" variant="secondary" className="absolute right-1.5 top-1.5 size-7 opacity-0 shadow group-hover:opacity-100 focus-visible:opacity-100" aria-label="Remover foto" disabled={remove.isPending} onClick={() => remove.mutate(photo.id)}>
                       <Trash2 className="size-3.5" />
-                    </Button>
+                    </Button>}
                   </div>
                   {photo.notes && <figcaption className="text-xs text-muted-foreground">{photo.notes}</figcaption>}
                 </figure>

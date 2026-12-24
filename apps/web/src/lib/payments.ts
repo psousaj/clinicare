@@ -2,6 +2,9 @@ import { offerFeature, useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import type { Followup } from '@/lib/schemas';
 
+/** A cobrança de um atendimento avulso realizado: vem na lista de acompanhamentos, mas não é um (ADR 0018). */
+export const isStandaloneCharge = (followup: Followup) => followup.offerType === 'procedure';
+
 /**
  * Recebido e saldo de um acompanhamento, em centavos. `null` quando a API omitiu os pagamentos (sem a permissão):
  * não há saldo a mostrar, e zero pareceria "nada recebido".

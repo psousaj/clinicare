@@ -204,6 +204,7 @@ export const followupSchema = z.looseObject({
   status: z.string().optional(),
   validUntil: z.string().nullish(),
   createdAt: z.string().nullish(),
+  completedAt: z.string().nullish(),
   contracts: z.array(z.looseObject({ id: z.string().optional(), title: z.string().optional(), signedAt: z.string().nullish(), status: z.string().optional(), patientSigned: z.boolean().optional(), professionalSigned: z.boolean().optional() })).default([]),
   anamneses: z.array(followupAnamnesisSchema).default([]),
   blocked: z.boolean().default(false),
@@ -248,6 +249,11 @@ export const attendanceSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
   appointmentId: z.string().nullish(),
+  followupId: z.string().nullish(),
+  /** Avulso: sem acompanhamento. Não deduza por `followupId`, que no avulso aponta para a cobrança (ADR 0018). */
+  standalone: z.boolean().optional(),
+  status: z.string().optional(),
+  cancellationReason: z.string().nullish(),
   performedByUserId: z.string().nullish(),
   performedByName: z.string().nullish(),
   procedureName: z.string(),
@@ -274,7 +280,7 @@ export const previousApplicationMapSchema = z.object({
 export const applicationProductSchema = z.object({ id: z.string(), name: z.string(), unit: applicationUnit, active: z.boolean() });
 const applicationSummary = z.object({ points: z.number(), totals: z.array(applicationTotal) });
 const historyPhoto = z.looseObject({ id: z.string().optional(), _id: z.string().optional(), attendanceId: z.string().optional(), phase: z.string().optional(), url: z.string().nullish(), createdAt: z.string().nullish() });
-const historyEntry = z.looseObject({ type: z.string(), at: z.string(), title: z.string(), details: z.looseObject({ id: z.string().optional(), status: z.string().optional(), notes: z.union([z.string(), z.array(z.unknown())]).nullish(), photos: z.array(historyPhoto).optional(), photoCount: z.number().optional(), applicationMap: applicationSummary.optional() }).optional() });
+const historyEntry = z.looseObject({ type: z.string(), at: z.string(), title: z.string(), details: z.looseObject({ id: z.string().optional(), status: z.string().optional(), standalone: z.boolean().optional(), notes: z.union([z.string(), z.array(z.unknown())]).nullish(), photos: z.array(historyPhoto).optional(), photoCount: z.number().optional(), applicationMap: applicationSummary.optional() }).optional() });
 // Sem a permissão de pagamentos, a API omite os valores pagos, pendentes e contratados.
 export const relationshipSchema = z.looseObject({
   totals: z.looseObject({

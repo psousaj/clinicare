@@ -139,7 +139,7 @@ function Today({ report: { receivableCents, openExpenses } }: { report: FinanceR
       <p className="m-0 mt-1 text-sm text-[#4d5a54]">Posição de {longDate(clinicToday())}. Não muda com o mês escolhido acima.</p>
       <dl className="m-0 mt-4 grid gap-x-10 gap-y-5 md:grid-cols-2">
         <Position term="A receber dos pacientes" amount={receivableCents} link={receivableCents > 0 && <Link to="/financeiro" search={{ filter: 'pending' }}>Ver quem falta pagar</Link>}>
-          {receivableCents ? 'Soma do que falta em todos os acompanhamentos, menos os cancelados.' : 'Nenhum paciente com saldo em aberto.'}
+          {receivableCents ? 'Soma do que falta em acompanhamentos e atendimentos avulsos, menos os cancelados.' : 'Nenhum paciente com saldo em aberto.'}
         </Position>
         <Position term="Despesas em aberto" amount={openExpenses.amountCents} link={openExpenses.count > 0 && <Link to="/financeiro" search={{ tab: 'expenses', scope: 'open' }}>Ver despesas em aberto</Link>}>
           {openExpenses.count === 0 ? 'Nenhuma conta a pagar.' : openExpenses.overdueCount === 0 ? `${count(openExpenses.count, 'conta', 'contas')} a pagar, nenhuma vencida.` : (

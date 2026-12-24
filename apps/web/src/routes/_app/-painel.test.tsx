@@ -109,7 +109,7 @@ describe('Navegação', () => {
     expect(within(dock).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Visão geral', 'Pacientes', 'Agenda', 'Oportunidades', 'Financeiro']);
   });
 
-  it.each([['admin', 'Recebimentos, visão do mês, despesas e repasse da equipe.'], ['reception', 'Pagamentos dos acompanhamentos e recibos.']] as const)('intitula o Financeiro para %s', async (role, subtitle) => {
+  it.each([['admin', 'Recebimentos, visão do mês, despesas e repasse da equipe.'], ['reception', 'Pagamentos de acompanhamentos e avulsos, com recibo.']] as const)('intitula o Financeiro para %s', async (role, subtitle) => {
     stubSession(role);
     renderAt('/financeiro');
     expect(await screen.findByText(subtitle)).toBeInTheDocument();

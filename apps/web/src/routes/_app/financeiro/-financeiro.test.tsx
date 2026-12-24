@@ -101,7 +101,7 @@ describe('Recebimentos', () => {
     await user.type(search, '98765');
     expect(await screen.findAllByRole('article', { name: 'João Dias' })).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: 'A receber' }));
-    expect(screen.getByText(/Nenhum acompanhamento de “98765” neste filtro/)).toBeInTheDocument();
+    expect(screen.getByText(/Nada encontrado para “98765” neste filtro/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ver todos' }));
     expect(await screen.findByRole('article', { name: 'Marina Álves' })).toBeInTheDocument();
   });

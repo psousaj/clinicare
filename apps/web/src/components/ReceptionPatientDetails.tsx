@@ -1,15 +1,20 @@
 import { useQuery } from '@tanstack/react-query';
 import { FollowupCard } from '@/components/FollowupCard';
+import { StandaloneCharges } from '@/components/finance/StandaloneCharges';
 import { QueryError } from '@/components/QueryState';
 import { dateTime } from '@/lib/format';
+import { isStandaloneCharge } from '@/lib/payments';
+import { usePermissions } from '@/lib/permissions';
 import { useProfessionals } from '@/lib/professionals';
 import { openAppointmentsQuery } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
 
-/** Ficha para quem não vê dado clínico: agenda e acompanhamentos contratados, sem histórico, anamneses, fotos ou documentos. */
+/** Ficha para quem não vê dado clínico: agenda, acompanhamentos contratados e avulsos a receber, sem histórico, anamneses, fotos ou documentos. */
 export function ReceptionPatientDetails({ patientId, followups, loaded }: { patientId: string; followups: Followup[]; loaded: boolean }) {
   const appointments = useQuery(openAppointmentsQuery);
   const { nameOf } = useProfessionals();
+  const canSeePayments = usePermissions().can('payments');
+  const treatments = followups.filter((followup) => !isStandaloneCharge(followup)), charges = canSeePayments ? followups.filter(isStandaloneCharge) : [];
   const upcoming = (appointments.data ?? []).filter((appointment) => appointment.patientId === patientId && ['planned', 'rescheduled'].includes(appointment.status));
   return (
     <>
@@ -27,9 +32,15 @@ export function ReceptionPatientDetails({ patientId, followups, loaded }: { pati
       </section>
       <section className="panel">
         <div className="panel-header"><h2>Acompanhamentos</h2></div>
-        {loaded && followups.length === 0 && <p className="text-sm text-muted-foreground">Nenhum acompanhamento contratado. Quem atende inicia o acompanhamento.</p>}
-        {followups.map((followup) => <FollowupCard key={followup.id} followup={followup} patientId={patientId} />)}
+        {loaded && treatments.length === 0 && <p className="text-sm text-muted-foreground">Nenhum acompanhamento contratado. Quem atende inicia o acompanhamento.</p>}
+        {treatments.map((followup) => <FollowupCard key={followup.id} followup={followup} patientId={patientId} />)}
       </section>
+      {charges.length > 0 && (
+        <section className="panel">
+          <div className="panel-header"><div><div className="section-kicker">COBRANÇA</div><h2>Atendimentos avulsos</h2></div></div>
+          <StandaloneCharges charges={charges} />
+        </section>
+      )}
     </>
   );
 }

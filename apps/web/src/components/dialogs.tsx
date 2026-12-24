@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronsUpDown, CircleCheckBig, Search, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { appointmentForm, followupForm, parseForm, paymentForm } from '@/lib/forms';
 import { useEntitlements } from '@/lib/entitlements';
 import { ApiError } from '@/lib/api';
-import { followupBalance } from '@/lib/payments';
+import { followupBalance, isStandaloneCharge } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
 import { followupsQuery, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment } from '@/lib/queries';
 import type { Appointment, EventOffer, Followup, Combo, Patient, Plan, Procedure } from '@/lib/schemas';
@@ -36,6 +36,7 @@ const localTime = (value: string) => { const date = new Date(value); return `${S
 export function AppointmentDialog({ open, selection, appointment, patientId, patients, followups, procedures, onClose }: { open: boolean; selection?: Selection | null; appointment?: Appointment | null; patientId?: string; patients: Patient[]; followups: Followup[]; procedures: Procedure[]; onClose: () => void }) {
   const { has } = useEntitlements();
   const canConfirm = usePermissions().can('clinical');
+  const navigate = useNavigate(), queryClient = useQueryClient();
   const followupsLookup = useQuery(followupsQuery);
   const create = useCreateAppointment(), update = useUpdateAppointment(), remove = useDeleteAppointment(), confirm = useConfirmAppointment();
   const createPayment = useCreatePayment();
@@ -83,7 +84,14 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
     }
     // Quem atende precisa estar gravado antes: é o profissional do agendamento que fica no atendimento.
     if (professionalChanged) await update.mutateAsync({ id: appointment.id, professionalUserId: professionalId || null });
+    const cached = () => queryClient.getQueryData(followupsQuery.queryKey);
+    const before = cached();
     await confirm.mutateAsync({ id: appointment.id, selectedItemIds });
+    // A lista já foi relida: as cobranças dos avulsos realizados agora. Sem a permissão de pagamentos não há saldo, nem aviso.
+    const created = before ? cached()?.filter(({ id }) => !before.some((known) => known.id === id)) ?? [] : [];
+    const due = created.filter((followup) => followup.patientId === appointment.patientId && isStandaloneCharge(followup)).reduce((sum, charge) => sum + (followupBalance(charge)?.due ?? 0), 0);
+    const patientName = patients.find(({ id }) => id === appointment.patientId)?.fullName;
+    if (due > 0) toast(`Falta receber ${currency(due)}${patientName ? ` de ${patientName}` : ''} pelo atendimento avulso.`, { duration: 15_000, action: { label: 'Cobrar', onClick: () => void navigate({ to: '/financeiro', search: { q: patientName, filter: 'pending' } }) } });
     onClose();
   };
   const actions = appointment && !locked ? (
@@ -142,6 +150,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
           </fieldset>
           <div className="rounded-lg border border-border p-3"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Procedimentos agendados</div><ul className="m-0 grid gap-1 text-sm">{appointment.items.map((item) => <li key={item.id} className="flex items-center gap-2">{canConfirm && <Checkbox checked={selectedItemIds.includes(item.id)} onCheckedChange={(checked) => setSelectedItemIds((current) => checked === true ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))} disabled={locked || item.confirmationStatus === 'confirmed'} aria-label={`Selecionar ${item.procedureName}`} />} <span>{item.procedureName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</span> <StatusBadge tone={item.followupItemId ? 'neutral' : 'warning'}>{item.followupItemId ? 'Abate o plano' : 'Avulso'}</StatusBadge></li>)}</ul>
             {canConfirm && !locked && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">Pagamento do acompanhamento pendente</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><NativeSelectOption value="pix">PIX</NativeSelectOption><NativeSelectOption value="cash">Dinheiro</NativeSelectOption><NativeSelectOption value="credit_card">Cartão de crédito</NativeSelectOption></NativeSelect></Field></div></div>}
+            {canConfirm && !locked && appointment.items.some((item) => !item.followupItemId && selectedItemIds.includes(item.id)) && <p className="m-0 mt-3 text-xs text-muted-foreground">Ao confirmar, cada avulso gera uma cobrança com o preço do procedimento.</p>}
             {!canConfirm && !locked && <p className="m-0 mt-3 text-xs text-muted-foreground">A confirmação do atendimento é feita por quem atende. Você pode remarcar, trocar quem atende ou excluir o agendamento.</p>}
             {canConfirm && !locked && <div className="mt-3 flex flex-wrap gap-2">{unpaidFollowups.length > 0 && !paymentStep ? <Button type="button" disabled={appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => setPaymentStep(true)}>Continuar para pagamento</Button> : <Button type="button" disabled={confirm.isPending || createPayment.isPending || appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => void confirmSelected().catch((error: Error) => toast.error(error.message))}>{paymentStep ? 'Registrar e confirmar atendimento' : 'Confirmar atendimento'}</Button>}{paymentStep && <Button type="button" variant="outline" onClick={() => { setPaymentAmount(''); setPaymentStep(false); }}>Voltar</Button>}</div>}</div>
         </>
@@ -264,7 +273,7 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
       </fieldset>
       <fieldset className="m-0 grid gap-2 border-0 border-l-4 border-amber-500 p-3 pl-4">
         <legend className="px-1 text-sm font-semibold text-amber-900">Avulso <StatusBadge tone="warning">COBRADO À PARTE</StatusBadge></legend>
-        <p className="m-0 text-xs text-muted-foreground">Selecione aqui para cobrar como avulso. Isso <strong>não usa</strong> sessões do plano, mesmo que o procedimento tenha o mesmo nome.</p>
+        <p className="m-0 text-xs text-muted-foreground">Selecione aqui para cobrar como avulso. A cobrança é criada quando o atendimento for confirmado. Isso <strong>não usa</strong> sessões do plano, mesmo que o procedimento tenha o mesmo nome.</p>
         {avulsos.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhum procedimento avulso cadastrado.</p>}
         {avulsos.map((procedure) => {
           const key = `p:${procedure.id}`, minutes = minutesOf(procedure.id), checked = (quantities[key] ?? 0) > 0;
@@ -421,7 +430,7 @@ export function StandaloneAttendanceDialog({ open, patientId, procedures, onClos
       open={open}
       onOpenChange={(next) => !next && onClose()}
       title="Atendimento avulso"
-      description="Procedimento feito em uma única sessão, sem combo ou plano."
+      description="Procedimento feito em uma única sessão, sem combo ou plano. A cobrança é criada quando você salvar o registro."
       submitLabel="Continuar"
       onSubmit={async (form) => {
         const procedureId = String(form.get('procedureId') ?? '');

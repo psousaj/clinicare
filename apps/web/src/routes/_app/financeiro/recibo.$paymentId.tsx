@@ -52,7 +52,7 @@ function MissingData({ fields }: { fields: string[] }) {
 
 function Sheet({ receipt: { number, clinic, patient, offer, amountCents, amountInWords, method, installments, date } }: { receipt: Receipt }) {
   // "combo Combo Verão" repete a palavra: o tipo só entra quando o nome não começa por ele.
-  const kindName = offerKinds[offer.type].toLowerCase(), kind = offer.name.toLowerCase().startsWith(kindName) ? '' : `${kindName} `;
+  const kindName = offerKinds[offer.type].toLowerCase(), kind = offer.type === 'procedure' ? 'atendimento avulso de ' : offer.name.toLowerCase().startsWith(kindName) ? '' : `${kindName} `;
   return (
     <article data-sheet="receipt" aria-label={`Recibo ${number}`} className="print-sheet grid gap-8 rounded-[14px] border border-solid border-border p-5 shadow-xs sm:p-10">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-5">
