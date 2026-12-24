@@ -7,6 +7,7 @@ import {
   getDatabase,
   payments,
 } from '@clinicare/db';
+import { requireActiveOwner } from './patients';
 
 const invalid = (message: string) => Object.assign(new Error(message), { status: 400 });
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
@@ -98,6 +99,8 @@ export async function createPayment(tenantId: string, input: PaymentInput) {
   if (key && key.length > 200) throw invalid('Chave de idempotência inválida.');
 
   return getDatabase().transaction(async (tx) => {
+    // Arquivado não recebe: o saldo dele saiu do "a receber". O paciente é travado antes do acompanhamento.
+    await requireActiveOwner(tx, tenantId, followups, input.followupId);
     // The followup lock is the serialization point for all payment attempts.
     const followup = await lockFollowup(tx, tenantId, input.followupId);
 
@@ -129,6 +132,7 @@ export async function deletePayment(tenantId: string, id: string, reason: string
   return getDatabase().transaction(async (tx) => {
     const payment = (await tx.select({ followupId: payments.followupId }).from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.id, id)))).at(0);
     if (!payment) return null;
+    await requireActiveOwner(tx, tenantId, followups, payment.followupId);
     await tx.execute(sql`select id from followups where tenant_id = ${tenantId} and id = ${payment.followupId} for update`);
     const row = (await tx.select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.id, id)))).at(0);
     if (!row) return null;

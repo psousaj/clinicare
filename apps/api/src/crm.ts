@@ -9,7 +9,7 @@ import {
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
 import { invalidInput } from './finance-input';
-import { createPatient, findPatientsByContact, isUuid, validatePatientInput, type PatientInput } from './patients';
+import { createPatient, findPatientsByContact, isUuid, validatePatientInput, type PatientInput, notOfArchivedPatient } from './patients';
 import { memberNames } from './professionals';
 
 export const OPPORTUNITY_STAGES = ['new', 'contacted', 'evaluation_scheduled', 'quote', 'won', 'lost'] as const;
@@ -115,13 +115,13 @@ async function optionalProcedure(tx: Transaction, tenantId: string, value: unkno
   return id;
 }
 
-/** Paciente da própria clínica que pode receber vínculo: o desativado não entra nas operações correntes. */
+/** Paciente da própria clínica que pode receber vínculo: o arquivado não entra nas operações correntes. */
 async function requireLinkablePatient(tx: Transaction, tenantId: string, id: unknown) {
   if (typeof id !== 'string' || !isUuid(id)) throw notFound('Paciente não encontrado.', 'CRM_PATIENT_NOT_FOUND');
   const [patient] = await tx.select({ id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt }).from(patients)
-    .where(and(eq(patients.tenantId, tenantId), eq(patients.id, id)));
+    .where(and(eq(patients.tenantId, tenantId), eq(patients.id, id))).for('update');
   if (!patient) throw notFound('Paciente não encontrado.', 'CRM_PATIENT_NOT_FOUND');
-  if (patient.deletedAt) throw conflict('Este paciente está desativado e não pode ser vinculado.', 'CRM_PATIENT_INACTIVE');
+  if (patient.deletedAt) throw conflict('Este paciente está arquivado e não pode ser vinculado.', 'CRM_PATIENT_INACTIVE');
   return patient;
 }
 
@@ -148,7 +148,9 @@ function toCard(row: CardRow) {
 
 const procedureJoin = and(eq(procedures.tenantId, crmOpportunities.tenantId), eq(procedures.id, crmOpportunities.procedureId));
 const byId = (tenantId: string, id: string) => and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.id, id));
-const live = (tenantId: string, id: string) => and(byId(tenantId, id), isNull(crmOpportunities.deletedAt));
+/** A oportunidade de paciente arquivado sai do CRM: não aparece, não abre e não muda. */
+const inPipeline = (tenantId: string) => notOfArchivedPatient(tenantId, crmOpportunities.patientId);
+const live = (tenantId: string, id: string) => and(byId(tenantId, id), isNull(crmOpportunities.deletedAt), inPipeline(tenantId));
 
 async function readCard(executor: Pick<Database, 'select'>, tenantId: string, id: string) {
   const [row] = await readCardRows(executor, live(tenantId, id)!);
@@ -167,7 +169,7 @@ export async function getOpportunityBoard(tenantId: string, closedDaysInput?: un
   const closedDays = closedSince(closedDaysInput);
   const since = new Date(Date.now() - closedDays * 86_400_000);
   const visible: SQL = and(
-    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt),
+    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), inPipeline(tenantId),
     or(...OPPORTUNITY_STAGES.filter((stage) => !CLOSED_STAGES.includes(stage)).map((stage) => eq(crmOpportunities.stage, stage)), gte(crmOpportunities.lastMovedAt, since)),
   )!;
   return getDatabase().transaction(async (tx) => {
@@ -280,6 +282,8 @@ export async function createOpportunity(actor: ClinicSession, body: unknown) {
     origin: input.origin === undefined ? 'manual' as const : requireOrigin(input.origin),
   };
   const id = await getDatabase().transaction(async (tx) => {
+    // Trava consultiva antes da do paciente.
+    await lockBoard(tx, actor.tenantId);
     const patient = input.patientId == null ? null : await requireLinkablePatient(tx, actor.tenantId, input.patientId);
     // Para um paciente já cadastrado, o nome pode ser omitido.
     const name = patient && input.name === undefined ? patient.fullName.slice(0, LIMITS.name) : requireName(input.name);
@@ -307,7 +311,7 @@ export async function createSiteOpportunity(tenantId: string, body: { name?: unk
 /** Interessados do site que ninguém moveu de Novo. */
 export async function countNewSiteOpportunities(tenantId: string) {
   const [row] = await getDatabase().select({ count: sql<string>`count(*)` }).from(crmOpportunities).where(and(
-    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), eq(crmOpportunities.origin, 'site'), eq(crmOpportunities.stage, 'new'),
+    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), eq(crmOpportunities.origin, 'site'), eq(crmOpportunities.stage, 'new'), inPipeline(tenantId),
   ));
   return Number(row!.count);
 }
@@ -397,7 +401,7 @@ export async function moveOpportunity(actor: ClinicSession, id: string, body: un
 export async function deleteOpportunity(actor: ClinicSession, id: string) {
   if (!isUuid(id)) throw notFound();
   return getDatabase().transaction(async (tx) => {
-    const [current] = await tx.select().from(crmOpportunities).where(byId(actor.tenantId, id)).for('update');
+    const [current] = await tx.select().from(crmOpportunities).where(and(byId(actor.tenantId, id), inPipeline(actor.tenantId))).for('update');
     if (!current) throw notFound();
     if (current.deletedAt) return { id, deletedAt: current.deletedAt };
     const deletedAt = new Date();
@@ -466,11 +470,11 @@ async function convert(actor: ClinicSession, id: string, input: Record<string, u
         return { conflict: { code: 'CRM_PATIENT_CHOICE_REQUIRED', error: 'O contato é de um paciente com outro nome. Vincule apenas se for a mesma pessoa.', candidates: active.map(candidate) } };
       }
       if (active.length === 1) {
-        patient = active[0]!;
+        patient = await requireLinkablePatient(tx, actor.tenantId, active[0]!.id);
       } else {
-        // O desativado nunca é vinculado, mas a pessoa fica sabendo antes de criar um cadastro novo.
+        // O arquivado nunca é vinculado, mas a pessoa fica sabendo antes de criar um cadastro novo.
         if (matches.length && input.createNew !== true) {
-          return { conflict: { code: 'CRM_PATIENT_INACTIVE_MATCH', error: 'Há um paciente desativado com estes contatos. Confirme para criar um novo cadastro.', candidates: matches.map(candidate) } };
+          return { conflict: { code: 'CRM_PATIENT_INACTIVE_MATCH', error: 'Há um paciente arquivado com estes contatos. Confirme para criar um novo cadastro.', candidates: matches.map(candidate) } };
         }
         patient = await createPatient(actor.tenantId, data, actor.userId, false, tx) as Candidate;
         outcome = 'created';

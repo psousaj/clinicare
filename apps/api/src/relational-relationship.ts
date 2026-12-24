@@ -7,7 +7,8 @@ const response = (row: any) => ({ ...row, _id: row.id });
 
 export async function getRelationalRelationship(tenantId: string, patientId: string, includePayments = false) {
   const db = getDatabase();
-  const patient = (await db.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId), isNull(patients.deletedAt))))[0];
+  // A ficha do arquivado continua legível.
+  const patient = (await db.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId))))[0];
   if (!patient) return null;
   const followupRows = await db.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.patientId, patientId)));
   const followupIds = followupRows.map((row) => row.id);

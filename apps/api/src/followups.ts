@@ -6,10 +6,11 @@ import { reservingStatuses } from './scheduling';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, comboAnamneses, combos, comboItems, eventAnamneses, eventContracts, eventItems, events, planVersionAnamneses,
   appointments, appointmentItems, contracts, contractVersions, followupContracts, followupItems, followupSnapshots, followups,
-  getDatabase, patients, plans, planVersionContracts, planVersionItems, planVersions, procedures,
+  getDatabase, plans, planVersionContracts, planVersionItems, planVersions, procedures,
   payments, signatureEvents, signatureProcesses, signatureParticipants, signatureTokens,
   buildPatientAad, buildProtectedAad, decryptValue, encryptValue, normalizePhone,
 } from '@clinicare/db';
+import { isUuid, notOfArchivedPatient, requireActiveOwner, requireActivePatient } from './patients';
 
 const idShape = (row: { id: string }) => ({ ...row, _id: row.id });
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
@@ -157,8 +158,7 @@ async function offerForms(tenantId: string, offer: Offer, executor: any) {
 export async function createFollowup(tenantId: string, patientId: string, offerType: 'combo' | 'plan' | 'event', offerId: string, options: { failAfter?: string; contractApplicationDate?: string | null; view?: FollowupView; generatorUserId?: string; representativeToken?: boolean } = {}) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
-    const patient = (await tx.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId))))[0];
-    if (!patient) throw notFound('Paciente não encontrado.');
+    const patient = await requireActivePatient(tx, tenantId, patientId);
     const offer = await resolveOffer(tenantId, offerType, offerId, tx);
     // Recusa antes de gravar: sem o perfil, o acompanhamento nasceria com o contrato em `failed`.
     if (options.generatorUserId && offer.contracts.some((contract) => contract.sourceDocxObjectKey) && !await findProfessionalProfile(tx, tenantId, options.generatorUserId)) {
@@ -248,9 +248,13 @@ export async function getFollowup(tenantId: string, followupId: string, executor
   return (await describeFollowups(executor, tenantId, [row], view, followupId))[0]!;
 }
 
-export async function listFollowups(tenantId: string, view: FollowupView) {
+/** Sem `patientId`, os de paciente arquivado ficam fora (e, com eles, o saldo); com ele, a ficha lê os dela. */
+export async function listFollowups(tenantId: string, view: FollowupView, patientId?: string) {
+  if (patientId !== undefined && !isUuid(patientId)) return [];
   const db = getDatabase();
-  const rows = await db.select().from(followups).where(eq(followups.tenantId, tenantId)).orderBy(desc(followups.createdAt));
+  const rows = await db.select().from(followups)
+    .where(and(eq(followups.tenantId, tenantId), patientId === undefined ? notOfArchivedPatient(tenantId, followups.patientId) : eq(followups.patientId, patientId)))
+    .orderBy(desc(followups.createdAt));
   return describeFollowups(db, tenantId, rows, view);
 }
 
@@ -258,6 +262,7 @@ export async function updateFollowupState(tenantId: string, followupId: string, 
   if (status === 'cancelled' && !reason?.trim()) throw invalid('Motivo do cancelamento é obrigatório.');
   const db = getDatabase();
   return db.transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, followups, followupId);
     await tx.execute(sql`select id from followups where tenant_id = ${tenantId} and id = ${followupId} for update`);
     const existing = (await tx.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, followupId))))[0];
     if (!existing) return null;
@@ -295,6 +300,7 @@ export const cancelFollowup = (tenantId: string, followupId: string, reason: str
 export async function cancelFollowupItem(tenantId: string, followupId: string, itemId: string, view: FollowupView) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, followups, followupId);
     await tx.execute(sql`select id from followups where tenant_id = ${tenantId} and id = ${followupId} for update`);
     const existing = (await tx.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, followupId))))[0];
     if (!existing) return null;

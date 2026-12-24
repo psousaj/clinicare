@@ -17,7 +17,7 @@ describe('matriz de permissões', () => {
     expect(PERMISSION_MATRIX as Record<string, readonly string[]>).toEqual({
       'patients.read': all, 'patients.write': all, clinical: attending, documents: attending,
       'catalog.read': all, 'catalog.write': admin, schedule: all, payments: desk, finance: admin,
-      crm: desk, 'patients.export': admin, 'clinic.manage': admin,
+      crm: desk, 'patients.export': admin, 'patients.remove': admin, 'clinic.manage': admin,
     });
   });
 

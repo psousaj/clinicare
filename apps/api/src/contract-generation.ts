@@ -5,6 +5,7 @@ import {
   getDatabase, patients, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens,
 } from '@clinicare/db';
 import { closedView, getFollowup, type FollowupView } from './followups';
+import { requireActiveContractOwner } from './patients';
 import { findProfessionalProfile } from './professionals';
 import { decryptMaterializationContext, encryptMaterializationContext, renderDocx, type MaterializationContext } from './contract-materialization';
 import { createLibreOfficeConverter } from './docx-pdf';
@@ -90,6 +91,7 @@ async function createInitialSignatureProcesses(tenantId: string, followupId: str
 export async function generateFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string, view: FollowupView = closedView) {
   const db = getDatabase();
   const locked = await db.transaction(async (tx) => {
+    await requireActiveContractOwner(tx, tenantId, followupContractId);
     await tx.execute(sql`select id from followup_contracts where tenant_id = ${tenantId} and id = ${followupContractId} for update`);
     const row = (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, followupContractId))))[0];
     if (!row) throw invalid('Contrato aplicado não encontrado.', 404);
@@ -190,6 +192,7 @@ export async function replaceUnsignedAppliedContract(tx: any, tenantId: string, 
 export async function reprocessFollowupContract(tenantId: string, followupContractId: string, professionalUserId?: string, view: FollowupView = closedView) {
   const db = getDatabase();
   const targetId = await db.transaction(async (tx) => {
+    await requireActiveContractOwner(tx, tenantId, followupContractId);
     await tx.execute(sql`select id from followup_contracts where tenant_id = ${tenantId} and id = ${followupContractId} for update`);
     const row = (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, followupContractId))))[0];
     if (!row) throw invalid('Contrato aplicado não encontrado.', 404);

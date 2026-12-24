@@ -612,7 +612,7 @@ export async function previewSignatureAsClinicRepresentative(participantId: stri
 }
 
 export async function listPendingSignatures(tenantId: string) {
-  const rows = await getDatabase().select({ participant: signatureParticipants, process: signatureProcesses, contract: followupContracts, followup: followups, patient: patients }).from(signatureParticipants).innerJoin(signatureProcesses, and(eq(signatureProcesses.tenantId, signatureParticipants.tenantId), eq(signatureProcesses.id, signatureParticipants.processId))).innerJoin(followupContracts, and(eq(followupContracts.tenantId, signatureProcesses.tenantId), eq(followupContracts.id, signatureProcesses.followupContractId))).innerJoin(followups, and(eq(followups.tenantId, followupContracts.tenantId), eq(followups.id, followupContracts.followupId))).innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId))).where(and(eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.status, 'pending'), eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`)).orderBy(desc(signatureParticipants.createdAt));
+  const rows = await getDatabase().select({ participant: signatureParticipants, process: signatureProcesses, contract: followupContracts, followup: followups, patient: patients }).from(signatureParticipants).innerJoin(signatureProcesses, and(eq(signatureProcesses.tenantId, signatureParticipants.tenantId), eq(signatureProcesses.id, signatureParticipants.processId))).innerJoin(followupContracts, and(eq(followupContracts.tenantId, signatureProcesses.tenantId), eq(followupContracts.id, signatureProcesses.followupContractId))).innerJoin(followups, and(eq(followups.tenantId, followupContracts.tenantId), eq(followups.id, followupContracts.followupId))).innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId))).where(and(eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.status, 'pending'), eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`, isNull(patients.deletedAt))).orderBy(desc(signatureParticipants.createdAt));
   const latest = new Map<string, any>();
   for (const row of rows as any[]) {
     const key = `${row.contract.followupId}:${row.contract.contractId}:${row.participant.role}`;
@@ -645,6 +645,7 @@ export async function countPendingRepresentativeSignatures(tenantId: string) {
     .where(and(
       eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.role, 'professional'), eq(signatureParticipants.status, 'pending'),
       eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`,
+      isNull(patients.deletedAt),
     ));
   return Number(row!.count);
 }

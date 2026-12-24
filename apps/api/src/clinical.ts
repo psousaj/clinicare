@@ -7,6 +7,7 @@ import {
 } from '@clinicare/db';
 import { copyVerifiedPdfObject, deleteObject, downloadUrl, verifyPdfObject } from './storage';
 import { anamnesisValidUntil } from './anamnesis-validity';
+import { requireActiveContractOwner, requireActiveOwner, requireActivePatient } from './patients';
 
 const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -39,7 +40,7 @@ export async function createAppliedAnamnesis(tenantId: string, input: any) {
   if (!input?.patientId || !input?.anamnesisId || (!input?.followupId && !input?.procedureId) || (input?.followupId && input?.procedureId)) throw invalid('Paciente, oferta avulsa ou acompanhamento e anamnese são obrigatórios.');
   const db = getDatabase();
   return db.transaction(async (tx) => {
-    const patient = (await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, input.patientId), isNull(patients.deletedAt))))[0];
+    await requireActivePatient(tx, tenantId, input.patientId);
     const followup = input.followupId
       ? (await tx.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, input.followupId), eq(followups.patientId, input.patientId))))[0]
       : null;
@@ -50,7 +51,7 @@ export async function createAppliedAnamnesis(tenantId: string, input: any) {
       : null;
     const form = (await tx.select().from(anamneses).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, input.anamnesisId))))[0];
     const version = form && (await tx.select().from(anamnesisVersions).where(and(eq(anamnesisVersions.tenantId, tenantId), eq(anamnesisVersions.anamnesisId, form.id), eq(anamnesisVersions.version, form.currentVersion))))[0];
-    if (!patient || (!followup && !procedure) || !form || !version) throw invalid('Paciente, procedimento, acompanhamento ou anamnese não encontrados.', 404);
+    if ((!followup && !procedure) || !form || !version) throw invalid('Paciente, procedimento, acompanhamento ou anamnese não encontrados.', 404);
     if (followup?.status === 'cancelled') throw cancelledError();
     const [row] = await tx.insert(appliedAnamneses).values({ tenantId, patientId: input.patientId, followupId: followup?.id ?? null, procedureId: procedure?.id ?? null, anamnesisId: form.id, version: version.version, titleSnapshot: form.title, schemaSnapshot: version.schema, validityMonths: form.validityMonths ?? 12, required: input.required !== false }).returning();
     return appliedShape(row);
@@ -58,19 +59,37 @@ export async function createAppliedAnamnesis(tenantId: string, input: any) {
 }
 
 async function byToken(tx: any, token: string, includeClosed = false) {
-  const rows = await tx.select({ applied: appliedAnamneses, active: tenants.active }).from(appliedAnamneses).innerJoin(tenants, eq(tenants.id, appliedAnamneses.tenantId)).where(and(eq(appliedAnamneses.requestTokenHash, hashToken(token)), eq(tenants.active, true), includeClosed ? sql`true` : and(sql`${appliedAnamneses.requestExpiresAt} > now()`, isNull(appliedAnamneses.submittedAt))));
+  // O link de paciente arquivado não vale, nem o de quem foi desativado antes de arquivar revogar os links.
+  const rows = await tx.select({ applied: appliedAnamneses, active: tenants.active }).from(appliedAnamneses).innerJoin(tenants, eq(tenants.id, appliedAnamneses.tenantId)).innerJoin(patients, and(eq(patients.tenantId, appliedAnamneses.tenantId), eq(patients.id, appliedAnamneses.patientId), isNull(patients.deletedAt))).where(and(eq(appliedAnamneses.requestTokenHash, hashToken(token)), eq(tenants.active, true), includeClosed ? sql`true` : and(sql`${appliedAnamneses.requestExpiresAt} > now()`, isNull(appliedAnamneses.submittedAt))));
   return rows[0]?.applied;
+}
+/**
+ * O link para gravar: trava o paciente e relê, porque arquivar revoga o link enquanto o envio está a caminho.
+ * A resposta pública não diz que há um arquivamento.
+ */
+async function lockedByToken(tx: any, token: string) {
+  const found = await byToken(tx, token);
+  if (!found) return undefined;
+  try {
+    await requireActivePatient(tx, found.tenantId, found.patientId);
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'PATIENT_ARCHIVED') return undefined;
+    throw error;
+  }
+  return byToken(tx, token);
 }
 const publicShape = (row: any, branding: { clinicName: string; professionalName: string | null; professionalRegistration: string | null }, description: string | null = null) => ({ title: row.titleSnapshot, description, schema: row.schemaSnapshot, draft: unprotect(row.tenantId, 'applied_anamneses', row.id, 'draft', row), branding });
 const clearDraft = { draftCiphertext: null, draftNonce: null, draftKeyVersion: null };
 
 export async function createAnamnesisRequest(tenantId: string, appliedId: string) {
-  const db = getDatabase();
-  const applied = (await db.select({ followupId: appliedAnamneses.followupId }).from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId))))[0];
-  if (!applied) throw invalid('Anamnese aplicada não encontrada.', 404);
-  if (applied.followupId && await followupCancelled(db, tenantId, applied.followupId)) throw cancelledError();
   const token = randomBytes(32).toString('base64url');
-  const [row] = await getDatabase().update(appliedAnamneses).set({ requestTokenHash: hashToken(token), requestExpiresAt: expiry(7), ...clearDraft }).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId), isNull(appliedAnamneses.submittedAt))).returning();
+  const row = await getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, appliedAnamneses, appliedId);
+    const applied = (await tx.select({ followupId: appliedAnamneses.followupId }).from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId))))[0];
+    if (!applied) throw invalid('Anamnese aplicada não encontrada.', 404);
+    if (applied.followupId && await followupCancelled(tx, tenantId, applied.followupId)) throw cancelledError();
+    return (await tx.update(appliedAnamneses).set({ requestTokenHash: hashToken(token), requestExpiresAt: expiry(7), ...clearDraft }).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId), isNull(appliedAnamneses.submittedAt))).returning())[0];
+  });
   if (!row) throw invalid('Anamnese aplicada não encontrada.', 404);
   return { id: row.id, url: `/public/anamnesis/${token}`, expiresAt: row.requestExpiresAt };
 }
@@ -98,7 +117,7 @@ export async function readAppliedAnamnesis(tenantId: string, appliedId: string) 
 export async function saveAnamnesisDraft(token: string, draft: unknown) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
-    const row = await byToken(tx, token);
+    const row = await lockedByToken(tx, token);
     if (!row || row.submittedAt) return false;
     if (row.followupId && await followupCancelled(tx, row.tenantId, row.followupId)) return false;
     await tx.update(appliedAnamneses).set(protect(row.tenantId, 'applied_anamneses', row.id, 'draft', draft)).where(and(eq(appliedAnamneses.tenantId, row.tenantId), eq(appliedAnamneses.id, row.id), isNull(appliedAnamneses.submittedAt)));
@@ -108,7 +127,7 @@ export async function saveAnamnesisDraft(token: string, draft: unknown) {
 export async function submitPublicAnamnesis(token: string, answers: unknown) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
-    const candidate = await byToken(tx, token);
+    const candidate = await lockedByToken(tx, token);
     if (!candidate || candidate.submittedAt) return null;
     if (candidate.followupId && await followupCancelled(tx, candidate.tenantId, candidate.followupId)) return null;
     await tx.execute(sql`select id from applied_anamneses where tenant_id = ${candidate.tenantId} and id = ${candidate.id} for update`);
@@ -123,6 +142,7 @@ export async function answerAppliedAnamnesis(tenantId: string, appliedId: string
 async function submitApplied(tenantId: string, appliedId: string, answers: unknown) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, appliedAnamneses, appliedId);
     await tx.execute(sql`select id from applied_anamneses where tenant_id = ${tenantId} and id = ${appliedId} for update`);
     const row = (await tx.select().from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId), isNull(appliedAnamneses.submittedAt))))[0];
     if (!row) return null;
@@ -135,6 +155,7 @@ export async function addAnamnesisNote(tenantId: string, responseId: string, con
   if (!content.trim()) throw invalid('Observação obrigatória.');
   const db = getDatabase();
   return db.transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, appliedAnamneses, responseId);
     const applied = (await tx.select({ id: appliedAnamneses.id, submittedAt: appliedAnamneses.submittedAt }).from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, responseId), sql`${appliedAnamneses.submittedAt} is not null`)))[0];
     if (!applied) return null;
     const id = randomUUID(); const encrypted = encryptValue(content.trim(), buildProtectedAad(tenantId, 'applied_anamnesis_notes', id, 'content'));
@@ -278,6 +299,7 @@ export async function materializeAppliedDocumentResult(tenantId: string, followu
   // Lock only long enough to validate the immutable source and reserve the
   // destination cleanup job. Storage I/O happens after this transaction commits.
   const preparation = await db.transaction(async (tx) => {
+    await requireActiveContractOwner(tx, tenantId, followupContractId);
     await tx.execute(sql`select id from followup_contracts where tenant_id = ${tenantId} and id = ${followupContractId} for update`);
     const lockedContract = (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, followupContractId))))[0];
     if (!lockedContract?.renderedPdfObjectKey || !validPdf(lockedContract.renderedPdfContentType ?? '', lockedContract.renderedPdfHash, lockedContract.renderedPdfSize)) throw invalid('O contrato aplicado não possui PDF renderizado verificado.');
@@ -359,6 +381,9 @@ export async function deleteAppliedDocument(tenantId: string, documentId: string
     // Lock and snapshot the aggregate before touching storage. The cleanup job
     // is written in this same transaction, so a post-commit process crash is
     // recoverable without retaining the aggregate rows.
+    const [owner] = await tx.select({ followupContractId: appliedDocuments.followupContractId }).from(appliedDocuments)
+      .where(and(eq(appliedDocuments.tenantId, tenantId), eq(appliedDocuments.id, documentId)));
+    if (owner) await requireActiveContractOwner(tx, tenantId, owner.followupContractId);
     await tx.execute(sql`select id from applied_documents where tenant_id = ${tenantId} and id = ${documentId} for update`);
     const row = (await tx.select().from(appliedDocuments).where(and(eq(appliedDocuments.tenantId, tenantId), eq(appliedDocuments.id, documentId))))[0];
     if (!row) return null;

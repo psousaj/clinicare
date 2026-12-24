@@ -2,10 +2,11 @@ import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   buildProtectedAad, decryptValue, encryptValue, getDatabase,
-  followupItems, followups, patients, procedures, appointments, appointmentItems, attendances, attendancePhotos,
+  followupItems, followups, procedures, appointments, appointmentItems, attendances, attendancePhotos,
 } from '@clinicare/db';
 import { downloadUrl, uploadUrl } from './storage';
 import { civilDateOf } from './civil-date';
+import { notOfArchivedPatient, requireActiveOwner, requireActivePatient } from './patients';
 import { memberNames, requireAttendingMember } from './professionals';
 import { patientConfirmations, revokeAppointmentConfirmation } from './appointment-confirmations';
 
@@ -105,6 +106,7 @@ export async function listAppointments(tenantId: string, from: Date, to: Date, i
   const rows = await getDatabase().select().from(appointments).where(and(
     eq(appointments.tenantId, tenantId), sql`${appointments.startsAt} >= ${from}`, sql`${appointments.startsAt} < ${to}`,
     isNull(appointments.deletedAt), inArray(appointments.status, [...activeAppointmentStatuses]),
+    notOfArchivedPatient(tenantId, appointments.patientId),
   )).orderBy(asc(appointments.startsAt));
   const items = rows.length ? await getDatabase().select().from(appointmentItems).where(and(eq(appointmentItems.tenantId, tenantId), inArray(appointmentItems.appointmentId, rows.map((row) => row.id)))) : [];
   const extras = await appointmentExtras(getDatabase(), tenantId, rows);
@@ -116,8 +118,7 @@ export async function createAppointment(tenantId: string, input: any, includeNot
   const startsAt = new Date(input.startsAt), endsAt = new Date(input.endsAt);
   if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt) throw invalid('Agendamento inválido.');
   return getDatabase().transaction(async (tx) => {
-    const patient = (await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, input.patientId), isNull(patients.deletedAt)))).at(0);
-    if (!patient) throw notFound('Paciente não encontrado.');
+    await requireActivePatient(tx, tenantId, input.patientId);
     await lockItems(tx, tenantId, input.items.map((item: any) => item.followupItemId).filter(validUuid));
     const normalized: any[] = [], seen = new Set<string>(); let minutes = 0;
     for (const entry of input.items) {
@@ -229,6 +230,7 @@ function changesAppointment(existing: any, items: any[], input: any) {
 
 export async function updateAppointment(tenantId: string, id: string, input: any, includeNotes = true) {
   return getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, appointments, id);
     if (!validUuid(id) || !(await lockAppointment(tx, tenantId, id))) return null;
     const existing = (await tx.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)))).at(0);
     if (!existing) return null;
@@ -306,6 +308,7 @@ export async function updateAttendance(tenantId: string, id: string, input: any,
   assertAttendanceFields(input);
   const duration = input.durationMinutes;
   return getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, attendances, id);
     await tx.execute(sql`select id from attendances where tenant_id = ${tenantId} and id = ${id} for update`);
     const existing = (await tx.select().from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, id)))).at(0);
     if (!existing) return null;
@@ -320,9 +323,7 @@ export async function updateAttendance(tenantId: string, id: string, input: any,
 }
 
 /** Item de um avulso registrado direto, sem agendamento: as mesmas exigências do agendamento. */
-async function directStandaloneItem(tx: any, tenantId: string, patientId: string, procedureId: string) {
-  const patient = (await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId), isNull(patients.deletedAt)))).at(0);
-  if (!patient) throw notFound('Paciente não encontrado.');
+async function directStandaloneItem(tx: any, tenantId: string, procedureId: string) {
   const procedure = (await tx.select().from(procedures).where(and(eq(procedures.tenantId, tenantId), eq(procedures.id, procedureId), eq(procedures.active, true)))).at(0);
   if (!procedure || !procedure.standalone) throw notFound('Procedimento não encontrado.');
   return { id: null, followupItemId: null, procedureId, procedureName: procedure.name, minutesEach: procedure.durationMinutes, quantity: 1 };
@@ -348,6 +349,9 @@ async function chargeStandalone(tx: any, tenantId: string, patientId: string, pr
 /** `input` do registro já vem validado por `createAttendance`; a confirmação só informa o profissional. */
 async function perform(tx: any, tenantId: string, appointmentId: string | null, selected: string[] | undefined, input: any, actorUserId: string, returnAttendance = false, includePhotoUrls = true, includeCustomFields = true) {
   let appointment = appointmentId ? (await tx.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId)))).at(0) : null;
+  // O paciente do agendamento não muda, então dá para travá-lo antes do próprio agendamento.
+  const patientId = appointment?.patientId ?? input?.patientId;
+  if (validUuid(patientId)) await requireActivePatient(tx, tenantId, patientId);
   if (appointmentId && (!appointment || !(await lockAppointment(tx, tenantId, appointmentId)))) throw notFound('Agendamento não encontrado.');
   if (appointmentId) appointment = (await tx.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId)))).at(0);
   if (appointmentId && !appointment) throw notFound('Agendamento não encontrado.');
@@ -357,7 +361,7 @@ async function perform(tx: any, tenantId: string, appointmentId: string | null, 
     : input?.followupItemId ? [{ id: null, followupItemId: input.followupItemId, quantity: 1 }] : [];
   const directPatientId = appointment?.patientId ?? input?.patientId;
   if (!validUuid(directPatientId)) throw invalid('Paciente é obrigatório.');
-  if (!appointmentId && !input?.followupItemId) items.push(await directStandaloneItem(tx, tenantId, directPatientId, input.procedureId));
+  if (!appointmentId && !input?.followupItemId) items.push(await directStandaloneItem(tx, tenantId, input.procedureId));
   // Quem realizou: o profissional do agendamento; sem ele, o informado; sem ele, a pessoa logada.
   const informed = input?.professionalUserId == null ? null : await requireAttendingMember(tx, tenantId, input.professionalUserId);
   const performedByUserId = appointment?.professionalUserId ?? informed ?? actorUserId;
@@ -458,7 +462,10 @@ export async function confirmAppointment(tenantId: string, id: string, actorUser
 }
 export async function presignAttendancePhoto(tenantId: string, attendanceId: string, contentType: string, contentHash: string | null) {
   if (!validUuid(attendanceId) || !/^image\/(jpeg|png|webp)$/.test(contentType)) throw invalid('Imagem inválida.');
-  const attendance = (await getDatabase().select({ id: attendances.id }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, attendanceId)))).at(0);
+  const attendance = await getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, attendances, attendanceId);
+    return (await tx.select({ id: attendances.id }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, attendanceId)))).at(0);
+  });
   if (!attendance) throw notFound('Atendimento não encontrado.');
   const key = randomUUID(), signedUploadUrl = await uploadUrl(key, contentType);
   return { uploadUrl: signedUploadUrl, objectKey: key, uploadToken: photoUploadToken(tenantId, attendanceId, key, contentHash ?? ''), expiresInSeconds: 300 };
@@ -470,26 +477,33 @@ export async function addAttendancePhoto(tenantId: string, attendanceId: string,
   const expected = photoUploadToken(tenantId, attendanceId, input.objectKey, typeof input.contentHash === 'string' ? input.contentHash : '');
   const provided = Buffer.from(input.uploadToken), wanted = Buffer.from(expected);
   if (provided.length !== wanted.length || !timingSafeEqual(provided, wanted)) throw notFound('Upload de foto não autorizado.');
-  const attendance = (await getDatabase().select({ id: attendances.id }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, attendanceId)))).at(0);
-  if (!attendance) throw notFound('Atendimento não encontrado.');
   const id = randomUUID();
-  const [photo] = await getDatabase().insert(attendancePhotos).values({ id, tenantId, attendanceId, objectKey: input.objectKey, contentHash: input.contentHash ?? null, phase: input.phase, ...protect(tenantId, 'attendance_photos', id, 'notes', input.notes ?? null) }).returning();
-  return photoShape(tenantId, photo);
+  return getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, attendances, attendanceId);
+    const attendance = (await tx.select({ id: attendances.id }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, attendanceId)))).at(0);
+    if (!attendance) throw notFound('Atendimento não encontrado.');
+    const [photo] = await tx.insert(attendancePhotos).values({ id, tenantId, attendanceId, objectKey: input.objectKey, contentHash: input.contentHash ?? null, phase: input.phase, ...protect(tenantId, 'attendance_photos', id, 'notes', input.notes ?? null) }).returning();
+    return photoShape(tenantId, photo);
+  });
 }
 
 export async function removeAttendancePhoto(tenantId: string, attendanceId: string, photoId: string) {
   if (!validUuid(attendanceId) || !validUuid(photoId)) throw notFound('Foto não encontrada.');
-  const photo = (await getDatabase().select().from(attendancePhotos).where(and(
-    eq(attendancePhotos.tenantId, tenantId), eq(attendancePhotos.attendanceId, attendanceId), eq(attendancePhotos.id, photoId), isNull(attendancePhotos.deletedAt),
-  ))).at(0);
-  if (!photo) throw notFound('Foto não encontrada.');
-  await getDatabase().update(attendancePhotos).set({ deletedAt: new Date() }).where(and(eq(attendancePhotos.tenantId, tenantId), eq(attendancePhotos.id, photoId)));
-  return { deleted: true, objectKey: photo.objectKey };
+  return getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, attendances, attendanceId);
+    const photo = (await tx.select().from(attendancePhotos).where(and(
+      eq(attendancePhotos.tenantId, tenantId), eq(attendancePhotos.attendanceId, attendanceId), eq(attendancePhotos.id, photoId), isNull(attendancePhotos.deletedAt),
+    ))).at(0);
+    if (!photo) throw notFound('Foto não encontrada.');
+    await tx.update(attendancePhotos).set({ deletedAt: new Date() }).where(and(eq(attendancePhotos.tenantId, tenantId), eq(attendancePhotos.id, photoId)));
+    return { deleted: true, objectKey: photo.objectKey };
+  });
 }
 
 export async function cancelAttendance(tenantId: string, id: string, reason: string, includePhotoUrls = true, includeCustomFields = true) {
   if (!reason.trim()) throw invalid('Motivo do cancelamento é obrigatório.');
   return getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, attendances, id);
     await tx.execute(sql`select id from attendances where tenant_id = ${tenantId} and id = ${id} for update`);
     const row = (await tx.select().from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, id), eq(attendances.status, 'performed')))).at(0);
     if (!row) throw notFound('Atendimento não encontrado.');

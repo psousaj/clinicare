@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, isNull } from 'drizzle-orm';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, comboAnamneses, planVersionAnamneses, eventAnamneses, combos, comboItems, contracts, contractVersions, contractVersionPdfUploadIntents,
   eventContracts, eventItems, events, followups, patients,
@@ -230,7 +230,7 @@ async function eventResponse(tenantId: string, row: any, executor = getDatabase(
     executor.select().from(eventAnamneses).where(and(eq(eventAnamneses.tenantId, tenantId), eq(eventAnamneses.eventId, row.id))),
     executor.select({ id: patients.id, fullName: patients.fullName }).from(followups)
       .innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId)))
-      .where(and(eq(followups.tenantId, tenantId), eq(followups.eventId, row.id))).orderBy(patients.fullName),
+      .where(and(eq(followups.tenantId, tenantId), eq(followups.eventId, row.id), isNull(patients.deletedAt))).orderBy(patients.fullName),
   ]);
   return {
     ...id(row),

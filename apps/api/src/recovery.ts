@@ -16,6 +16,7 @@ import { recordClinicAudit } from './clinic-audit';
 import { revealOpportunityField } from './crm';
 import { hasEntitlement, requireEntitlement } from './entitlements';
 import { outstandingCents, paidByFollowup } from './finance-overview';
+import { requireActivePatient } from './patients';
 import { invalidInput } from './finance-input';
 import { monthBoundsUtc } from './finance-report';
 import { isUuid } from './patients';
@@ -506,6 +507,7 @@ export async function recordRecoveryAction(actor: ClinicSession, body: unknown, 
     const reference = contactId === null
       ? await findReference(tx, actor.tenantId, type, ids, today)
       : await contactReference(tx, actor.tenantId, key, contactId as string);
+    if (reference.patientId) await requireActivePatient(tx, actor.tenantId, reference.patientId);
     if (action === 'recovered') {
       const [existing] = await tx.select().from(recoveryActions).where(and(
         eq(recoveryActions.tenantId, actor.tenantId), eq(recoveryActions.itemKey, key), eq(recoveryActions.cycle, reference.cycle),

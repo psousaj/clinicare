@@ -5,7 +5,7 @@ import { cors } from 'hono/cors';
 import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { appliedAnamneses, appliedDocuments, appointmentItems, attendances, followupContracts, followupItems, followups, getDatabase, getDatabasePool, payments, procedures, signatureParticipants, signatureProcesses, signatureTokens } from '@clinicare/db';
 import { getTrustedOrigins } from './auth-config';
-import { createPatient, deactivatePatient, getPatient, isUuid, listPatients, updatePatient } from './patients';
+import { createPatient, getPatient, isUuid, listPatients, updatePatient } from './patients';
 import { catalogTenant, listProcedures, createProcedure, updateProcedure, listAnamneses, createAnamnesis, updateAnamnesis, addAnamnesisVersion, saveProcedureAnamneses, listCombos, saveCombo, listContracts, saveContract, addContractVersion, listPlans, savePlan, listEvents, saveEvent, presignContractVersionPdf, finalizeContractVersionPdf } from './catalog';
 import { getRelationalRelationship } from './relational-relationship';
 import { getRelationalHistory } from './relational-history';
@@ -20,7 +20,7 @@ import { ipRateLimit } from './public-rate-limit';
 import { deleteObject } from './storage';
 import { addAnamnesisNote, answerAppliedAnamnesis, createAnamnesisRequest, createAppliedAnamnesis, deleteAppliedDocument, getAppliedDocument, listAnamnesisNotes, listAppliedDocuments, materializeAppliedDocumentResult, presignAppliedDocument, readAppliedAnamnesis, readPublicAnamnesis, refreshAnamnesisRequest, retryDocumentCleanupJobs, saveAnamnesisDraft, submitPublicAnamnesis } from './clinical';
 import { authHandler, clinicSession, requireClinicSession } from './auth-routes';
-import { authorizeApiRoutes, roleAllows } from './permissions';
+import { authorizeApiRoutes, permissionError, roleAllows } from './permissions';
 import { applicationMapRoutes } from './application-map-routes';
 import { clinicLogoResponse, imageBodyLimit, setClinicLogo, setOwnPhoto, userPhotoResponse } from './identity-images';
 import { listProfessionals } from './professionals';
@@ -385,11 +385,13 @@ export const app = new Hono()
   .post('/public/appointment-confirmations/:token/confirm', async (c) => { noStore(c); return c.json(await confirmPresence(c.req.param('token'))); })
   .get('/api/patients', async (c) => {
     const tenantId = authTenant(c);
-    return c.json(await listPatients(tenantId, c.req.query('query') ?? c.req.query('q'), clinicSession(c).userId, canSee(c, 'clinical')));
+    const archived = c.req.query('archived') === 'true';
+    if (archived && !clinicSession(c).permissions.includes('patients.remove')) throw permissionError();
+    return c.json(await listPatients(tenantId, c.req.query('query') ?? c.req.query('q'), clinicSession(c).userId, canSee(c, 'clinical'), archived));
   })
   .get('/api/patients/:id', async (c) => {
     const tenantId = authTenant(c);
-    const patient = await getPatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'));
+    const patient = await getPatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'), clinicSession(c).permissions.includes('patients.remove'));
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
   })
   .get('/api/patients/:id/export', async (c) => {
@@ -410,12 +412,6 @@ export const app = new Hono()
     const body = await c.req.json().catch(() => null);
     if (!body) return fail(c, 'Dados do paciente inválidos.');
     const patient = await updatePatient(tenantId, c.req.param('id'), body, clinicSession(c).userId, canSee(c, 'clinical'));
-    return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
-  })
-  .delete('/api/patients/:id', async (c) => {
-    const tenantId = authTenant(c);
-    const patient = await deactivatePatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'));
-    if (patient && 'conflict' in patient) return fail(c, patient.conflict, 409);
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
   })
   .get('/api/procedures', async (c) => c.json(await listProcedures(await catalogTenant(c.req, authTenant(c)))))
@@ -474,7 +470,7 @@ export const app = new Hono()
     } catch (error) { return handleError(c, error); }
   })
   .get('/api/followups', async (c) => {
-    return c.json(await listFollowups(await catalogTenant(c.req, authTenant(c)), followupView(c)));
+    return c.json(await listFollowups(await catalogTenant(c.req, authTenant(c)), followupView(c), c.req.query('patientId')));
   })
   .get('/api/followups/:id', async (c) => {
     const tenantId = await catalogTenant(c.req, authTenant(c));

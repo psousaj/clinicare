@@ -400,7 +400,7 @@ integration('CRM em Kanban com PostgreSQL', () => {
     const own = await clinic('inactive');
     const headers = own.headers();
     const gone = await newPatient(own, 'Cadastro Desativado', { phone: '85955550000' });
-    await ok(headers, 'DELETE', `/api/patients/${gone}`);
+    await ok(headers, 'POST', `/api/patients/${gone}/archive`);
     const { id } = await create(headers, { name: 'Volta Depois', phone: '85955550000' });
 
     expect(await convert(headers, id)).toMatchObject({ status: 409, body: { code: 'CRM_PATIENT_INACTIVE_MATCH', candidates: [{ id: gone, fullName: 'Cadastro Desativado' }] } });

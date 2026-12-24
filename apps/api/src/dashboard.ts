@@ -13,6 +13,7 @@ import { hasEntitlement } from './entitlements';
 import { countExpensesDue } from './expenses';
 import { outstandingCents, paidByFollowup } from './finance-overview';
 import { logger } from './logger';
+import { notOfArchivedPatient } from './patients';
 import type { Permission } from './permissions';
 import { getRecoveryCounts } from './recovery';
 import type { SaasFeature } from './saas-plans';
@@ -55,7 +56,7 @@ async function receivablesOfTheDay(tenantId: string, { start, end }: Day) {
     .innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId)))
     .leftJoin(paid, eq(paid.followupId, followups.id))
     .where(and(
-      eq(followups.tenantId, tenantId), sql`${followups.status} <> 'cancelled'`, inArray(followups.patientId, attendedToday),
+      eq(followups.tenantId, tenantId), isNull(patients.deletedAt), sql`${followups.status} <> 'cancelled'`, inArray(followups.patientId, attendedToday),
       sql`exists (select 1 from attendances done where done.tenant_id = followups.tenant_id and done.followup_id = followups.id and done.status = 'performed')`,
     ))
     .groupBy(patients.id, patients.fullName)
@@ -89,7 +90,7 @@ async function overdueAppointments(tenantId: string, now: Date) {
   const [row] = await getDatabase().select({ count: sql<string>`count(*)`, oldest: sql<string | null>`extract(epoch from min(${appointments.startsAt}))` })
     .from(appointments).where(and(
       eq(appointments.tenantId, tenantId), isNull(appointments.deletedAt), inArray(appointments.status, ['planned', 'rescheduled']),
-      lt(appointments.endsAt, now),
+      lt(appointments.endsAt, now), notOfArchivedPatient(tenantId, appointments.patientId),
     ));
   return { count: Number(row!.count), oldestDate: row!.oldest === null ? null : civilDateOf(new Date(Number(row!.oldest) * 1000)) };
 }

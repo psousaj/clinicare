@@ -3,6 +3,7 @@ import { and, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
 import { clinicExpenses, followups, getDatabase, payments } from '@clinicare/db';
 import { civilDateOf } from './civil-date';
 import { openExpenseTotals } from './expenses';
+import { notOfArchivedPatient } from './patients';
 import { requireMonth } from './finance-input';
 import { buildFinanceReport, seriesBoundsUtc } from './finance-report';
 
@@ -14,13 +15,13 @@ export const paidByFollowup = (db: Pick<ReturnType<typeof getDatabase>, 'select'
 /** Saldo do acompanhamento, para juntar com `paidByFollowup`. É a única definição: o "a receber" e o radar a usam. */
 export const outstandingCents = (paid: ReturnType<typeof paidByFollowup>) => sql<string>`greatest(${followups.priceCents} - coalesce(${paid.cents}, 0), 0)`;
 
-/** Posição de hoje: soma dos saldos dos acompanhamentos não cancelados, sem trazer as linhas. */
+/** Posição de hoje: soma dos saldos dos acompanhamentos não cancelados de pacientes não arquivados, sem trazer as linhas. */
 async function receivableCents(tenantId: string) {
   const db = getDatabase();
   const paid = paidByFollowup(db, tenantId);
   const [row] = await db.select({ total: sql<string>`coalesce(sum(${outstandingCents(paid)}), 0)` })
     .from(followups).leftJoin(paid, eq(paid.followupId, followups.id))
-    .where(and(eq(followups.tenantId, tenantId), sql`${followups.status} <> 'cancelled'`));
+    .where(and(eq(followups.tenantId, tenantId), sql`${followups.status} <> 'cancelled'`, notOfArchivedPatient(tenantId, followups.patientId)));
   return Number(row!.total);
 }
 

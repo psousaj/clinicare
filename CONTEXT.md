@@ -148,12 +148,12 @@ _Avoid_: histórico do paciente
 Retirada de um procedimento, combo, plano, evento, formulário ou documento modelo da disponibilidade para novas aplicações, preservando o próprio registro e tudo que já foi aplicado a pacientes. No MVP, exclusões solicitadas pelo sistema têm esse significado, e não o apagamento do histórico. A desativação não invalida nem cancela acompanhamentos ociosos já iniciados com snapshots próprios.
 _Avoid_: cancelamento de acompanhamento, exclusão de histórico
 
-**Paciente desativado**:
-Paciente que deixa de aparecer nas operações correntes sem ter seu histórico clínico, comercial, financeiro ou de agenda apagado. Só pode ser desativado quando não possui acompanhamento não encerrado, contrato pendente de assinatura ou agendamento pendente. Seus dados de identificação e histórico são preservados, mas e-mail, telefone e CPF podem ser reutilizados por um novo cadastro ativo no mesmo tenant. O histórico do paciente desativado não deve aparecer como paciente operacional sem uma busca histórica explícita. A desativação não apaga dados dependentes nem os transfere para um novo cadastro; reativar o paciente antigo é uma ação explícita.
-_Avoid_: paciente excluído, anonimização automática
+**Paciente arquivado**:
+Paciente que o administrador tira das operações correntes sem apagar nada do seu histórico (antes chamado de desativado). Só pode ser arquivado sem acompanhamento aberto, contrato pendente de assinatura, agendamento sem baixa ou pendência; com saldo em aberto, só com confirmação. Sai de listas, busca, agenda, radar, CRM, painel e "a receber"; o que foi recebido e produzido continua no relatório, no repasse, nos recibos, no histórico e na exportação. A ficha fica só para leitura, sem receber pagamento, e os links de anamnese não respondidos são revogados. E-mail, telefone e CPF podem ser usados por um novo cadastro ativo da mesma clínica; reativar é uma ação explícita, recusada enquanto outro cadastro ativo usar o mesmo contato (ADR 0025).
+_Avoid_: paciente excluído, apagado, anonimização automática
 
 **Retenção histórica**:
-No MVP, não há exclusão ou anonimização automática de dados clínicos, financeiros, contratuais, de atendimentos ou respostas. Uma futura eliminação deve ser uma operação explícita, auditada e compatível com as obrigações legais e de continuidade do cuidado.
+Dado clínico, financeiro, contratual, de atendimento ou resposta não é excluído nem anonimizado, e não há descarte automático por prazo. Quem tem esses registros só pode ser arquivado. Apagar de verdade é uma operação explícita e auditada, só para o cadastro sem registro clínico ou financeiro, como o criado por engano (ADR 0025; ainda não implementada).
 
 **Plano**:
 Oferta de catálogo, distinta do combo, que agrupa procedimentos avulsos, combos e contratos. Um combo entra no plano por referência e mantém as quantidades de sessões da própria configuração; o plano não as altera. No MVP, é a única oferta, junto com o evento, que possui contratos para assinatura. Cada procedimento avulso incluído tem sua própria quantidade de sessões, que respeita o mínimo do procedimento. O mesmo procedimento pode aparecer avulso e dentro de um combo do plano, como itens separados; o mesmo procedimento avulso ou o mesmo combo não se repete. O preço do plano é informado pelo profissional e a tela sugere a soma dos itens (preço do procedimento × sessões, mais o preço de cada combo, promocional quando houver), editável a qualquer momento. O plano também pode ter duração e validade próprias. Alterações relevantes criam uma nova versão imutável; desativar o plano impede novas aplicações, mas preserva suas versões. Plano vencido apenas exibe o selo "Vencido" e não bloqueia nada.
@@ -439,7 +439,7 @@ Coluna do quadro em que a oportunidade está, de uma lista fixa: novo, em contat
 _Avoid_: status, fase, coluna (no domínio)
 
 **Conversão**:
-Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo de mesmo nome que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um ou o nome é outro e só cria cadastro quando não há nenhum. Paciente desativado não é vinculado. Não muda a etapa.
+Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo de mesmo nome que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um ou o nome é outro e só cria cadastro quando não há nenhum. Paciente arquivado não é vinculado. Não muda a etapa.
 _Avoid_: venda, fechamento (que é a etapa fechado), importação
 
 **Radar de recuperação**:

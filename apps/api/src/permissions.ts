@@ -21,6 +21,8 @@ export const PERMISSION_MATRIX = {
   finance: ['admin'],
   crm: ['admin', 'reception'],
   'patients.export': ['admin'],
+  // Arquivar, reativar, apagar e ver os arquivados (ADR 0025).
+  'patients.remove': ['admin'],
   'clinic.manage': ['admin'],
 } as const satisfies Record<string, readonly ClinicRole[]>;
 export type Permission = keyof typeof PERMISSION_MATRIX;
@@ -110,7 +112,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'GET /api/patients/:id/export': 'patients.export',
   'POST /api/patients': 'patients.write',
   'PUT /api/patients/:id': 'patients.write',
-  'DELETE /api/patients/:id': 'patients.write',
+  'GET /api/patients/:id/removal': 'patients.remove',
+  'POST /api/patients/:id/archive': 'patients.remove',
+  'POST /api/patients/:id/unarchive': 'patients.remove',
   'GET /api/patients/:id/relationship': 'clinical',
   'GET /api/patients/:id/history': 'clinical',
 
