@@ -21,7 +21,22 @@ Uma clínica que deixa o serviço precisa parar de operar, levar os próprios da
 
 **O pacote é uma pasta aberta**, não um ZIP (o ZIP para em 4 GB e o contêiner é somente leitura). Cada paciente, inclusive o arquivado, sai como o ZIP da exportação do paciente; `clinica/` leva o que essas pastas não cobrem. Os campos são escolhidos um a um: nunca tokens, hashes de busca, senhas nem chaves de objeto. Os resumos SHA-256 dos documentos aplicados saem de propósito, para a clínica conferir os arquivos. Um dado protegido que não abre interrompe a exportação; um arquivo que não está no storage é listado; um paciente que some no meio interrompe. Todo documento de um contrato vai como arquivo, inclusive quando linhas anteriores à 0011 repetem o contrato; revisões intermediárias, devoluções do GOV.BR não aceitas, prévias e imagens de assinatura ficam só como registro. O `manifest.json` é o último a ser escrito.
 
-**Os arquivos novos têm dono na chave**: `<tenantId>_<uuid>` e, para a foto de usuário, `user_<userId>_<uuid>`. As chaves antigas, só com o UUID, continuam válidas. O rascunho DOCX só aceita chave da própria clínica ou a que ele já tem. Nos envios em duas etapas sem prazo (rascunho DOCX e foto de atendimento), o objeto enviado há mais de 23 horas, uma antes do corte da limpeza de órfãos, é recusado com o pedido de enviar de novo.
+**Os arquivos novos ficam em pastas, por dono e tipo.** A chave é o caminho no bucket:
+
+| Caminho | Tipos |
+| --- | --- |
+| `clinicas/<tenantId>/clinica/<tipo>/<uuid>` | `logo`, `site`, `modelos-de-contrato` |
+| `clinicas/<tenantId>/pacientes/<patientId>/<tipo>/<uuid>` | `contratos` (DOCX, PDF e cópia original do contrato aplicado), `contratos-assinados` (prévia e candidata que viram revisão, e devolução do GOV.BR), `assinaturas` (imagem do traço), `fotos-de-atendimento`, `anexos` |
+| `usuarios/<userId>/foto/<uuid>` | `foto` |
+
+- No caminho só entram IDs, nunca nome, CPF ou telefone: a chave aparece em URL assinada e em log.
+- Os tipos são uma união fechada no código (`apps/api/src/storage.ts`): não compila chave sem tipo, nem chave de paciente sem o paciente.
+- O banco aceita o mesmo formato pela função `is_object_key` (migration 0064, só troca CHECKs).
+- As chaves da 2.0, só com o UUID, continuam sendo lidas, exportadas, limpas e apagadas. **Elas não foram movidas**: documentos assinados têm gatilhos de imutabilidade, e mover é uma decisão à parte.
+- O rascunho DOCX só aceita chave da pasta `modelos-de-contrato` da própria clínica, ou a que ele já tem.
+- Nos envios em duas etapas sem prazo (rascunho DOCX e foto de atendimento), o objeto enviado há mais de 23 horas, uma antes do corte da limpeza de órfãos, é recusado com o pedido de enviar de novo.
+
+**`manage storage list [--tenant <id>]`** mostra cada objeto do bucket com tipo, clínica, paciente ou usuário, data, tamanho e chave. Tipo e dono vêm da coluna que cita o objeto; se nada cita, vêm do caminho, e ele sai como `não citado`. Um objeto antigo sem citação não tem dono conhecido e só aparece sem `--tenant`. Só lê, e não baixa conteúdo. Coluna `*object_key` nova precisa entrar em `LISTED_COLUMNS` (`storage-list.ts`): há um teste para isso, e a listagem para sem ela.
 
 **Toda tabela da clínica está classificada** em `CLINIC_TABLES` (o que o apagamento faz e onde sai na exportação), e um teste que lê o catálogo do PostgreSQL falha quando surge uma sem classificação. A migration 0063 já deixa o banco pronto para o apagamento: a observação da anamnese só pode ser removida na transação que nomeia a clínica (`app.purging_clinic`), e o endereço publicado do site pode ficar sem dono, para continuar reservado (ADR 0016).
 
@@ -35,7 +50,7 @@ Uma clínica que deixa o serviço precisa parar de operar, levar os próprios da
 - **O que sobra**: o registro do encerramento (nome da clínica, referências digitadas pelo operador, datas, resumo do manifesto e contagens), o endereço publicado do site, sem dono, e o que estiver em cópia de segurança até ela vencer. A trilha da plataforma sobre a clínica também é apagada.
 - O recibo sai em JSON no terminal, antes da varredura do bucket inteiro, e não é guardado em outro lugar além de `clinic_closures`.
 
-**Órfãos (`manage storage orphans`)**: sem `--delete`, só lista. É órfão o objeto com mais de 24 horas, em um formato de chave que o sistema gera, cuja parte aleatória não aparece em nenhuma coluna de texto ou JSON do banco. Apagar pede o nome do bucket e relê as referências antes de cada lote; se há órfãos e nada do bucket é citado, recusa, porque o banco provavelmente é outro.
+**Órfãos (`manage storage orphans`)**: sem `--delete`, só lista. É órfão o objeto com mais de 24 horas, em um formato de chave que o sistema gera, cujo UUID final não aparece em nenhuma coluna de texto ou JSON do banco (os IDs de clínica e paciente no caminho não contam). Apagar pede o nome do bucket e relê as referências antes de cada lote; se há órfãos e nada do bucket é citado, recusa, porque o banco provavelmente é outro.
 
 ## Consequências
 

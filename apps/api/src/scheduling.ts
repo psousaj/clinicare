@@ -4,7 +4,7 @@ import {
   buildProtectedAad, decryptValue, encryptValue, getDatabase,
   followupItems, followups, procedures, appointments, appointmentItems, attendances, attendancePhotos,
 } from '@clinicare/db';
-import { downloadUrl, uploadUrl, newObjectKey, isRecentUpload, RESEND_UPLOAD_MESSAGE } from './storage';
+import { downloadUrl, uploadUrl, newObjectKey, parseObjectKey, isRecentUpload, RESEND_UPLOAD_MESSAGE } from './storage';
 import { civilDateOf } from './civil-date';
 import { notOfArchivedPatient, requireActiveOwner, requireActivePatient } from './patients';
 import { memberNames, requireAttendingMember } from './professionals';
@@ -482,16 +482,16 @@ export async function presignAttendancePhoto(tenantId: string, attendanceId: str
   if (!validUuid(attendanceId) || !/^image\/(jpeg|png|webp)$/.test(contentType)) throw invalid('Imagem inválida.');
   const attendance = await getDatabase().transaction(async (tx) => {
     await requireActiveOwner(tx, tenantId, attendances, attendanceId);
-    return (await tx.select({ id: attendances.id }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, attendanceId)))).at(0);
+    return (await tx.select({ id: attendances.id, patientId: attendances.patientId }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, attendanceId)))).at(0);
   });
   if (!attendance) throw notFound('Atendimento não encontrado.');
-  const key = newObjectKey({ tenantId }), signedUploadUrl = await uploadUrl(key, contentType);
+  const key = newObjectKey({ tenantId, patientId: attendance.patientId, kind: 'fotos-de-atendimento' }), signedUploadUrl = await uploadUrl(key, contentType);
   return { uploadUrl: signedUploadUrl, objectKey: key, uploadToken: photoUploadToken(tenantId, attendanceId, key, contentHash ?? ''), expiresInSeconds: 300 };
 }
 
 export async function addAttendancePhoto(tenantId: string, attendanceId: string, input: any) {
   if (!validUuid(attendanceId)) throw notFound('Atendimento não encontrado.');
-  if (!input || typeof input.objectKey !== 'string' || !/^[\w-]{20,}$/.test(input.objectKey) || typeof input.uploadToken !== 'string' || !['before', 'during', 'after'].includes(input.phase)) throw invalid('Foto inválida.');
+  if (!input || typeof input.objectKey !== 'string' || !parseObjectKey(input.objectKey) || typeof input.uploadToken !== 'string' || !['before', 'during', 'after'].includes(input.phase)) throw invalid('Foto inválida.');
   const expected = photoUploadToken(tenantId, attendanceId, input.objectKey, typeof input.contentHash === 'string' ? input.contentHash : '');
   const provided = Buffer.from(input.uploadToken), wanted = Buffer.from(expected);
   if (provided.length !== wanted.length || !timingSafeEqual(provided, wanted)) throw notFound('Upload de foto não autorizado.');

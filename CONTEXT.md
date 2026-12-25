@@ -747,7 +747,7 @@ Documento DOCX carregado como modelo de contrato e processado futuramente com Do
 _Avoid_: PDF modelo, contrato HTML
 
 **Armazenamento de arquivos**:
-Fotos e documentos são armazenados no Cloudflare R2 por meio da API compatível com S3; metadados e referências aos pacientes, sessões e contratos ficam no PostgreSQL. Os objetos usam chaves aleatórias e opacas, permanecem privados e são entregues somente por autorização do backend e URLs temporárias. Nesta fase, a aplicação não cifra adicionalmente os binários antes do upload; protege acesso, metadados e hashes no código e no banco.
+Fotos e documentos são armazenados no Cloudflare R2 por meio da API compatível com S3; metadados e referências aos pacientes, sessões e contratos ficam no PostgreSQL. As chaves são caminhos por dono e tipo, só com IDs e um UUID aleatório no fim, sem nome, CPF ou telefone (ADR 0027); os arquivos anteriores à 2.1 têm só o UUID. Os objetos permanecem privados e são entregues somente por autorização do backend e URLs temporárias. Nesta fase, a aplicação não cifra adicionalmente os binários antes do upload; protege acesso, metadados e hashes no código e no banco.
 _Avoid_: armazenamento no banco (para o conteúdo binário)
 
 **Agregado**:

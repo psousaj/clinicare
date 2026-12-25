@@ -382,7 +382,7 @@ integration('arquivar paciente com PostgreSQL', () => {
     const answered = await anamnesisLink(own, id, await newProcedure(own.tenantId));
     await ok(headers, 'POST', `/api/patient-anamneses/${answered.appliedId}/answers`, { answers: { a: 1 } });
     const upload = await ok(headers, 'POST', '/api/uploads/presign', { attendanceId, contentType: 'image/png', size: 10 });
-    expect(ownsObjectKey({ tenantId: own.tenantId }, upload.objectKey)).toBe(true);
+    expect(ownsObjectKey({ tenantId: own.tenantId, patientId: id, kind: 'fotos-de-atendimento' }, upload.objectKey)).toBe(true);
     // Como a tela: a foto só é salva depois de o arquivo estar no storage.
     expect((await fetch(upload.uploadUrl, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: 'imagem png' })).ok).toBe(true);
     const photo = { objectKey: upload.objectKey, uploadToken: upload.uploadToken, phase: 'before' };

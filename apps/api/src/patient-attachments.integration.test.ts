@@ -67,7 +67,8 @@ const meta = (uploadToken: string, extra: Record<string, unknown> = {}) => ({ up
 const storedRows = (patientId: string) => db().select().from(patientAttachments).where(eq(patientAttachments.patientId, patientId)).orderBy(asc(patientAttachments.createdAt));
 const jobsOf = (tenantId: string) => db().select().from(documentCleanupJobs).where(eq(documentCleanupJobs.tenantId, tenantId));
 const jobsFor = async (tenantId: string, objectKey: string) => (await jobsOf(tenantId)).filter((job) => (job.objectKeys as string[]).includes(objectKey));
-const keyOf = (url: string) => new URL(url).pathname.split('/').at(-1)!;
+/** A chave inteira da URL assinada: o primeiro segmento é o bucket. */
+const keyOf = (url: string) => decodeURIComponent(new URL(url).pathname).split('/').slice(2).join('/');
 const exists = (key: string) => storageModule.headObject(key).then(() => true, () => false);
 const put = async (url: string, bytes: Uint8Array, contentType: string) => {
   const response = await fetch(url, { method: 'PUT', headers: { 'content-type': contentType }, body: bytes as Uint8Array<ArrayBuffer> });
@@ -132,7 +133,7 @@ integration('Anexos e exames com PostgreSQL e storage', () => {
     expect(row!.contentHash).toBe(createHash('sha256').update(FILES['application/pdf']).digest('hex'));
     // O objeto guardado não é o do envio: a URL de envio, ainda válida, não troca o que foi conferido.
     expect(row!.objectKey).not.toBe(sent.key);
-    for (const key of [sent.key, row!.objectKey]) expect(ownsObjectKey({ tenantId: row!.tenantId }, key)).toBe(true);
+    for (const key of [sent.key, row!.objectKey]) expect(ownsObjectKey({ tenantId: row!.tenantId, patientId: patient, kind: 'anexos' }, key)).toBe(true);
     expect(await exists(sent.key)).toBe(false);
     await put(sent.url, HTML, 'application/pdf');
     await storageModule.deleteObject(sent.key);

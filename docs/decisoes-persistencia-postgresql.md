@@ -20,7 +20,7 @@ Critérios que poderiam reabrir a decisão: mudança para um domínio predominan
 - Busca exata protegida: e-mail (`trim` + lowercase), telefone (somente dígitos, sem alterar código de país) e CPF opcional (somente dígitos, exatamente 11, sem validar dígitos verificadores nesta fase). HMAC-SHA-256 contextualizado por tenant/tabela/campo/versão/valor.
 - E-mail, telefone e CPF são únicos separadamente entre pacientes ativos dentro do tenant. Soft-deleted libera os valores para novo cadastro.
 - Schemas e `schema_snapshot` permanecem em `jsonb`; respostas, rascunhos e notas ficam em colunas cifradas inteiras.
-- Binários continuam no R2 privado, com object keys opacas, hashes e acesso autorizado pelo backend; não há cifragem adicional de binários na aplicação nesta fase.
+- Binários continuam no R2 privado, com object keys só com IDs, organizadas em pastas por dono e tipo (ADR 0027), hashes e acesso autorizado pelo backend; não há cifragem adicional de binários na aplicação nesta fase.
 - Logs não contêm dados pessoais, clínicos, termos de busca, plaintext, ciphertext, nonce, HMAC completo ou chaves.
 - Dados atuais do Mongo são somente protótipo e serão descartados; não haverá ETL.
 - Retenção clínica, contratual, financeira e de atendimentos é conservadora: sem exclusão/anonimização automática no MVP.

@@ -126,7 +126,7 @@ export async function presignContractVersionPdf(tenantId: string, contractId: st
   if (!current) throw new Error('Versão do contrato não encontrada.');
   if (current.renderedPdfObjectKey) throw new Error('A versão atual já possui um PDF renderizado imutável. Crie uma nova versão antes de enviar outro PDF.');
   const version = contract.currentVersion;
-  const intentId = crypto.randomUUID(); const objectKey = newObjectKey({ tenantId });
+  const intentId = crypto.randomUUID(); const objectKey = newObjectKey({ tenantId, kind: 'modelos-de-contrato' });
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
   const uploadUrl = await uploadUrlForPdf(objectKey);
   await db.insert(contractVersionPdfUploadIntents).values({ id: intentId, tenantId, contractId, contractVersion: version, objectKey, contentHash: contentHash.toLowerCase(), contentSize: size, contentType, expiresAt });

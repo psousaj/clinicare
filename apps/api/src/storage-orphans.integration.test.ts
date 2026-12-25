@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { closeDatabase, followupSnapshots, getDatabase, migrateDatabase, platformAdmins, tenants } from '@clinicare/db';
+import { closeDatabase, followups, followupSnapshots, getDatabase, migrateDatabase, platformAdmins, tenants } from '@clinicare/db';
 import { closedClinic, keysUnder, newClinic, newOperator, newPatient, removeSeededClinics, seedFull } from './clinic-fixtures';
 import { assertSafeIntegrationDatabase, integration } from './integration-support';
 import { runManage } from './manage';
@@ -53,7 +53,7 @@ integration('órfãos do storage: o que não apaga', () => {
   });
 
   it('não apaga o que o banco cita, em coluna ou dentro de JSON, nem o que tem menos de 24 horas ou formato desconhecido', async () => {
-    const column = await put(), inJson = await put(storageModule.newObjectKey({ tenantId: clinic.tenantId }));
+    const column = await put(), inJson = await put(storageModule.newObjectKey({ tenantId: clinic.tenantId, kind: 'site' }));
     const unknown = await put(`relatorio-${randomUUID()}.pdf`), orphan = await put();
     await getDatabase().update(tenants).set({ logoObjectKey: column }).where(eq(tenants.id, clinic.tenantId));
     await getDatabase().insert(followupSnapshots).values({ tenantId: clinic.tenantId, followupId: clinic.seeded.ids.cancelledFollowup, kind: 'plan', sourceVersion: 1, payload: { contracts: [{ sourceObjectKey: inJson }] } });
@@ -68,6 +68,28 @@ integration('órfãos do storage: o que não apaga', () => {
     expect(result).toMatchObject({ orphans: 1, deleted: 1, unrecognized: 1 });
     expect(await exists(keys)).toEqual(keys.map((key) => key !== orphan));
   }, 60_000);
+
+  it('nas chaves em pastas, só o uuid final diz se o arquivo é citado: os ids do caminho não contam', async () => {
+    const { tenantId } = clinic;
+    const [{ patientId }] = await getDatabase().select({ patientId: followups.patientId }).from(followups).where(eq(followups.tenantId, tenantId)).limit(1) as [{ patientId: string }];
+    // Clínica, paciente e pessoa que o banco cita, com um arquivo que ele não cita: órfão.
+    const loose = [
+      await put(storageModule.newObjectKey({ tenantId, kind: 'logo' })),
+      await put(storageModule.newObjectKey({ tenantId, patientId, kind: 'anexos' })),
+      await put(storageModule.newObjectKey({ userId: clinic.actor.userId, kind: 'foto' })),
+    ];
+    // Ids de caminho que o banco nunca viu, com um arquivo que ele cita: fica.
+    const cited = await put(storageModule.newObjectKey({ tenantId: randomUUID(), patientId: randomUUID(), kind: 'contratos' }));
+    await getDatabase().update(tenants).set({ logoObjectKey: cited }).where(eq(tenants.id, tenantId));
+    // Formatos que o sistema não gera nunca são apagados, mesmo parecidos.
+    const unknown = [
+      await put(`${tenantId}_${randomUUID()}`), await put(`user_${clinic.actor.userId}_${randomUUID()}`),
+      await put(`clinicas/${tenantId}/outra/${randomUUID()}`), await put(`clinicas/${tenantId}/pacientes/${patientId}/logo/${randomUUID()}`),
+    ];
+    const result = await storageOrphans({ now: later(), only: only([...loose, cited, ...unknown]) });
+    expect(result).toMatchObject({ orphans: 3, referenced: 1, unrecognized: 4 });
+    expect(result.keys.sort()).toEqual([...loose].sort());
+  });
 
   it('não apaga sem o nome do bucket', async () => {
     const orphan = await put();

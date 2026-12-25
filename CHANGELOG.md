@@ -21,6 +21,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Encerramento de clínica pela CLI (`manage tenant close`, `export`, `deliver`, `closure` e `reopen`): bloqueia a clínica com carência de 60 dias, gera o pacote com os dados de todos os pacientes e da clínica, numa pasta que abre sem internet e com manifesto de SHA-256, e registra a confirmação de entrega. Veja o [runbook](docs/runbooks/encerramento-de-clinica.md).
 - Apagamento de clínica encerrada (`manage tenant erase`), só num terminal, digitando o nome dela e `APAGAR`: exige os 60 dias e a confirmação de entrega, apaga os arquivos e depois o banco numa transação só, mantém intactas as outras clínicas e as contas que são de mais de uma, e devolve um recibo sem dado de paciente. Repetir o comando retoma de onde parou.
 - Limpeza de arquivos sem referência no banco (`manage storage orphans`): lista e, com `--delete` e o nome do bucket digitado, apaga os que têm mais de 24 horas.
+- Listagem do storage (`manage storage list [--tenant <id>]`): cada arquivo com tipo, clínica, paciente ou usuário, data, tamanho e chave. Só leitura.
 
 - Tela Recepção: quem aguarda e há quanto tempo, quem falta chegar, receber na própria linha, com troco no dinheiro, e o caixa do dia.
 - Páginas de Privacidade e de Termos, com links no login, no cadastro, no convite e na landing. Aberta pelo link de uma clínica, a política mostra os dados do cadastro dela.
@@ -39,7 +40,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - **Agendar ou remarcar sobre outro horário do mesmo profissional, ou sobre um bloqueio, passa a ser recusado** (409) até ser marcado como encaixe. Os sobrepostos que já existiam continuam abrindo e podendo ser concluídos.
 - **Combo fora da vigência não abre mais acompanhamento**, direto ou por evento (409), com a mesma regra de dia civil do orçamento; no evento, o dia do fim agora vale inteiro. Orçamento já enviado ou aceito continua abrindo. O novo acompanhamento e o orçamento deixam de oferecer esse combo e dizem as datas dele.
 - O pagamento feito ao confirmar um atendimento fica ligado ao agendamento, e a agenda devolve o que já entrou nos agendamentos em aberto.
-- Os arquivos novos no storage levam o dono na chave (`<clínica>_<uuid>` ou `user_<usuário>_<uuid>`). Os antigos continuam valendo.
+- Os arquivos novos no storage ficam em pastas por clínica, paciente ou usuário e por tipo, só com IDs na chave (ADR 0027; a migration 0064 ajusta os CHECKs). Os antigos continuam onde estão e valendo.
 - O painel e `reactivate-tenant` recusam desbloquear clínica com encerramento aberto.
 
 ### Corrigido

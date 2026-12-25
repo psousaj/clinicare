@@ -321,7 +321,9 @@ export async function materializeAppliedDocumentResult(tenantId: string, followu
       if (existing.legacyUnsupported) throw invalid('O documento legado não pode ser materializado; migre-o com uma operação verificada.');
       return { existingId: existing.id };
     }
-    const destinationKey = newObjectKey({ tenantId });
+    const [owner] = await tx.select({ patientId: followups.patientId }).from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, lockedContract.followupId)));
+    if (!owner) throw invalid('Contrato aplicado não encontrado.', 404);
+    const destinationKey = newObjectKey({ tenantId, patientId: owner.patientId, kind: 'contratos' });
     const jobResult = await tx.insert(documentCleanupJobs).values({ tenantId, objectKeys: [destinationKey], status: 'reserved', reservationExpiresAt: cleanupLease() }).returning() as any;
     const job = jobResult[0];
     return { lockedContract, destinationKey, jobId: job.id };

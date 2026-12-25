@@ -8,15 +8,12 @@ import { sql } from 'drizzle-orm';
 import { getDatabase } from '@clinicare/db';
 import { ClosureError } from './clinic-closure';
 import { logger } from './logger';
-import { bucket, deleteObject, listObjects, ORPHAN_MIN_AGE_MS } from './storage';
+import { bucket, deleteObject, listObjects, ORPHAN_MIN_AGE_MS, parseObjectKey } from './storage';
 
 /** As referências são relidas antes de cada lote. */
 const LOT = 100;
 const PARALLEL = 10;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-/** `<uuid>` (antes da 2.1), `<clínica>_<uuid>` ou `user_<pessoa>_<uuid>`. */
-const KEY = new RegExp(`^(?:${UUID}_|user_[\\w-]+_)?(${UUID})$`, 'i');
-
 export type OrphanPreview = { bucket: string; objects: number; referenced: number; recent: number; unrecognized: number; orphans: number; bytes: number };
 
 /**
@@ -43,7 +40,8 @@ async function referencedIds() {
   return found;
 }
 
-const randomPart = (key: string) => KEY.exec(key)?.[1]?.toLowerCase();
+/** Só o UUID final identifica o arquivo: o da clínica e o do paciente, no caminho, estão no banco de qualquer jeito. */
+const randomPart = (key: string) => parseObjectKey(key)?.id;
 
 /** `only` restringe a varredura; só os testes usam, para não tocar no que não criaram. */
 export async function scanBucket({ now = new Date(), only }: { now?: Date; only?: (key: string) => boolean } = {}) {

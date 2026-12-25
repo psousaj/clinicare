@@ -239,10 +239,10 @@ integration('logo da clínica e foto da pessoa com PostgreSQL e storage', () => 
     const first = await request(owner.headers, 'PUT', '/api/clinic/logo', png());
     const firstKey = (await logoKey(owner.tenantId))!;
     expect(JSON.stringify(first.body)).not.toContain(firstKey);
-    expect(ownsObjectKey({ tenantId: owner.tenantId }, firstKey)).toBe(true);
+    expect(ownsObjectKey({ tenantId: owner.tenantId, kind: 'logo' }, firstKey)).toBe(true);
     expect((await request(owner.headers, 'PUT', '/api/auth/me/photo', png())).status).toBe(200);
     // A foto é da pessoa, que pode estar em mais de uma clínica.
-    expect(ownsObjectKey({ userId: owner.userId }, await photoKey(owner.userId))).toBe(true);
+    expect(ownsObjectKey({ userId: owner.userId, kind: 'foto' }, await photoKey(owner.userId))).toBe(true);
 
     const read = await request(owner.headers, 'GET', first.body.logoUrl);
     expect(read.status).toBe(200);

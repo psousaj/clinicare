@@ -328,10 +328,10 @@ export async function previewSignature(token: string, input: unknown, actor?: Cl
     if (current.document.id !== prepared.documentId || current.revision.id !== prepared.baseRevisionId) {
       throw staleDocumentRevision(current.revision);
     }
-    return { tenantId: found.participant.tenantId, participantId: found.participant.id, key: current.revision.objectKey, hash: current.revision.contentHash, size: current.revision.contentSize };
+    return { tenantId: found.participant.tenantId, patientId: found.followup.patientId as string, participantId: found.participant.id, key: current.revision.objectKey, hash: current.revision.contentHash, size: current.revision.contentSize };
   });
   const candidate = await createIncrementalSignaturePdf(await readDocumentBytes(document), png, prepared.placement);
-  const candidateKey = newObjectKey({ tenantId: document.tenantId });
+  const candidateKey = newObjectKey({ tenantId: document.tenantId, patientId: document.patientId, kind: 'contratos-assinados' });
   await uploadObjectBytes(candidateKey, candidate.bytes);
   let existingPreview: PersistedSignaturePreview | null = null;
   try {
@@ -416,13 +416,13 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
     } else {
       const baseBytes = await readDocumentBytes({ key: document.revision.objectKey, hash: document.revision.contentHash, size: document.revision.contentSize });
       const candidate = await createIncrementalSignaturePdf(baseBytes, png, prepared.placement);
-      candidateKey = newObjectKey({ tenantId: context.participant.tenantId });
+      candidateKey = newObjectKey({ tenantId: context.participant.tenantId, patientId: context.followup.patientId, kind: 'contratos-assinados' });
       candidateHash = candidate.hash;
       candidateSize = candidate.size;
       await uploadObjectBytes(candidateKey, candidate.bytes);
       try { await verifyObjectBytes(candidateKey, candidateHash, candidateSize); } catch (error) { await deleteObject(candidateKey).catch(() => undefined); throw error; }
     }
-    const imageKey = newObjectKey({ tenantId: context.participant.tenantId });
+    const imageKey = newObjectKey({ tenantId: context.participant.tenantId, patientId: context.followup.patientId, kind: 'assinaturas' });
     await uploadObjectBytes(imageKey, png, 'image/png');
     try { await verifyObjectBytes(imageKey, signatureImageHash, png.byteLength); } catch (error) { await deleteObject(imageKey).catch(() => undefined); throw error; }
     let operation;
@@ -835,7 +835,7 @@ export async function importExternalReturn(access: string, input: unknown, actor
     if (attempt.lifecycleStatus !== 'reserved') throw invalid('A tentativa externa já recebeu um retorno.', 409);
     return {
       replay: false as const,
-      tenantId: found.participant.tenantId, participantId: found.participant.id, role: found.participant.role,
+      tenantId: found.participant.tenantId, patientId: found.followup.patientId as string, participantId: found.participant.id, role: found.participant.role,
       attemptId: attempt.id, documentId: attempt.documentId, baseRevisionId: attempt.baseRevisionId,
       exportRef: { key: attempt.exportObjectKey, hash: attempt.exportHash, size: attempt.exportSize },
       contractId: found.contract.id,
@@ -858,7 +858,7 @@ export async function importExternalReturn(access: string, input: unknown, actor
     trustedRootPems: await externalTrustedRoots(),
     expected,
   });
-  const objectKey = newObjectKey({ tenantId: prepared.tenantId });
+  const objectKey = newObjectKey({ tenantId: prepared.tenantId, patientId: prepared.patientId, kind: 'contratos-assinados' });
   await uploadObjectBytes(objectKey, pdfBytes, 'application/pdf');
   try {
     await verifyObjectBytes(objectKey, importHash, pdfBytes.byteLength);

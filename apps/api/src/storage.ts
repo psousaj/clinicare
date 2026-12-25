@@ -10,19 +10,85 @@ const configuredAccessKeyId = config.provider === 'ministack' ? process.env.MINI
 const configuredSecretAccessKey = config.provider === 'ministack' ? process.env.MINISTACK_SECRET_ACCESS_KEY?.trim() : secretAccessKey;
 export const bucket = config.bucket;
 export const storage = config.endpoint && configuredAccessKeyId && configuredSecretAccessKey && bucket ? new S3Client({ region: config.region, endpoint: config.endpoint, forcePathStyle: config.forcePathStyle, credentials: { accessKeyId: configuredAccessKeyId, secretAccessKey: configuredSecretAccessKey } }) : null;
+export const CLINIC_FILE_KINDS = ['logo', 'site', 'modelos-de-contrato'] as const;
+export const PATIENT_FILE_KINDS = ['contratos', 'contratos-assinados', 'assinaturas', 'fotos-de-atendimento', 'anexos'] as const;
+export type ClinicFileKind = (typeof CLINIC_FILE_KINDS)[number];
+export type PatientFileKind = (typeof PATIENT_FILE_KINDS)[number];
+export type FileKind = ClinicFileKind | PatientFileKind | 'foto';
+
 /**
- * Dono do objeto, escrito no começo da chave: a clínica ou, na foto de perfil, a pessoa (que pode estar em mais de uma
- * clínica). As chaves anteriores são só um UUID: continuam sendo lidas e limpas, mas não dizem de quem são.
+ * De quem é o objeto e o que ele é: a chave é o caminho disso no bucket (ADR 0027). Só IDs, nunca nome, CPF ou
+ * telefone, porque a chave aparece em URL assinada e em log.
+ *
+ *   clinicas/<tenantId>/clinica/<tipo>/<uuid>
+ *   clinicas/<tenantId>/pacientes/<patientId>/<tipo>/<uuid>
+ *   usuarios/<userId>/foto/<uuid>
+ *
+ * As chaves da 2.0 são só um UUID: continuam sendo lidas e limpas, mas não dizem de quem são nem o que são.
  */
-export type ObjectOwner = { tenantId: string } | { userId: string };
-/** Também é o prefixo que lista tudo o que o dono tem no bucket. */
-export const objectKeyPrefix = (owner: ObjectOwner) => ('tenantId' in owner ? `${owner.tenantId}_` : `user_${owner.userId}_`);
-export const newObjectKey = (owner: ObjectOwner) => `${objectKeyPrefix(owner)}${randomUUID()}`;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type ObjectOwner =
+  | { tenantId: string; kind: ClinicFileKind; patientId?: never; userId?: never }
+  | { tenantId: string; patientId: string; kind: PatientFileKind; userId?: never }
+  | { userId: string; kind: 'foto'; tenantId?: never; patientId?: never };
+
+const ID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+const USER = '[\\w-]+';
+const ONLY_ID = new RegExp(`^${ID}$`);
+const ONLY_USER = new RegExp(`^${USER}$`);
+/**
+ * Os caminhos de `is_object_key` (migration 0064), com diferenças: aqui os UUIDs também são lidos em maiúsculas e o banco
+ * só aceita minúsculas (o sistema só gera minúsculas); sem barra, o banco aceita qualquer texto sem `:`, e aqui só o UUID.
+ */
+const KEY = new RegExp(`^(?:(?:clinicas/(${ID})/(?:clinica/(${CLINIC_FILE_KINDS.join('|')})|pacientes/(${ID})/(${PATIENT_FILE_KINDS.join('|')}))|usuarios/(${USER})/(foto))/)?(${ID})$`);
+
+/** Um id fora do formato nunca vira pedaço de caminho: viraria outra pasta, ou a raiz de um apagamento. */
+function segment(value: string, format: RegExp) {
+  if (typeof value !== 'string' || !format.test(value)) throw new Error('Id inválido para a chave do storage.');
+  return value;
+}
+const id = (value: string) => segment(value, ONLY_ID).toLowerCase();
+
+/** Onde começa tudo o que é da clínica, ou da pessoa. A barra no fim não deixa um id alcançar outro que comece igual. */
+export const objectKeyPrefix = (owner: { tenantId: string } | { userId: string }) =>
+  'tenantId' in owner ? `clinicas/${id(owner.tenantId)}/` : `usuarios/${segment(owner.userId, ONLY_USER)}/`;
+
+function folderOf(owner: ObjectOwner) {
+  if (owner.kind === 'foto') return `${objectKeyPrefix({ userId: owner.userId })}foto/`;
+  const clinic = objectKeyPrefix({ tenantId: owner.tenantId });
+  return (CLINIC_FILE_KINDS as readonly string[]).includes(owner.kind) ? `${clinic}clinica/${owner.kind}/` : `${clinic}pacientes/${id(owner.patientId!)}/${owner.kind}/`;
+}
+
+export const newObjectKey = (owner: ObjectOwner) => `${folderOf(owner)}${randomUUID()}`;
+
+/** A chave é exatamente desta pasta? Outro dono, outro tipo ou qualquer coisa a mais no caminho não passam. */
 export const ownsObjectKey = (owner: ObjectOwner, key: unknown): key is string => {
-  const prefix = objectKeyPrefix(owner);
-  return typeof key === 'string' && key.startsWith(prefix) && UUID.test(key.slice(prefix.length));
+  const folder = folderOf(owner);
+  return typeof key === 'string' && key.startsWith(folder) && ONLY_ID.test(key.slice(folder.length));
 };
+
+export type ParsedObjectKey = {
+  /** O UUID final, o único pedaço que identifica o arquivo. */
+  id: string;
+  /** Nulos na chave antiga. */
+  kind: FileKind | null;
+  tenantId: string | null;
+  patientId: string | null;
+  userId: string | null;
+};
+
+/** O que o caminho diz. `null` para o que o sistema não gera. */
+export function parseObjectKey(key: unknown): ParsedObjectKey | null {
+  const match = typeof key === 'string' ? KEY.exec(key) : null;
+  if (!match) return null;
+  const [, tenantId, clinicKind, patientId, patientKind, userId, userKind, file] = match;
+  return {
+    id: file!.toLowerCase(),
+    kind: (clinicKind ?? patientKind ?? userKind ?? null) as FileKind | null,
+    tenantId: tenantId?.toLowerCase() ?? null,
+    patientId: patientId?.toLowerCase() ?? null,
+    userId: userId ?? null,
+  };
+}
 
 /** A limpeza de órfãos (ADR 0027) só leva o que tem mais que isto: um envio existe antes da linha que o cita. */
 export const ORPHAN_MIN_AGE_MS = 24 * 3_600_000;

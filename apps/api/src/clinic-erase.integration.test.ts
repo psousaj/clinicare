@@ -133,7 +133,7 @@ integration('apagar uma clínica: o que não apaga', () => {
     await refuses(clinic, 'OBJECT_SHARED', () => erase(clinic));
     await db.update(authUsers).set({ photoObjectKey: null }).where(eq(authUsers.id, neighbor.actor.userId));
     // Objeto que só está no prefixo da clínica, citado pela fila de outra (lista em jsonb).
-    const loose = storageModule.newObjectKey({ tenantId: clinic.tenantId });
+    const loose = storageModule.newObjectKey({ tenantId: clinic.tenantId, kind: 'site' });
     await storageModule.uploadObjectBytes(loose, new Uint8Array([1]));
     const [job] = await db.insert(documentCleanupJobs).values({ tenantId: neighbor.tenantId, objectKeys: [loose], status: 'pending' }).returning({ id: documentCleanupJobs.id });
     await refuses(clinic, 'OBJECT_SHARED', () => erase(clinic));
@@ -219,7 +219,7 @@ const put = async (key: string) => {
 
 async function member(tenantIds_: string[], name: string, id: string = randomUUID()) {
   const db = getDatabase();
-  const photo = await put(storageModule.newObjectKey({ userId: id }));
+  const photo = await put(storageModule.newObjectKey({ userId: id, kind: 'foto' }));
   await db.insert(authUsers).values({ id, name, email: `integration-${randomUUID()}@example.test`, emailVerified: true, photoObjectKey: photo });
   await db.insert(authAccounts).values({ id: randomUUID(), accountId: id, providerId: 'credential', userId: id, password: 'hash-de-teste' });
   await db.insert(authSessions).values({ id: randomUUID(), userId: id, token: randomUUID(), expiresAt: new Date(Date.now() + 3_600_000) });
@@ -301,8 +301,9 @@ integration('apagar uma clínica: o que apaga', () => {
     const similar = await member([neighbor.tenantId], 'Id parecido', `${exclusive.id}_2`);
     await db.insert(authVerifications).values({ id: randomUUID(), identifier: `clinic-invitation-tenant:${tenantId}`, value: '1', expiresAt: new Date(Date.now() + 3_600_000) });
     // Envios abandonados: um no prefixo da clínica e um no da conta que sai.
-    const abandoned = await put(storageModule.newObjectKey({ tenantId }));
-    const abandonedPhoto = await put(storageModule.newObjectKey({ userId: exclusive.id }));
+    // O de paciente fica fundo no caminho; o prefixo da clínica tem de alcançá-lo.
+    const abandoned = await put(storageModule.newObjectKey({ tenantId, patientId: randomUUID(), kind: 'anexos' }));
+    const abandonedPhoto = await put(storageModule.newObjectKey({ userId: exclusive.id, kind: 'foto' }));
     const [site] = await db.select().from(clinicSites).where(eq(clinicSites.tenantId, tenantId));
     await db.insert(clinicSiteSlugs).values({ slug: `nunca-no-ar-${tenantId.slice(0, 8)}`, tenantId });
 
@@ -329,7 +330,7 @@ integration('apagar uma clínica: o que apaga', () => {
     const bucketAfter = new Set(await keysUnder());
     expect(ownKeys.filter((key) => bucketAfter.has(key))).toEqual([]);
     expect(bucketBefore.filter((key) => !bucketAfter.has(key)).filter((key) => !ownKeys.includes(key))).toEqual([]);
-    expect(await keysUnder(`${tenantId}_`)).toEqual([]);
+    expect(await keysUnder(`clinicas/${tenantId}/`)).toEqual([]);
     for (const key of [both.photo, cited.photo, similar.photo]) expect(bucketAfter.has(key)).toBe(true);
     expect(bucketAfter.has(abandoned)).toBe(false);
 
@@ -501,7 +502,7 @@ integration('apagar uma clínica: o que apaga', () => {
 
   it('relata no recibo o que aparecer no prefixo depois do banco, e a limpeza de órfãos o leva', async () => {
     const clinic = await clinicOf('envio-tardio');
-    const late = storageModule.newObjectKey({ tenantId: clinic.tenantId });
+    const late = storageModule.newObjectKey({ tenantId: clinic.tenantId, patientId: randomUUID(), kind: 'fotos-de-atendimento' });
     const real = storageModule.listObjects;
     let sent = false;
     // Um envio com URL assinada antes do encerramento que só chega depois de o banco ter sido apagado.
@@ -525,7 +526,7 @@ integration('apagar uma clínica: o que apaga', () => {
   it('a conta que ganha outro vínculo durante o storage fica, com a foto e os envios dela', async () => {
     const clinic = await clinicOf('vinculo-no-meio');
     const joining = await member([clinic.tenantId], 'Entra na outra');
-    const upload = await put(storageModule.newObjectKey({ userId: joining.id }));
+    const upload = await put(storageModule.newObjectKey({ userId: joining.id, kind: 'foto' }));
     const real = storageModule.deleteObject;
     let joined = false;
     const spy = spyOn(storageModule, 'deleteObject').mockImplementation(async (key) => {
@@ -561,7 +562,7 @@ integration('apagar uma clínica: o que apaga', () => {
     }
     expect(receipt).toMatchObject({ state: 'apagada', leftoverAccountObjects: [leaving.photo] });
     expect(await accountRows(leaving.id)).toEqual(GONE);
-    expect(await keysUnder(`user_${leaving.id}_`)).toEqual([leaving.photo]);
+    expect(await keysUnder(`usuarios/${leaving.id}/`)).toEqual([leaving.photo]);
     await storageModule.deleteObject(leaving.photo);
   }, 60_000);
 

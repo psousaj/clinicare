@@ -162,14 +162,17 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
     expect(new PizZip(materializedDocx).file('word/document.xml')!.asText()).not.toContain('{patient.name}');
     // Todo objeto novo leva o dono no nome: rascunho, fonte publicada, DOCX e PDF gerados e o documento aplicado.
     const generated = (await getDatabase().select().from(appliedDocuments).where(eq(appliedDocuments.tenantId, clinic.tenantId)))[0]!;
-    for (const key of [uploadIntent.objectKey, publishedVersion.sourceDocxObjectKey, applied!.materializedDocxObjectKey, applied!.renderedPdfObjectKey, generated.originalObjectKey]) {
-      expect(ownsObjectKey({ tenantId: clinic.tenantId }, key)).toBe(true);
+    const template = { tenantId: clinic.tenantId, kind: 'modelos-de-contrato' } as const;
+    for (const key of [uploadIntent.objectKey, publishedVersion.sourceDocxObjectKey]) expect(ownsObjectKey(template, key)).toBe(true);
+    const appliedKind = { tenantId: clinic.tenantId, patientId: patient.id, kind: 'contratos' } as const;
+    for (const key of [applied!.materializedDocxObjectKey, applied!.renderedPdfObjectKey, generated.originalObjectKey]) {
+      expect(ownsObjectKey(appliedKind, key)).toBe(true);
     }
     expect((await app.request(`/api/contracts/${model.id}/versions/rendered-pdf/presign`, {
       method: 'POST', headers: standardHeaders, body: JSON.stringify({ contentType: 'application/pdf', contentHash: 'a'.repeat(64), size: 10 }),
     })).status).toBe(201);
     const [intent] = await getDatabase().select().from(contractVersionPdfUploadIntents).where(eq(contractVersionPdfUploadIntents.tenantId, clinic.tenantId));
-    expect(ownsObjectKey({ tenantId: clinic.tenantId }, intent!.objectKey)).toBe(true);
+    expect(ownsObjectKey(template, intent!.objectKey)).toBe(true);
 
     await getDatabase().update(clinicSubscriptions).set({ status: 'paused' }).where(eq(clinicSubscriptions.tenantId, clinic.tenantId));
     const document = (await getDatabase().select().from(appliedDocuments).where(eq(appliedDocuments.tenantId, clinic.tenantId)))[0]!;
@@ -206,7 +209,11 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
       method: 'PUT', headers: standardHeaders,
       body: JSON.stringify({ objectKey, contentType: DOCX, contentHash: replacementHash, size: replacement.byteLength }),
     });
-    const outsiders = [newObjectKey({ tenantId: crypto.randomUUID() }), crypto.randomUUID()];
+    // Nem de outra clínica, nem a antiga sem dono, nem as desta clínica que não são modelo: de paciente ou do site.
+    const outsiders = [
+      newObjectKey({ tenantId: crypto.randomUUID(), kind: 'modelos-de-contrato' }), crypto.randomUUID(),
+      newObjectKey({ tenantId: clinic.tenantId, patientId: patient.id, kind: 'contratos' }), newObjectKey({ tenantId: clinic.tenantId, kind: 'site' }),
+    ];
     for (const objectKey of outsiders) {
       await uploadObjectBytesForDocument(objectKey, replacement);
       expect((await saveDraft(objectKey)).status).toBe(400);
@@ -223,7 +230,7 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
 
     // Um envio parado há mais de um dia já pode ter sido levado pela limpeza de órfãos: não vira rascunho. O que o
     // rascunho já usa, por mais antigo, pode ser salvo de novo.
-    const stale = newObjectKey({ tenantId: clinic.tenantId });
+    const stale = newObjectKey({ tenantId: clinic.tenantId, kind: 'modelos-de-contrato' });
     await uploadObjectBytesForDocument(stale, replacement);
     const realHead = storageModule.headObject;
     const aged = spyOn(storageModule, 'headObject').mockImplementation(async (key) => ({ ...(await realHead(key)), LastModified: new Date(Date.now() - 25 * 3_600_000) }));

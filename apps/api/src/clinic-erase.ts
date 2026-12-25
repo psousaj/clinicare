@@ -10,7 +10,7 @@ import { authAccounts, authSessions, authUsers, authVerifications, clinicClosure
 import { assertTenantId, ClosureError, clinicPeople, closureBlockers, lockClosure, notClosed, notFound, operatorId } from './clinic-closure';
 import { CLINIC_TABLES, eraseOrder, objectKeysOf, readClinicSchema, type ClinicSchema } from './clinic-data-map';
 import { logger } from './logger';
-import { deleteObject, listObjects, objectKeyPrefix, ownsObjectKey } from './storage';
+import { deleteObject, listObjects, objectKeyPrefix, parseObjectKey } from './storage';
 import { scanBucket } from './storage-orphans';
 
 type Database = ReturnType<typeof getDatabase>;
@@ -78,9 +78,8 @@ async function accountKeys(tx: Transaction, schema: ClinicSchema, users: string[
   for (const { column } of schema.objectKeyColumns.filter(({ table }) => table === 'user')) {
     for (const { key } of await rowsOf<{ key: string | null }>(tx, sql`select ${sql.identifier(column)} as key from "user" where id in ${idList(users)}`)) if (key) keys.add(key);
   }
-  // O id de uma conta pode ser começo do de outra: só entra a chave exatamente no formato dela.
   for (const userId of users) {
-    for await (const object of listObjects(objectKeyPrefix({ userId }))) if (ownsObjectKey({ userId }, object.key)) keys.add(object.key);
+    for await (const object of listObjects(objectKeyPrefix({ userId }))) keys.add(object.key);
   }
   return keys;
 }
@@ -128,7 +127,7 @@ async function inspect(tx: Transaction, tenantId: string, acceptMissingFiles: bo
   const keys = new Set([...own, ...accounts]);
   await assertNotShared(tx, tenantId, schema, users, keys);
   // O que é de conta fica: quem decide quais contas saem é a transação final.
-  const beforeAccounts = new Set([...own].filter((key) => !accounts.has(key) && !key.startsWith('user_')));
+  const beforeAccounts = new Set([...own].filter((key) => !accounts.has(key) && !parseObjectKey(key)?.userId));
   const rows: Record<string, number> = {};
   for (const table of order) {
     const [{ total }] = await rowsOf<{ total: number }>(tx, sql`select count(*)::int as total from ${sql.identifier(table)} where tenant_id = ${tenantId}`) as [{ total: number }];

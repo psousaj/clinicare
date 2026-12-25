@@ -5,6 +5,7 @@ import { createClinicAdministrator, createTenant, listAdministrators, listTenant
 import { ClosureError, closeClinic, closureStatus, recordDelivery, reopenClinic } from './clinic-closure';
 import { exportClinic } from './clinic-export';
 import { ERASE_WORD, eraseClinic, unreferencedInBucket, type ErasePreview } from './clinic-erase';
+import { formatStorageRow, listStorage } from './storage-list';
 import { storageOrphans, type OrphanPreview } from './storage-orphans';
 
 // CLI administrativo avulso — roda dentro do container (dist) ou no host:
@@ -125,6 +126,10 @@ Encerramento de clínica (ADR 0027); --operator é o e-mail de um administrador 
     apaga a clínica; só em terminal interativo, digitando o nome dela e APAGAR
   --request e --reference ficam guardados depois do apagamento: não cite pacientes neles
 
+Arquivos do bucket, com tipo, clínica e paciente ou usuário (só leitura; a saída tem nome de paciente):
+  manage storage list [--tenant <id>]
+    --tenant mostra só o que é da clínica: foto de perfil e arquivo sem dono conhecido ficam de fora
+
 Arquivos sem referência no banco, com mais de 24 horas:
   manage storage orphans [--delete]
     sem --delete só lista; com ele, pede o nome do bucket (terminal interativo)
@@ -155,6 +160,16 @@ export async function runManage(rawArgs: string[]) {
       console.log(JSON.stringify(receipt));
       return { tenantId, unreferencedObjectsInBucket: await unreferencedInBucket(tenantId) };
     }
+  }
+  if (group === 'storage' && action === 'list') {
+    // Um filtro ignorado viraria, calado, a listagem de todas as clínicas: só passa `--tenant <id>`.
+    const tenantId = options.get('tenant') ?? options.get('tenant-id');
+    if (tenantId === '' || flags.has('tenant') || flags.has('tenant-id')) throw new Error('Informe o id da clínica depois de --tenant.');
+    const unknown = [...flags, ...options.keys()].find((name) => name !== 'tenant' && name !== 'tenant-id');
+    if (unknown !== undefined) throw new Error(`Opção inválida: --${unknown}. Use: manage storage list [--tenant <id>].`);
+    const { rows, ...summary } = await listStorage(tenantId);
+    for (const row of rows) console.log(formatStorageRow(row));
+    return summary;
   }
   if (group === 'storage' && action === 'orphans') {
     const remove = flags.has('delete');

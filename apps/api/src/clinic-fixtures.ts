@@ -1,6 +1,6 @@
 /**
  * Uma clínica com um registro em cada seção, usada pela exportação do paciente e pelos testes do encerramento. Só para
- * teste: os objetos são gravados com chaves sem dono, como as anteriores à 2.1.
+ * teste: parte dos objetos vai na pasta do dono, como na 2.1, e parte só com o uuid, como os da 2.0.
  */
 import { expect } from 'bun:test';
 import { LEGAL_VERSION } from '@clinicare/config/legal';
@@ -44,9 +44,9 @@ export const protect = <Column extends string>(tenantId: string, table: string, 
     Record<`${Column}Ciphertext` | `${Column}Nonce`, string> & Record<`${Column}KeyVersion`, number>;
 };
 
-/** Grava no storage real e devolve a chave opaca. */
-export async function store(bytes: Uint8Array, contentType = 'application/octet-stream') {
-  const key = randomUUID();
+/** Grava no storage real e devolve a chave: na pasta do dono, ou, sem ele, só o uuid, como na 2.0. */
+export async function store(bytes: Uint8Array, contentType = 'application/octet-stream', owner?: storageModule.ObjectOwner) {
+  const key = owner ? storageModule.newObjectKey(owner) : randomUUID();
   await storageModule.uploadObjectBytes(key, bytes, contentType);
   return key;
 }
@@ -136,7 +136,9 @@ export async function seedFull(tenantId: string, patientId: string, professional
   const photos = {
     before: png(), after: jpeg(), during: webp(), large: png(16, 16, 2_100_000),
   };
-  const photoKeys = { before: await store(photos.before), after: await store(photos.after), during: await store(photos.during), large: await store(photos.large), deleted: await store(png(8, 8)) };
+  const own = <Kind extends storageModule.PatientFileKind>(kind: Kind) => ({ tenantId, patientId, kind });
+  const photo = own('fotos-de-atendimento');
+  const photoKeys = { before: await store(photos.before, undefined, photo), after: await store(photos.after), during: await store(photos.during, undefined, photo), large: await store(photos.large), deleted: await store(png(8, 8)) };
   const photoId = randomUUID();
   await db.insert(attendancePhotos).values([
     { id: photoId, tenantId, attendanceId: ids.attendance, objectKey: photoKeys.before, phase: 'before', createdAt: at('2026-03-10T17:10:00Z'), ...protect(tenantId, 'attendance_photos', photoId, 'notes', `Foto de entrada ${tag}`) },
@@ -165,7 +167,7 @@ export async function seedFull(tenantId: string, patientId: string, professional
   await db.insert(paymentRelations).values({ tenantId, paymentId: ids.deletedPayment, relatedPaymentId: ids.payment, relationType: 'refund' });
 
   const original = pdf(`original ${tag}`), signed = pdf(`assinado ${tag}`);
-  const originalKey = await store(original, 'application/pdf'), signedKey = await store(signed, 'application/pdf');
+  const originalKey = await store(original, 'application/pdf', own('contratos')), signedKey = await store(signed, 'application/pdf', own('contratos-assinados'));
   await db.insert(contracts).values({ id: ids.contract, tenantId, title: `Termo de Consentimento ${tag}`, kind: 'standard' });
   await db.insert(contractVersions).values({ tenantId, contractId: ids.contract, version: 1, content: 'Modelo' });
   const context = encryptMaterializationContext(tenantId, ids.applied, {
@@ -196,8 +198,8 @@ export async function seedFull(tenantId: string, patientId: string, professional
     { tenantId, participantId: ids.representative, tokenHash: sha(`token-representative-${tag}-${patientId}`), expiresAt: at('2031-01-01T00:00:00Z') },
   ]);
   const fingerprint = (who: string) => ({ version: 'fingerprintjs-oss-5', visitorId: `visitor-${who}-${tag}-${patientId}`, attributes: { platform: `Plataforma-${who}`, timezone: 'America/Sao_Paulo', languages: [['pt-BR']], screenResolution: [1080, 2400], canvas: { geometry: `canvas-${who}-${tag}-${patientId}` } } });
-  const candidateKey = await store(signed, 'application/pdf');
-  const imageKey = await store(png(), 'image/png');
+  const candidateKey = await store(signed, 'application/pdf', own('contratos-assinados'));
+  const imageKey = await store(png(), 'image/png', own('assinaturas'));
   const operation = { tenantId, documentId: ids.document, baseRevisionId: ids.revision, candidateObjectKey: candidateKey, candidateHash: sha(signed), candidateSize: signed.byteLength, signatureImageHash: sha(`imagem-${tag}-${patientId}`), acceptanceText: `Li e aceito ${tag}`, placement: { pageIndex: 0, x: 0.1, y: 0.2, width: 0.3, height: 0.1 } };
   await db.insert(signatureOperations).values([
     { ...operation, id: ids.operation, participantId: ids.participant, signatureImageObjectKey: imageKey, idempotencyKey: `operation-${tag}-${patientId}`, requestHash: sha(`request-${tag}-${patientId}`), fingerprint: fingerprint('paciente'), fingerprintDigest: sha(`digest-${tag}-${patientId}`), observedIp: '203.0.113.7', status: 'confirmed', confirmedAt: at('2026-03-02T14:00:00Z') },
@@ -214,7 +216,7 @@ export async function seedFull(tenantId: string, patientId: string, professional
     { ...attempt, id: ids.attempt, idempotencyKey: `attempt-${tag}-${patientId}`, lifecycleStatus: 'completed' },
     { ...attempt, id: ids.rejectedAttempt, idempotencyKey: `attempt-rejected-${tag}-${patientId}`, lifecycleStatus: 'return_received' },
   ]);
-  const receipt = { tenantId, objectKey: await store(signed, 'application/pdf'), contentHash: sha(signed), contentSize: signed.byteLength };
+  const receipt = { tenantId, objectKey: await store(signed, 'application/pdf', own('contratos-assinados')), contentHash: sha(signed), contentSize: signed.byteLength };
   await db.insert(signatureExternalReceipts).values([
     { ...receipt, attemptId: ids.attempt, validationStatus: 'validated', signerIdentity: { commonName: `TITULAR ${tag}` }, certificateFingerprint: sha(`certificate-${tag}-${patientId}`) },
     { ...receipt, attemptId: ids.rejectedAttempt, validationStatus: 'invalid', signerIdentity: { commonName: 'OUTRA PESSOA QUALQUER' }, validationReport: { reason: 'signer_mismatch OUTRA PESSOA QUALQUER' } },
@@ -269,7 +271,7 @@ export async function seedFull(tenantId: string, patientId: string, professional
   };
   const sentName = protect(tenantId, 'patient_attachments', attachment, 'original_name', `laudo-${tag}.pdf`);
   await db.insert(patientAttachments).values([
-    { ...file, ...titled(attachment, `Laudo ${tag}`), attendanceId: ids.attendance, documentDate: '2026-03-12', objectKey: await store(report, 'application/pdf'), createdAt: at('2026-03-12T13:00:00Z'), originalNameCiphertext: sentName.original_nameCiphertext, originalNameNonce: sentName.original_nameNonce, originalNameKeyVersion: sentName.original_nameKeyVersion },
+    { ...file, ...titled(attachment, `Laudo ${tag}`), attendanceId: ids.attendance, documentDate: '2026-03-12', objectKey: await store(report, 'application/pdf', own('anexos')), createdAt: at('2026-03-12T13:00:00Z'), originalNameCiphertext: sentName.original_nameCiphertext, originalNameNonce: sentName.original_nameNonce, originalNameKeyVersion: sentName.original_nameKeyVersion },
     { ...file, ...titled(erased, `Exame trocado ${tag}`), objectKey: randomUUID(), createdAt: at('2026-03-13T13:00:00Z'), deletedAt: at('2026-03-14T13:00:00Z'), deletedByUserId: professionalId, deleteReasonCiphertext: gone.delete_reasonCiphertext, deleteReasonNonce: gone.delete_reasonNonce, deleteReasonKeyVersion: gone.delete_reasonKeyVersion },
   ]);
   return { ids, photos, photoKeys, original, signed, originalKey, signedKey, report };
@@ -318,8 +320,9 @@ export async function seedClinicLevel(tenantId: string, professionalId: string, 
   const { ids } = seeded;
   const at = (value: string) => new Date(value);
   const logo = png(32, 32), sitePhoto = jpeg(64, 48), draft = new TextEncoder().encode(`PK\u0003\u0004 rascunho ${tag}`), source = new TextEncoder().encode(`PK\u0003\u0004 fonte ${tag}`), rendered = pdf(`modelo ${tag}`);
-  const logoKey = await store(logo, 'image/png'), sitePhotoKey = await store(sitePhoto, 'image/jpeg');
-  const draftKey = await store(draft), sourceKey = await store(source), renderedKey = await store(rendered, 'application/pdf');
+  const template = { tenantId, kind: 'modelos-de-contrato' } as const;
+  const logoKey = await store(logo, 'image/png', { tenantId, kind: 'logo' }), sitePhotoKey = await store(sitePhoto, 'image/jpeg', { tenantId, kind: 'site' });
+  const draftKey = await store(draft, undefined, template), sourceKey = await store(source, undefined, template), renderedKey = await store(rendered, 'application/pdf');
   await db.update(tenants).set({ logoObjectKey: logoKey, cnpj: '11222333000181' }).where(eq(tenants.id, tenantId));
   await db.insert(professionals).values({ tenantId, userId: professionalId, registrationType: 'CREFITO', registrationNumber: `123-${tag}`, registrationState: 'CE' });
   const local = { model: randomUUID(), anamnesis: ids.anamnesis, combo: randomUUID(), plan: randomUUID(), planVersion: randomUUID(), event: randomUUID(), lead: randomUUID(), subscription: randomUUID() };
@@ -459,7 +462,7 @@ export async function clinicSnapshot(tenantId: string) {
   rows.account = await rowsOf(sql`select t::text as row from account t where user_id in (${members}) order by 1`);
   const userIds = ((await db.execute(members)).rows as Array<{ user_id: string }>).map((row) => row.user_id);
   const schema = await readClinicSchema();
-  const keys = new Set([...(await objectKeysOf(db, tenantId, schema, userIds)), ...(await keysUnder(`${tenantId}_`))]);
+  const keys = new Set([...(await objectKeysOf(db, tenantId, schema, userIds)), ...(await keysUnder(`clinicas/${tenantId}/`))]);
   return { rows, objects: await objectDigests(keys) };
 }
 

@@ -228,7 +228,7 @@ integration('Issue #22: Materializar Documento PDF do contrato aplicado', () => 
     let destinationKey = '';
     const spy = spyOn(storageModule, 'copyVerifiedPdfObject').mockImplementationOnce(async (...args) => {
       destinationKey = args[1];
-      expect(ownsObjectKey({ tenantId }, destinationKey)).toBe(true);
+      expect(ownsObjectKey({ tenantId, patientId: id, kind: 'contratos' }, destinationKey)).toBe(true);
       await copy(...args);
       await between({ patientId: id, destinationKey });
     });

@@ -284,7 +284,7 @@ export async function addSitePhoto(actor: ClinicSession, bytes: Uint8Array) {
   const image = cleanImage(bytes, SITE_PHOTO_MAX_SIDE);
   // Conferido antes de enviar ao storage e de novo com o site travado.
   if ((await photosOf(getDatabase(), tenantId)).length >= CLINIC_SITE_LIMITS.photos) throw photoLimit();
-  const objectKey = await storeImage({ tenantId }, image.bytes, image.info);
+  const objectKey = await storeImage({ tenantId, kind: 'site' }, image.bytes, image.info);
   try {
     await getDatabase().transaction(async (tx) => {
       await lockSite(tx, tenantId);

@@ -124,6 +124,19 @@ A cópia traz de volta o que foi apagado depois dela. Antes de reabrir o sistema
 
 Até refazer isso, **não rode `storage orphans --delete`**: o banco restaurado não conhece os arquivos enviados depois da cópia, e eles pareceriam órfãos.
 
+## Ver o que há no bucket
+
+```bash
+manage storage list                  # tudo
+manage storage list --tenant <id>    # só de uma clínica
+```
+
+Uma linha por objeto: tipo, clínica, paciente ou usuário, data, tamanho e chave. Só lê. **A saída tem nome de paciente**: não cole em chamado nem em log.
+
+- `não citado`: nenhuma coluna `*object_key` aponta para o objeto. Não quer dizer que pode apagar: quem decide isso é `storage orphans`, que também olha dentro dos JSON e a idade do arquivo.
+- `na fila de limpeza`: só a fila cita; o objeto vai ser apagado por ela.
+- Com `--tenant` ficam de fora as fotos de perfil (são da pessoa) e os arquivos antigos que nada cita (não se sabe de quem são).
+
 ## Arquivos órfãos
 
 Objetos do bucket que nada no banco cita: envios abandonados e sobras.

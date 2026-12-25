@@ -41,6 +41,9 @@ docker compose exec app manage tenant create --name "Minha Clínica"
 docker compose exec -it app manage admin create --tenant-id <id> --name "Responsável" --email admin@clinica.com
 docker compose exec app manage tenant list
 docker compose exec app manage admin list
+docker compose exec app manage storage list                  # o que há no bucket, de que tipo e de quem
+docker compose exec app manage storage list --tenant <id>    # só de uma clínica
+docker compose exec app manage storage orphans               # arquivos que nada cita
 ```
 
 O `manage` está no PATH da imagem (wrapper em `/usr/local/bin/manage` → `dist/manage.js`); dentro do container é só `manage ...`, como `cd`/`pwd`.

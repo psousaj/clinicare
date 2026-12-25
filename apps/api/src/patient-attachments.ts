@@ -199,7 +199,7 @@ export async function presignAttachment(actor: ClinicSession, patientId: string,
   if (!Number.isInteger(size) || (size as number) < 1 || (size as number) > ATTACHMENT_MAX_BYTES) throw invalid(`O arquivo deve ter até ${ATTACHMENT_MAX_BYTES / 1_000_000} MB.`);
   const { tenantId } = actor;
   const patient = await getDatabase().transaction((tx) => requireActivePatient(tx, tenantId, patientId));
-  const objectKey = newObjectKey({ tenantId });
+  const objectKey = newObjectKey({ tenantId, patientId: patient.id, kind: 'anexos' });
   const url = await uploadUrl(objectKey, contentType);
   const jobId = await reserveObject(tenantId, objectKey);
   const uploadToken = signUpload({ id: randomUUID(), tenantId, patientId: patient.id, objectKey, contentType, size: size as number, jobId, expiresAt: Date.now() + UPLOAD_TOKEN_MS });
@@ -263,7 +263,7 @@ export async function createAttachment(actor: ClinicSession, patientId: string, 
     throw error;
   }
 
-  const objectKey = newObjectKey({ tenantId });
+  const objectKey = newObjectKey({ tenantId, patientId: patient.id, kind: 'anexos' });
   const jobId = await reserveObject(tenantId, objectKey);
   let response: Awaited<ReturnType<typeof responsesOf>>[number];
   try {

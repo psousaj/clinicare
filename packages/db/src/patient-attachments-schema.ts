@@ -28,7 +28,7 @@ export const patientAttachments = pgTable('patient_attachments', {
   check('patient_attachments_category_valid', sql`${t.category} in ('exam','document','prescription','other')`),
   check('patient_attachments_content_type_valid', sql`${t.contentType} in ('application/pdf','image/jpeg','image/png','image/webp')`),
   check('patient_attachments_size_valid', sql`${t.contentSize} between 1 and 20000000`),
-  check('patient_attachments_object_key_opaque', sql`${t.objectKey} !~ '[/:]'`),
+  check('patient_attachments_object_key_opaque', sql`is_object_key(${t.objectKey})`),
   check('patient_attachments_original_name_protected', sql`(${t.originalNameCiphertext} is null and ${t.originalNameNonce} is null and ${t.originalNameKeyVersion} is null) or (${t.originalNameCiphertext} is not null and ${t.originalNameNonce} is not null and ${t.originalNameKeyVersion} is not null)`),
   check('patient_attachments_deletion_valid', sql`(${t.deletedAt} is null and ${t.deletedByUserId} is null and ${t.deleteReasonCiphertext} is null and ${t.deleteReasonNonce} is null and ${t.deleteReasonKeyVersion} is null) or (${t.deletedAt} is not null and ${t.deletedByUserId} is not null and ${t.deleteReasonCiphertext} is not null and ${t.deleteReasonNonce} is not null and ${t.deleteReasonKeyVersion} is not null)`),
   index('patient_attachments_attendance_fk_idx').on(t.tenantId, t.attendanceId).where(sql`${t.attendanceId} is not null`),

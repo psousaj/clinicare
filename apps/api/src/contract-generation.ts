@@ -95,11 +95,11 @@ export async function generateFollowupContract(tenantId: string, followupContrac
     await tx.execute(sql`select id from followup_contracts where tenant_id = ${tenantId} and id = ${followupContractId} for update`);
     const row = (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, followupContractId))))[0];
     if (!row) throw invalid('Contrato aplicado não encontrado.', 404);
-    if (row.status === 'cancelled' || row.status === 'signed' || (row.status === 'ready' && row.renderedPdfObjectKey)) return { row, skip: true };
+    if (row.status === 'cancelled' || row.status === 'signed' || (row.status === 'ready' && row.renderedPdfObjectKey)) return { row, skip: true as const };
     const followup = (await tx.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, row.followupId))))[0];
-    if (!followup || followup.status === 'cancelled') return { row, skip: true };
+    if (!followup || followup.status === 'cancelled') return { row, skip: true as const };
     await tx.update(followupContracts).set({ status: 'generating', generationError: null }).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, followupContractId)));
-    return { row, skip: false };
+    return { row, skip: false as const, patientId: followup.patientId };
   });
   if (locked.skip) return locked.row;
   let context: MaterializationContext;
@@ -117,13 +117,13 @@ export async function generateFollowupContract(tenantId: string, followupContrac
     }
     const source = await downloadObjectBytes(version.sourceDocxObjectKey);
     const rendered = renderDocx(source, context, { contexts: version.contextConfiguration, allowedPlaceholders: version.allowedPlaceholders, requiredPlaceholders: version.requiredPlaceholders });
-    const docxKey = newObjectKey({ tenantId });
+    const docxKey = newObjectKey({ tenantId, patientId: locked.patientId, kind: 'contratos' });
     generatedObjectKeys.push(docxKey);
     await uploadObjectBytes(docxKey, rendered, DOCX);
     if (!await verifyObject(docxKey, hash(rendered), rendered.byteLength, DOCX)) throw new Error('Materialized DOCX failed storage verification.');
     const converter = createLibreOfficeConverter();
     const pdf = await converter.convertDocxToPdf(rendered);
-    const pdfKey = newObjectKey({ tenantId });
+    const pdfKey = newObjectKey({ tenantId, patientId: locked.patientId, kind: 'contratos' });
     generatedObjectKeys.push(pdfKey);
     await uploadObjectBytes(pdfKey, pdf, PDF);
     if (pdf.byteLength < 5 || new TextDecoder().decode(pdf.slice(0, 5)) !== '%PDF-') throw new Error('LibreOffice returned an invalid PDF.');

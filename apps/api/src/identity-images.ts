@@ -98,7 +98,7 @@ async function swap(objectKey: string | null, write: (tx: Transaction) => Promis
 /** Troca (com `bytes`) ou remove (com `null`) a foto da própria pessoa. */
 export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
   const image = bytes && cleanImage(bytes);
-  const objectKey = image && await storeImage({ userId }, image.bytes, image.info);
+  const objectKey = image && await storeImage({ userId, kind: 'foto' }, image.bytes, image.info);
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: authUsers.photoObjectKey }).from(authUsers).where(eq(authUsers.id, userId)).for('no key update');
     await tx.update(authUsers).set({ photoObjectKey: objectKey, updatedAt: new Date() }).where(eq(authUsers.id, userId));
@@ -110,7 +110,7 @@ export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
 /** Troca ou remove a logo da clínica de quem age, com a auditoria na mesma transação. */
 export async function setClinicLogo(actor: ClinicSession, bytes: Uint8Array | null) {
   const image = bytes && cleanImage(bytes);
-  const objectKey = image && await storeImage({ tenantId: actor.tenantId }, image.bytes, image.info);
+  const objectKey = image && await storeImage({ tenantId: actor.tenantId, kind: 'logo' }, image.bytes, image.info);
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: tenants.logoObjectKey }).from(tenants).where(eq(tenants.id, actor.tenantId)).for('no key update');
     const previous = current?.objectKey ?? null;
