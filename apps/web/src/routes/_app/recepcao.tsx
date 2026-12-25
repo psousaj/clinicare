@@ -48,7 +48,7 @@ function Queue() {
           <QueueGroup items={off} now={now} onReceive={setReceiving} />
         </details>
       )}
-      {receiving && <ReceiveDialog patient={receiving.patient} onClose={() => { setReceiving(null); focusQueueItem(receiving.id); }} />}
+      {receiving && <ReceiveDialog patient={receiving.patient} appointmentId={receiving.id} onClose={() => { setReceiving(null); focusQueueItem(receiving.id); }} />}
     </div>
   );
 }

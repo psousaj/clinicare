@@ -332,55 +332,145 @@ describe('dias e horas que a grade desenha', () => {
   });
 });
 
-describe('pagamento que entrou antes de a confirmação falhar', () => {
-  const followup = (paid: boolean) => ({ id: 'f1', patientId: 'p1', offerType: 'plan', offerName: 'Plano Pele', status: 'active', priceCents: 10000, payments: paid ? [{ id: 'pg1', amountCents: 5000, method: 'pix', receivedAt: '2026-12-23T12:00:00Z' }] : [], contracts: [], anamneses: [], items: [{ id: 'fi1', procedureId: 'pr1', procedureName: 'Peeling', sessionsTotal: 2, sessionsPerformed: 0 }] });
+describe('pagamento ligado ao agendamento', () => {
+  type Paid = { id: string; amountCents: number };
+  const entry = ({ id, amountCents }: Paid) => ({ id, followupId: 'f1', amountCents, method: 'pix', receivedAt: '2026-12-23T12:00:00Z' });
+  const followup = (paid: Paid[]) => ({ id: 'f1', patientId: 'p1', offerType: 'plan', offerName: 'Plano Pele', status: 'active', priceCents: 10000, payments: paid.map(entry), contracts: [], anamneses: [], items: [{ id: 'fi1', procedureId: 'pr1', procedureName: 'Peeling', sessionsTotal: 2, sessionsPerformed: 0 }] });
   const planned = { ...appointment, items: [{ ...appointment.items[0], followupId: 'f1', followupItemId: 'fi1' }] };
-  async function payAndFail() {
-    let paid = false, failing = true;
-    const session = open('admin', {
-      'GET /api/appointments': () => [planned], 'GET /api/followups': () => [followup(paid)],
-      'POST /api/payments': () => { paid = true; return { id: 'pg1' }; },
-      'POST /api/appointments/a1/confirm': () => failing ? reply(500, { error: 'Falhou ao confirmar.' }) : planned,
+  /** Uma API de mentira que guarda os pagamentos, como a de verdade: recarregar a página é abrir de novo com o mesmo `state`. */
+  function visit(state: { paid: Paid[]; confirmFails?: boolean; listFails?: boolean }, role: ClinicRole = 'admin') {
+    return open(role, {
+      'GET /api/appointments': () => state.listFails ? reply(400, { error: 'Falhou ao ler a agenda.' }) : [{ ...planned, payments: state.paid.map(entry) }],
+      'GET /api/followups': () => [followup(state.paid)],
+      'POST /api/payments': (body) => { const { amountCents } = body as Paid, id = `pg${state.paid.length + 1}`; state.paid.push({ id, amountCents }); return { id }; },
+      'POST /api/appointments/a1/confirm': () => state.confirmFails ? reply(500, { error: 'Falhou ao confirmar.' }) : planned,
     });
-    const { user } = session;
-    await user.click(await screen.findByTitle('Marina Alves · Agendado'));
-    const dialog = await screen.findByRole('dialog', { name: 'Editar agendamento' });
-    await user.click(await within(dialog).findByRole('button', { name: 'Continuar para pagamento' }));
-    await user.type(within(dialog).getByLabelText('Valor recebido do plano'), '50');
-    await user.click(within(dialog).getByRole('button', { name: 'Registrar e confirmar atendimento' }));
-    await waitFor(() => expect(session.called('POST', '/api/appointments/a1/confirm')).toHaveLength(1));
-    return { ...session, dialog, recover: () => { failing = false; } };
   }
-  /** Só confirma: nenhum campo de valor, e o aviso no lugar. */
-  async function confirmAgain(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
-    expect((await within(dialog).findByText(/O pagamento de R\$\s50,00 já foi registrado/)).closest('p')).toHaveTextContent(/Falta só confirmar o atendimento/);
+  async function openDialog(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByTitle('Marina Alves · Agendado'));
+    return screen.findByRole('dialog', { name: 'Editar agendamento' });
+  }
+  async function pay(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, start: string, amount: string) {
+    await user.click(await within(dialog).findByRole('button', { name: start }));
+    await user.type(within(dialog).getByLabelText('Valor recebido do plano'), amount);
+    await user.click(within(dialog).getByRole('button', { name: 'Registrar e confirmar atendimento' }));
+  }
+  const entered = async (dialog: HTMLElement, amount: RegExp) => expect((await within(dialog).findByText(new RegExp(`^${amount.source} já entrou neste atendimento\\.$`))).closest('p')).toHaveTextContent(/Falta só confirmar/);
+  async function confirm(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
     expect(within(dialog).queryByLabelText('Valor recebido do plano')).not.toBeInTheDocument();
     const button = within(dialog).getByRole('button', { name: 'Confirmar atendimento' });
     await waitFor(() => expect(button).toBeEnabled());
     await user.click(button);
   }
 
-  it('tentar de novo só confirma', async () => {
-    const { user, dialog, called, recover } = await payAndFail();
-    recover();
-    await confirmAgain(user, dialog);
+  it('manda o agendamento; se a confirmação falhar, tentar de novo só confirma', async () => {
+    const state = { paid: [] as Paid[], confirmFails: true };
+    const { user, called } = visit(state);
+    const dialog = await openDialog(user);
+    await pay(user, dialog, 'Continuar para pagamento', '50');
+    await waitFor(() => expect(called('POST', '/api/appointments/a1/confirm')).toHaveLength(1));
+    expect(called('POST', '/api/payments')[0]?.body).toMatchObject({ followupId: 'f1', amountCents: 5000, appointmentId: 'a1' });
+    await entered(dialog, /R\$\s50,00/);
+    state.confirmFails = false;
+    await confirm(user, dialog);
     await waitFor(() => expect(called('POST', '/api/appointments/a1/confirm')).toHaveLength(2));
     expect(called('POST', '/api/payments')).toHaveLength(1);
-    expect(called('POST', '/api/payments')[0]?.body).not.toHaveProperty('appointmentId');
   });
 
-  it('fechar, sair da agenda e reabrir também', async () => {
-    const { user, dialog, called, recover } = await payAndFail();
-    await within(dialog).findByText(/já foi registrado/);
+  it('depois de recarregar a página, diz quanto entrou e não oferece cobrar como se nada houvesse', async () => {
+    const { user, called } = visit({ paid: [{ id: 'pg1', amountCents: 5000 }] });
+    const dialog = await openDialog(user);
+    await entered(dialog, /R\$\s50,00/);
+    expect(dialog).toHaveTextContent(/Ainda há R\$\s50,00 a receber de Plano Pele/);
+    expect(within(dialog).queryByRole('button', { name: 'Continuar para pagamento' })).not.toBeInTheDocument();
+    await confirm(user, dialog);
+    await waitFor(() => expect(called('POST', '/api/appointments/a1/confirm')).toHaveLength(1));
+    expect(called('POST', '/api/payments')).toHaveLength(0);
+  });
+
+  it('o complemento entra por escolha, e o total soma cada pagamento uma vez', async () => {
+    const state = { paid: [{ id: 'pg1', amountCents: 5000 }], confirmFails: true };
+    const { user, called } = visit(state);
+    const dialog = await openDialog(user);
+    await pay(user, dialog, 'Receber complemento', '30');
+    await waitFor(() => expect(called('POST', '/api/payments').map(({ body }) => body)).toEqual([expect.objectContaining({ amountCents: 3000, appointmentId: 'a1' })]));
+    await entered(dialog, /R\$\s80,00/);
+    expect(dialog).toHaveTextContent(/Ainda há R\$\s20,00 a receber/);
+  });
+
+  it('pagamento excluído deixa de contar', async () => {
+    const state = { paid: [{ id: 'pg1', amountCents: 5000 }] };
+    const first = visit(state);
+    await entered(await openDialog(first.user), /R\$\s50,00/);
+    cleanup();
+    state.paid = [];
+    const { user } = visit(state);
+    const dialog = await openDialog(user);
+    expect(await within(dialog).findByRole('button', { name: 'Continuar para pagamento' })).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('já entrou neste atendimento');
+  });
+
+  it('se a agenda não puder ser relida depois do pagamento, a tela ainda sabe que ele entrou', async () => {
+    const state = { paid: [] as Paid[], confirmFails: true, listFails: false };
+    const { user, called } = visit(state);
+    const dialog = await openDialog(user);
+    await user.click(await within(dialog).findByRole('button', { name: 'Continuar para pagamento' }));
+    state.listFails = true;
+    await user.type(within(dialog).getByLabelText('Valor recebido do plano'), '50');
+    await user.click(within(dialog).getByRole('button', { name: 'Registrar e confirmar atendimento' }));
+    await waitFor(() => expect(called('POST', '/api/payments')).toHaveLength(1));
+    await entered(dialog, /R\$\s50,00/);
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }));
-    await user.click(screen.getAllByRole('link', { name: 'Pacientes' })[0]!);
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Semana de agendamentos' })).not.toBeInTheDocument());
-    await user.click(screen.getAllByRole('link', { name: 'Agenda' })[0]!);
-    recover();
+    await entered(await openDialog(user), /R\$\s50,00/);
+  });
+
+  it('a recepção vê o que entrou, sem confirmar', async () => {
+    const { user } = visit({ paid: [{ id: 'pg1', amountCents: 5000 }] }, 'reception');
+    const dialog = await openDialog(user);
+    expect((await within(dialog).findByText(/R\$\s50,00/)).closest('p')).toHaveTextContent(/^R\$\s50,00 já entrou neste atendimento\.$/);
+    expect(within(dialog).queryByRole('button', { name: /Confirmar atendimento|complemento/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('agendamento que cruza a meia-noite', () => {
+  const late = { ...appointment, startsAt: '2026-12-24T01:00:00.000Z', endsAt: '2026-12-24T02:00:00.000Z' };
+  it('ao editar, o fim antes do início vira o dia seguinte, com aviso', async () => {
+    const { user, called } = open('reception', { 'GET /api/appointments': () => [late], 'PATCH /api/appointments/a1': () => late });
     await user.click(await screen.findByTitle('Marina Alves · Agendado'));
-    await confirmAgain(user, await screen.findByRole('dialog', { name: 'Editar agendamento' }));
-    await waitFor(() => expect(called('POST', '/api/appointments/a1/confirm')).toHaveLength(2));
-    expect(called('POST', '/api/payments')).toHaveLength(1);
+    const dialog = await screen.findByRole('dialog', { name: 'Editar agendamento' });
+    expect(dialog).not.toHaveTextContent('Termina no dia seguinte');
+    await pickTime(user, dialog, 'Fim', '00');
+    expect(dialog).toHaveTextContent('Termina no dia seguinte, 24/12/2026.');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
+    await waitFor(() => expect(called('PATCH', '/api/appointments/a1')[0]?.body).toMatchObject({ startsAt: '2026-12-24T01:00:00.000Z', endsAt: '2026-12-24T03:00:00.000Z' }));
+  });
+
+  it('um fim que daria mais de 12 horas continua recusado', async () => {
+    const { user, called } = open('reception', { 'GET /api/appointments': () => [appointment] });
+    await user.click(await screen.findByTitle('Marina Alves · Agendado'));
+    const dialog = await screen.findByRole('dialog', { name: 'Editar agendamento' });
+    await pickTime(user, dialog, 'Fim', '13');
+    expect(dialog).not.toHaveTextContent('Termina no dia seguinte');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
+    expect(await screen.findByText('O horário final deve ser depois do início.')).toBeInTheDocument();
+    expect(called('PATCH', '/api/appointments/a1')).toHaveLength(0);
+  });
+
+  it('ao criar, conta o tempo até o dia seguinte e agenda', async () => {
+    const { user, called } = open('reception', { 'POST /api/appointments': () => ({ id: 'a2' }) }, '/');
+    await user.click(await screen.findByRole('button', { name: 'Novo agendamento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Novo agendamento' });
+    await user.click(within(dialog).getByRole('combobox', { name: 'Paciente' }));
+    await user.click(await screen.findByRole('option', { name: 'Marina Alves' }));
+    await user.click(within(dialog).getByRole('button', { name: /^Data/ }));
+    await user.click(await screen.findByRole('button', { name: /24 de dezembro/ }));
+    await pickTime(user, dialog, 'Início', '23');
+    await pickTime(user, dialog, 'Fim', '00');
+    expect(dialog).toHaveTextContent('Termina no dia seguinte, 25/12/2026.');
+    expect(dialog).toHaveTextContent('0 de 60 min usados');
+    await user.click(within(dialog).getByRole('checkbox', { name: /Peeling/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Agendar' }));
+    await waitFor(() => expect(called('POST', '/api/appointments')[0]?.body).toMatchObject({ startsAt: '2026-12-25T02:00:00.000Z', endsAt: '2026-12-25T03:00:00.000Z' }));
   });
 });
 

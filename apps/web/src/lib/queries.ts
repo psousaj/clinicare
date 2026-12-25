@@ -1,13 +1,13 @@
 import type { ApplicationUnit } from '@clinicare/config/application-map';
 import { LEGAL_VERSION } from '@clinicare/config/legal';
-import { keepPreviousData, queryOptions, skipToken, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, useMutation, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { api, ApiError, CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, fetchOrExplain, RATE_LIMITED } from './api';
 import { moveCard, putBack, type OpportunityMove } from './opportunities';
 import { createIdempotencyKey, randomUuid } from './idempotency';
 import { sha256Hex } from './sha256';
-import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type ClinicSite, type Expense } from './schemas';
+import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type Appointment, type ClinicSite, type Expense } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -261,29 +261,27 @@ async function withAttemptKey<R>(client: QueryClient, content: object, createKey
   }
 }
 
-/**
- * O valor (em centavos) já recebido ao confirmar um agendamento. Pagar e confirmar são dois envios: se só o segundo falhar, tentar de
- * novo não pode cobrar outra vez. Fica junto das tentativas, até confirmar ou trocar de conta.
- */
-type ConfirmationPaymentCents = number | null;
-const confirmationPaymentKey = (client: QueryClient, appointmentId: string): QueryKey => {
-  const account = client.getQueryData(accountQuery.queryKey);
-  return ['attempt', account?.tenant.id, account?.user.id, 'confirmation-payment', appointmentId];
+export type PaymentInput = {
+  followupId: string; amountCents: number; method: 'cash' | 'pix' | 'debit_card' | 'credit_card'; installments?: number;
+  /** Agendamento a que o dinheiro se refere: precisa ter um item deste acompanhamento, ou a API recusa. */
+  appointmentId?: string;
 };
-export const useConfirmationPayment = (appointmentId = '') =>
-  useQuery<ConfirmationPaymentCents>({ queryKey: confirmationPaymentKey(useQueryClient(), appointmentId), queryFn: skipToken, gcTime: Infinity }).data ?? null;
-
-export type PaymentInput = { followupId: string; amountCents: number; method: 'cash' | 'pix' | 'debit_card' | 'credit_card'; installments?: number };
-const paymentResultSchema = z.looseObject({ id: z.string(), deletedAt: z.string().nullish() });
+const paymentResultSchema = z.looseObject({ id: z.string(), receivedAt: z.string().nullish(), deletedAt: z.string().nullish() });
 /** `repeated`: a API devolveu um pagamento que a tela já mostrava antes deste envio; nada novo entrou. */
 export async function registerPayment(client: QueryClient, body: PaymentInput) {
   // Na lista inteira ou na do paciente (recepção): o que a pessoa está vendo.
   const shown = client.getQueriesData<z.output<typeof followupSchema>[]>({ queryKey: keys.followups }).flatMap(([, list]) => list?.find(({ id }) => id === body.followupId)?.payments ?? []);
-  const { followupId, amountCents, method, installments = 1 } = body;
-  const payment = await withAttemptKey(client, { followupId, amountCents, method, installments }, createIdempotencyKey, (idempotencyKey) =>
+  const { followupId, amountCents, method, installments = 1, appointmentId } = body;
+  const payment = await withAttemptKey(client, { followupId, amountCents, method, installments, appointmentId }, createIdempotencyKey, (idempotencyKey) =>
     api('/api/payments', { method: 'POST', body: { ...body, idempotencyKey }, schema: paymentResultSchema, fallbackError: 'Não foi possível registrar o pagamento.' }));
   // A chave já foi descartada: o próximo envio lança um pagamento novo.
   if (payment.deletedAt) throw new ApiError('Este pagamento foi registrado antes e depois excluído, então nada entrou agora. Se ele deve entrar, registre de novo.', 409);
+  // Na agenda em cache já, sem esperar a releitura: se ela falhar, a tela não oferece cobrar de novo. A releitura substitui.
+  if (appointmentId) {
+    const entry = { id: payment.id, followupId, amountCents, method, receivedAt: payment.receivedAt ?? new Date().toISOString() };
+    client.setQueriesData<Appointment[]>({ queryKey: keys.appointments }, (list) => list?.map((appointment) =>
+      appointment.id === appointmentId && appointment.payments ? { ...appointment, payments: [...appointment.payments.filter(({ id }) => id !== entry.id), entry] } : appointment));
+  }
   return { repeated: shown.some(({ id }) => id === payment.id) };
 }
 export const PAYMENT_REPEATED = 'Esse pagamento já estava registrado e não entrou de novo. Se for outro pagamento, registre mais uma vez.';
@@ -294,7 +292,7 @@ const patientRefresh = [keys.patients];
 const money = [keys.finance, keys.dashboard, keys.recovery, keys.reception];
 const everything = [keys.patients, keys.procedures, keys.anamneses, keys.contracts, keys.combos, keys.plans, keys.events, keys.followups, keys.appointments, keys.attendances, ...money];
 /** O que um pagamento registrado muda. */
-export const paymentRefresh = [keys.followups, keys.patients, ...money];
+export const paymentRefresh = [keys.followups, keys.patients, keys.appointments, ...money];
 
 export const useCreatePatient = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/patients', body), invalidate: patientRefresh, success: 'Paciente cadastrado.' });
 export const useUpdatePatient = (id: string) =>
@@ -399,11 +397,14 @@ export const useUpdateCombo = () =>
 export const useCreateCombo = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/combos', body), invalidate: [keys.combos], success: 'Combo cadastrado.' });
 /** 409 ao iniciar acompanhamento com contrato: quem gera o documento ainda não tem perfil profissional. */
 export const PROFESSIONAL_PROFILE_REQUIRED = 'PROFESSIONAL_PROFILE_REQUIRED';
+/** 409: o combo ainda não vale ou já venceu, talvez desde que a lista foi aberta. */
+export const COMBO_OUT_OF_VALIDITY = 'COMBO_OUT_OF_VALIDITY';
 export const useCreateFollowup = () =>
   useApiMutation({
     mutationFn: (body: unknown) => post('/api/followups', body),
     invalidate: [...everything, keys.signaturePending],
-    handledErrors: [PROFESSIONAL_PROFILE_REQUIRED],
+    invalidateOnError: [keys.combos],
+    handledErrors: [PROFESSIONAL_PROFILE_REQUIRED, COMBO_OUT_OF_VALIDITY],
     success: (result) => {
       const contracts = (result as { contracts?: Array<{ status?: string }> } | null)?.contracts ?? [];
       return contracts.some((contract) => contract.status === 'generating')
@@ -447,11 +448,7 @@ export function useCreatePayment() {
   const client = useQueryClient(), invalidate = paymentRefresh;
   return useApiMutation({
     // Também na falha a lista é relida: a resposta pode ter se perdido depois de o pagamento ser gravado.
-    // `appointmentId`: o pagamento é parte de confirmar esse agendamento, e fica lembrado assim que entra.
-    mutationFn: ({ appointmentId, ...body }: PaymentInput & { appointmentId?: string }) => registerPayment(client, body).then((result) => {
-      if (appointmentId) client.setQueryData<ConfirmationPaymentCents>(confirmationPaymentKey(client, appointmentId), body.amountCents);
-      return result;
-    }).catch((error: unknown) => {
+    mutationFn: (body: PaymentInput) => registerPayment(client, body).catch((error: unknown) => {
       for (const queryKey of invalidate) void client.invalidateQueries({ queryKey });
       throw error;
     }),
@@ -461,18 +458,7 @@ export function useCreatePayment() {
 }
 export const useDeleteAppointment = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/appointments/${id}`, { method: 'DELETE', schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento cancelado.' });
-export function useConfirmAppointment() {
-  const client = useQueryClient();
-  return useApiMutation({
-    mutationFn: async ({ id, selectedItemIds }: { id: string; selectedItemIds?: string[] }) => {
-      const result = await post(`/api/appointments/${id}/confirm`, { selectedItemIds });
-      client.setQueryData<ConfirmationPaymentCents>(confirmationPaymentKey(client, id), null);
-      return result;
-    },
-    invalidate: everything,
-    success: 'Atendimento confirmado.',
-  });
-}
+export const useConfirmAppointment = () => useApiMutation({ mutationFn: ({ id, selectedItemIds }: { id: string; selectedItemIds?: string[] }) => post(`/api/appointments/${id}/confirm`, { selectedItemIds }), invalidate: everything, success: 'Atendimento confirmado.' });
 /** 409: quem teve a chegada registrada não faltou. A tela oferece desfazer a chegada. */
 export const ARRIVAL_REGISTERED = 'ARRIVAL_REGISTERED';
 export const useNoShowAppointment = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => post(`/api/appointments/${id}/no-show`, { reason }), invalidate: [keys.appointments, keys.followups, keys.patients], handledErrors: [ARRIVAL_REGISTERED], success: 'Não comparecimento registrado.' });

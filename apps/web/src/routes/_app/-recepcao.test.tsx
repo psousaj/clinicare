@@ -119,6 +119,26 @@ describe('receber', () => {
   };
   const choose = (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, method: string) => user.selectOptions(within(dialog).getByLabelText('Forma de pagamento'), method);
 
+  it('manda o agendamento da fila só quando o acompanhamento pago é de um item dele', async () => {
+    const { called } = stub('reception', {
+      'GET /api/followups': () => [charge('c1', { offerType: 'plan', offerName: 'Plano Pele', completedAt: null }), charge('c2', { offerName: 'Peeling' })],
+      'GET /api/appointments': () => [{ id: 'a1', patientId: 'p-a1', startsAt: '2026-12-23T12:00:00Z', endsAt: '2026-12-23T13:00:00Z', status: 'planned', payments: [], items: [{ id: 'i1', procedureId: 'pr1', procedureName: 'Peeling', quantity: 1, minutesEach: 40, followupId: 'c1', followupItemId: 'fi1' }] }],
+      'POST /api/payments': () => reply(201, { id: 'pay1' }),
+    });
+    const user = userEvent.setup();
+    renderAt('/recepcao');
+    await user.click(await screen.findByRole('button', { name: /^Receber R\$\s150,00 de Ana Lima$/ }));
+    const list = await screen.findByRole('dialog', { name: 'Receber de Ana Lima' });
+    for (const index of [0, 1]) {
+      await user.click((await within(list).findAllByRole('button', { name: 'Registrar pagamento' }))[index]!);
+      await user.click(within(await screen.findByRole('dialog', { name: 'Registrar pagamento' })).getByRole('button', { name: 'Registrar' }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Registrar pagamento' })).not.toBeInTheDocument());
+    }
+    const bodies = Object.fromEntries(called('POST', '/api/payments').map(({ body }) => [(body as { followupId: string }).followupId, body]));
+    expect(bodies.c1).toMatchObject({ appointmentId: 'a1' });
+    expect(bodies.c2).not.toHaveProperty('appointmentId');
+  });
+
   it('em dinheiro mostra o troco, bloqueia valor menor e envia só o valor da cobrança; tudo é relido', async () => {
     let paid = false;
     const { called, calls } = stub('reception', {

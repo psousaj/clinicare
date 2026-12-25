@@ -14,15 +14,15 @@ import { WhatsAppButton } from '@/components/whatsapp/WhatsAppButton';
 import { ApiError } from '@/lib/api';
 import { currency } from '@/lib/format';
 import { parseReais, reaisInput } from '@/lib/money';
-import { followupBalance } from '@/lib/payments';
+import { appointmentPaid, followupBalance } from '@/lib/payments';
 import { suggestedAmount } from '@/lib/receivables';
 import { usePermissions } from '@/lib/permissions';
 import { createPixCharge, keys, patientsQuery, PAYMENT_REPEATED, paymentRefresh, pixSettingsQuery, registerPayment } from '@/lib/queries';
-import type { Followup, PixCharge } from '@/lib/schemas';
+import type { Appointment, Followup, PixCharge } from '@/lib/schemas';
 import { firstName, messageAmount, useMessageTemplate } from '@/lib/whatsapp';
 
 /** Cobrança no Pix de um acompanhamento. Monte só enquanto estiver aberta: o valor começa no saldo daquele momento. */
-export function PixChargeDialog({ followup, onClose }: { followup: Followup; onClose: () => void }) {
+export function PixChargeDialog({ followup, appointment, onClose }: { followup: Followup; appointment?: Appointment | undefined; onClose: () => void }) {
   const settings = useQuery({ ...pixSettingsQuery, staleTime: 0 });
   const patient = useQuery(patientsQuery).data?.find(({ id }) => id === followup.patientId);
   const canManage = usePermissions().can('clinic.manage');
@@ -49,7 +49,7 @@ export function PixChargeDialog({ followup, onClose }: { followup: Followup; onC
             </DialogFooter>
           </>
         )}
-        {settings.data?.configured && <ChargeForm followup={followup} due={due} patientName={patient?.fullName ?? ''} patientPhone={patient?.phone} onClose={onClose} />}
+        {settings.data?.configured && <ChargeForm followup={followup} appointment={appointment} due={due} patientName={patient?.fullName ?? ''} patientPhone={patient?.phone} onClose={onClose} />}
       </DialogContent>
     </Dialog>
   );
@@ -61,7 +61,7 @@ const receiptError = (error: Error) => error instanceof ApiError && error.status
   : 'Não foi possível saber se o pagamento foi registrado. Verifique a conexão e toque em Recebi de novo: ele não entra duas vezes.';
 const chargeError = (error: Error) => error instanceof ApiError ? error.message : 'Sem conexão. Verifique a internet e gere o QR de novo.';
 
-function ChargeForm({ followup, due, patientName, patientPhone, onClose }: { followup: Followup; due: number; patientName: string; patientPhone: string | null | undefined; onClose: () => void }) {
+function ChargeForm({ followup, appointment, due, patientName, patientPhone, onClose }: { followup: Followup; appointment: Appointment | undefined; due: number; patientName: string; patientPhone: string | null | undefined; onClose: () => void }) {
   const queryClient = useQueryClient();
   const clinicName = usePermissions().account.data?.tenant.name;
   const template = useMessageTemplate('charge');
@@ -88,7 +88,7 @@ function ChargeForm({ followup, due, patientName, patientPhone, onClose }: { fol
   });
   const receive = useMutation({
     // A chave da tentativa vale também depois de fechar o diálogo: repetir o Recebi não lança o mesmo recebimento duas vezes.
-    mutationFn: ({ amountCents }: PixCharge) => registerPayment(queryClient, { followupId: followup.id, amountCents, method: 'pix' }),
+    mutationFn: ({ amountCents }: PixCharge) => registerPayment(queryClient, { followupId: followup.id, amountCents, method: 'pix', ...appointmentPaid(appointment, followup) }),
     onSuccess: ({ repeated }, { amountCents }) => { toast.success(repeated ? PAYMENT_REPEATED : `Pagamento de ${currency(amountCents)} registrado.`); onClose(); },
     // Também na falha: a resposta pode ter se perdido depois de o pagamento ser gravado.
     onSettled: () => Promise.all(paymentRefresh.map((queryKey) => queryClient.invalidateQueries({ queryKey }))),

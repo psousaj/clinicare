@@ -253,6 +253,8 @@ export const appointmentSchema = z.looseObject({
   status: z.string(),
   noShowReason: z.string().nullish(),
   notes: z.string().nullish(),
+  /** O que já entrou para este atendimento (ADR 0026). Só em aberto e para quem tem `payments`: ausente não é "nada entrou". */
+  payments: z.array(z.looseObject({ id: z.string(), followupId: z.string(), amountCents: z.number(), method: z.string(), receivedAt: z.string() })).optional(),
   items: z.array(appointmentItemSchema).default([]),
 });
 export const attendancePhotoSchema = z.looseObject({

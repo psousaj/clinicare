@@ -15,12 +15,13 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { appointmentForm, followupForm, parseForm, paymentForm } from '@/lib/forms';
 import { useEntitlements } from '@/lib/entitlements';
 import { ApiError } from '@/lib/api';
-import { paymentMethods } from '@/lib/finance';
+import { civil, dayAfter, paymentMethods } from '@/lib/finance';
 import { parseReais } from '@/lib/money';
-import { followupBalance, isStandaloneCharge } from '@/lib/payments';
+import { appointmentPaid, followupBalance, isStandaloneCharge } from '@/lib/payments';
+import { comboOutOfValidity, hiddenCombosText } from '@/lib/planOffers';
 import { suggestedAmount } from '@/lib/receivables';
 import { usePermissions } from '@/lib/permissions';
-import { followupsQuery, isScheduleConflict, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useConfirmationPayment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment, type PaymentInput } from '@/lib/queries';
+import { COMBO_OUT_OF_VALIDITY, followupsQuery, isScheduleConflict, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment, type PaymentInput } from '@/lib/queries';
 import type { Appointment, EventOffer, Followup, Combo, Patient, Plan, Procedure } from '@/lib/schemas';
 import { currency, dateTime, offerLabel, statusLabel, statusTone } from '@/lib/format';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
@@ -34,6 +35,21 @@ type PlannedItem = { followupItemId?: string; procedureId?: string; quantity: nu
 
 const minutesBetween = (start: string, end: string) => Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
 
+/** Até quanto um fim "antes" do início ainda é uma sessão que passa da meia-noite, e não um engano. */
+const OVERNIGHT_LIMIT_MINUTES = 12 * 60;
+/** A sessão digitada em um dia e dois horários. O fim passa para o dia seguinte só quando for plausível. */
+function typedSession(date: string, start: string, end: string) {
+  const next = dayAfter(date, 1);
+  const overnight = end <= start && minutesBetween(`${date}T${start}`, `${next}T${end}`) <= OVERNIGHT_LIMIT_MINUTES;
+  const session = { start: `${date}T${start}`, end: `${overnight ? next : date}T${end}` };
+  return { startsAt: new Date(session.start).toISOString(), endsAt: new Date(session.end).toISOString(), minutes: minutesBetween(session.start, session.end), endsOn: overnight ? next : null };
+}
+function OvernightNote({ date, start, end }: { date: string | undefined; start: string | undefined; end: string | undefined }) {
+  const endsOn = date && start && end ? typedSession(date, start, end).endsOn : null;
+  return endsOn && <p role="status" className="m-0 -mt-2 text-sm text-[#5b6862]">Termina no dia seguinte, {civil(endsOn)}.</p>;
+}
+const sessionText = (start: string, end: string) => `${new Date(start).toLocaleString('pt-BR')} – ${new Date(end).toLocaleTimeString('pt-BR')}${localDate(start) === localDate(end) ? '' : ' do dia seguinte'}`;
+
 // Sem `selection` (ex.: botão da visão geral) o horário é escolhido no próprio formulário.
 const localDate = (value: string) => { const date = new Date(value); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`; };
 const localTime = (value: string) => { const date = new Date(value); return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`; };
@@ -44,7 +60,9 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
   const navigate = useNavigate(), queryClient = useQueryClient();
   const followupsLookup = useQuery(followupsQuery);
   const create = useCreateAppointment(), update = useUpdateAppointment(), remove = useDeleteAppointment(), confirm = useConfirmAppointment();
-  const createPayment = useCreatePayment(), paid = useConfirmationPayment(appointment?.id);
+  const createPayment = useCreatePayment();
+  // O que já entrou neste atendimento, pela agenda: vale também depois de recarregar a página.
+  const paidCents = (appointment?.payments ?? []).reduce((sum, payment) => sum + payment.amountCents, 0);
   const [date, setDate] = useState<string>(), [start, setStart] = useState<string>(), [end, setEnd] = useState<string>();
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [paymentStep, setPaymentStep] = useState(false), [paymentAmount, setPaymentAmount] = useState(''), [paymentMethod, setPaymentMethod] = useState<PaymentInput['method']>('pix');
@@ -76,9 +94,11 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
     setDate(localDate(appointment.startsAt)); setStart(localTime(appointment.startsAt)); setEnd(localTime(appointment.endsAt));
     setSelectedItemIds(appointment.items.filter((item) => item.confirmationStatus !== 'deselected').map((item) => item.id));
   }, [appointment?.id, open]);
+  // Entrou um pagamento: o formulário dele se fecha, e um complemento só vai por nova escolha.
+  useEffect(() => { setPaymentStep(false); setPaymentAmount(''); }, [paidCents]);
   const description = appointment
-    ? `${new Date(appointment.startsAt).toLocaleString('pt-BR')} – ${new Date(appointment.endsAt).toLocaleTimeString('pt-BR')}`
-    : selection ? `${new Date(selection.start).toLocaleString('pt-BR')} – ${new Date(selection.end).toLocaleTimeString('pt-BR')}` : 'Escolha o paciente, o horário e o que será realizado na sessão.';
+    ? sessionText(appointment.startsAt, appointment.endsAt)
+    : selection ? sessionText(selection.start, selection.end) : 'Escolha o paciente, o horário e o que será realizado na sessão.';
   const selectedFollowupIds = appointment ? [...new Set(appointment.items.filter((item) => selectedItemIds.includes(item.id) && item.followupId).map((item) => item.followupId!))] : [];
   const unpaidFollowups = selectedFollowupIds.map((id) => followups.find((followup) => followup.id === id)).filter((followup): followup is Followup => !!followup).map((followup) => ({ followup, due: followupBalance(followup)?.due ?? 0 })).filter(({ due }) => due > 0);
   const sendOrOfferFitIn = (send: (fitIn?: true) => Promise<unknown>) => {
@@ -91,18 +111,18 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
   const confirmSelected = async (fitIn?: true) => {
     if (!appointment) return;
     if (appointmentFrozen) throw new Error('Agendamento congelado: confirmação exige Pró.');
-    // O pagamento entrou numa tentativa anterior e só a confirmação falhou: não cobra de novo.
-    const paying = paymentStep && !paid;
     const parsedAmount = Number(paymentAmount.replace(',', '.'));
-    if (paying && paymentAmount.trim() && (!Number.isFinite(parsedAmount) || parsedAmount < 0)) throw new Error('Informe um valor válido ou deixe zero para registrar depois.');
+    if (paymentStep && paymentAmount.trim() && (!Number.isFinite(parsedAmount) || parsedAmount < 0)) throw new Error('Informe um valor válido ou deixe zero para registrar depois.');
     const amountCents = Math.round(parsedAmount * 100);
     // Quem atende precisa estar gravado antes: é o profissional do agendamento que fica no atendimento. E antes do
     // pagamento: a agenda dele pode estar ocupada, e tentar de novo não pode cobrar duas vezes.
     if (professionalChanged) await update.mutateAsync({ id: appointment.id, professionalUserId: professionalId || null, fitIn });
-    if (paying && amountCents > 0) {
+    if (paymentStep && amountCents > 0) {
       const target = unpaidFollowups[0];
       if (!target || amountCents > target.due) throw new Error('O valor não pode exceder o saldo do acompanhamento.');
-      await createPayment.mutateAsync({ followupId: target.followup.id, amountCents, method: paymentMethod, appointmentId: appointment.id });
+      const { repeated } = await createPayment.mutateAsync({ followupId: target.followup.id, amountCents, method: paymentMethod, ...appointmentPaid(appointment, target.followup) });
+      // Era o reenvio de um que já estava na tela, e nada novo entrou: quem confirma precisa ver isso antes.
+      if (repeated) return;
     }
     const cached = () => queryClient.getQueryData(followupsQuery.queryKey);
     const before = cached();
@@ -143,7 +163,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
           if (appointmentFrozen) throw new Error('Agendamento congelado: alterações exigem Pró.');
           if (confirmed) throw new Error('Atendimento realizado: horário e profissional não mudam mais.');
           if (!date || !start || !end) throw new Error('Informe a data e os horários de início e fim.');
-          const startsAt = new Date(`${date}T${start}`).toISOString(), endsAt = new Date(`${date}T${end}`).toISOString();
+          const { startsAt, endsAt } = typedSession(date, start, end);
           if (new Date(endsAt) <= new Date(startsAt)) throw new Error('O horário final deve ser depois do início.');
           return sendOrOfferFitIn((fitIn) => update.mutateAsync({ id: appointment.id, startsAt, endsAt, ...(professionalChanged && { professionalUserId: professionalId || null }), fitIn }));
         }
@@ -153,8 +173,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
         if (!selection) {
           const date = String(form.get('date') ?? ''), start = String(form.get('start') ?? ''), end = String(form.get('end') ?? '');
           if (!date || !start || !end) throw new Error('Informe a data e os horários de início e fim.');
-          startsAt = new Date(`${date}T${start}`).toISOString();
-          endsAt = new Date(`${date}T${end}`).toISOString();
+          ({ startsAt, endsAt } = typedSession(date, start, end));
         }
         if (new Date(endsAt!) <= new Date(startsAt!)) throw new Error('O horário final deve ser depois do início.');
         if (!items.length) throw new Error('Escolha ao menos um procedimento para a sessão.');
@@ -179,12 +198,13 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
             <Field label="Início"><TimePicker value={start} onChange={setStart} /></Field>
             <Field label="Fim"><TimePicker value={end} onChange={setEnd} /></Field>
           </fieldset>
+          <OvernightNote date={date} start={start} end={end} />
           <div className="rounded-lg border border-border p-3"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Procedimentos agendados</div><ul className="m-0 grid gap-1 text-sm">{appointment.items.map((item) => <li key={item.id} className="flex items-center gap-2">{canConfirm && <Checkbox checked={selectedItemIds.includes(item.id)} onCheckedChange={(checked) => setSelectedItemIds((current) => checked === true ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))} disabled={locked || item.confirmationStatus === 'confirmed'} aria-label={`Selecionar ${item.procedureName}`} />} <span>{item.procedureName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</span> <StatusBadge tone={item.followupItemId ? 'neutral' : 'warning'}>{item.followupItemId ? 'Abate o plano' : 'Avulso'}</StatusBadge></li>)}</ul>
-            {canConfirm && !locked && paid && <p role="status" className="m-0 mt-3 rounded-lg border border-solid border-[#bfdccf] bg-[#e8f2ed] p-3 text-sm text-[#124132]"><strong>O pagamento de {currency(paid)} já foi registrado.</strong> Falta só confirmar o atendimento. Para receber outro valor, use o Financeiro.</p>}
-            {canConfirm && !locked && !paid && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">Pagamento do acompanhamento pendente</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><PaymentMethodOptions /></NativeSelect></Field></div></div>}
+            {!locked && paidCents > 0 && <p role="status" className="m-0 mt-3 rounded-lg border border-solid border-[#bfdccf] bg-[#e8f2ed] p-3 text-sm text-[#124132]"><strong>{currency(paidCents)} já entrou neste atendimento.</strong>{canConfirm && ' Falta só confirmar.'}{canConfirm && unpaidFollowups[0] && ` Ainda há ${currency(unpaidFollowups[0].due)} a receber de ${unpaidFollowups[0].followup.offerName}.`}</p>}
+            {canConfirm && !locked && (!paidCents || paymentStep) && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">{paidCents ? 'Complemento do pagamento' : 'Pagamento do acompanhamento pendente'}</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><PaymentMethodOptions /></NativeSelect></Field></div></div>}
             {canConfirm && !locked && appointment.items.some((item) => !item.followupItemId && selectedItemIds.includes(item.id)) && <p className="m-0 mt-3 text-xs text-muted-foreground">Ao confirmar, cada avulso gera uma cobrança com o preço do procedimento.</p>}
             {!canConfirm && !locked && <p className="m-0 mt-3 text-xs text-muted-foreground">A confirmação do atendimento é feita por quem atende. Você pode remarcar, trocar quem atende ou excluir o agendamento.</p>}
-            {canConfirm && !locked && <div className="mt-3 flex flex-wrap gap-2">{!paid && unpaidFollowups.length > 0 && !paymentStep ? <Button type="button" disabled={appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => setPaymentStep(true)}>Continuar para pagamento</Button> : <Button type="button" disabled={saving || appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => confirmAttendance()}>{paymentStep && !paid ? 'Registrar e confirmar atendimento' : 'Confirmar atendimento'}</Button>}{paymentStep && !paid && <Button type="button" variant="outline" onClick={() => { setPaymentAmount(''); setPaymentStep(false); }}>Voltar</Button>}</div>}</div>
+            {canConfirm && !locked && <div className="mt-3 flex flex-wrap gap-2">{!paidCents && unpaidFollowups.length > 0 && !paymentStep ? <Button type="button" disabled={appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => setPaymentStep(true)}>Continuar para pagamento</Button> : <Button type="button" disabled={saving || appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => confirmAttendance()}>{paymentStep ? 'Registrar e confirmar atendimento' : 'Confirmar atendimento'}</Button>}{paidCents > 0 && unpaidFollowups.length > 0 && !paymentStep && <Button type="button" variant="outline" disabled={saving} onClick={() => setPaymentStep(true)}>Receber complemento</Button>}{paymentStep && <Button type="button" variant="outline" disabled={saving} onClick={() => { setPaymentAmount(''); setPaymentStep(false); }}>Voltar</Button>}</div>}</div>
         </>
       ) : (
         <>
@@ -217,7 +237,7 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
   const [date, setDate] = useState<string>(), [start, setStart] = useState<string>(), [end, setEnd] = useState<string>();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   useEffect(onEdit, [onEdit, patientId, date, start, end, quantities]);
-  const capacity = selection ? minutesBetween(selection.start, selection.end) : date && start && end ? minutesBetween(`${date}T${start}`, `${date}T${end}`) : 0;
+  const capacity = selection ? minutesBetween(selection.start, selection.end) : date && start && end ? typedSession(date, start, end).minutes : 0;
   const minutesOf = (procedureId?: string | null) => procedures.find((procedure) => procedure.id === procedureId)?.durationMinutes ?? 60;
   const minutesOfItem = (item: { procedureId?: string | null; durationMinutes?: number | null }) => item.durationMinutes ?? minutesOf(item.procedureId);
   const patientFollowups = followups.filter((followup) =>
@@ -285,6 +305,7 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
           <Field label="Fim"><TimePicker name="end" value={end} onChange={setEnd} /></Field>
         </div>
       )}
+      {!selection && <OvernightNote date={date} start={start} end={end} />}
       <div role="status" className="rounded-lg border border-border p-3">
         <div className="flex items-center justify-between text-sm">
           <strong>Tempo da sessão</strong>
@@ -352,27 +373,28 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
 export function NewFollowupDialog({ open, patientId, patients, combos, plans, events = [], onClose }: { open: boolean; patientId?: string; patients: Patient[]; combos: Combo[]; plans: Plan[]; events?: EventOffer[]; onClose: () => void }) {
   const create = useCreateFollowup();
   const navigate = useNavigate();
-  const [profileRequired, setProfileRequired] = useState(false);
+  const [profileRequired, setProfileRequired] = useState(false), [refusal, setRefusal] = useState<string | null>(null);
   const { has, isPending: entitlementsPending, isError: entitlementsError } = useEntitlements();
   // Combos e planos clínicos exigem a própria funcionalidade do catálogo mais `followups`; eventos exigem `events`.
   const canApplyCombos = has('followups') && has('catalog.combos');
   const canApplyPlans = has('followups') && has('catalog.clinical_plans');
   const canApplyStandardOffers = canApplyCombos || canApplyPlans;
   const canApplyEvents = has('events');
-  useEffect(() => { if (open) setProfileRequired(false); }, [open]);
+  useEffect(() => { if (open) { setProfileRequired(false); setRefusal(null); } }, [open]);
   return (
     <FormDialog
       open={open}
       onOpenChange={(next) => !next && onClose()}
       title="Novo acompanhamento"
       description="Escolha um combo, plano ou evento. Contratos e anamneses exigidos são gerados automaticamente. Procedimento avulso não precisa de acompanhamento: é só agendar."
-      submitLabel="Iniciar acompanhamento"
+      submitLabel="Iniciar"
       onSubmit={async (form) => {
         const { patientId: patient, offer } = parseForm(followupForm, form);
         const [offerType, offerId] = offer.split(':');
-        setProfileRequired(false);
+        setProfileRequired(false); setRefusal(null);
         await create.mutateAsync({ patientId: patient, offerType, offerId }).catch((error: unknown) => {
           if (error instanceof ApiError && error.code === PROFESSIONAL_PROFILE_REQUIRED) setProfileRequired(true);
+          if (error instanceof ApiError && error.code === COMBO_OUT_OF_VALIDITY) setRefusal(error.message);
           throw error;
         });
         if (!patientId) await navigate({ to: '/pacientes/$patientId', params: { patientId: patient } });
@@ -393,6 +415,7 @@ export function NewFollowupDialog({ open, patientId, patients, combos, plans, ev
         </>
       )}
       <OfferFields lockedPatientId={patientId} patients={patients} combos={canApplyCombos ? combos : []} plans={canApplyPlans ? plans : []} events={canApplyEvents ? events : []} />
+      {refusal && <p role="alert" className="m-0 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>{refusal}</strong> Nada foi criado. Escolha outra oferta, ou peça para ajustar as datas do combo em Procedimentos.</p>}
       {profileRequired && (
         <p role="alert" className="m-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
           Esta oferta gera contrato, e ele sai com o seu registro profissional. Nada foi criado ainda: complete o perfil e tente de novo.{' '}
@@ -406,7 +429,8 @@ export function NewFollowupDialog({ open, patientId, patients, combos, plans, ev
 function OfferFields({ lockedPatientId, patients, combos, plans, events }: { lockedPatientId?: string; patients: Patient[]; combos: Combo[]; plans: Plan[]; events: EventOffer[] }) {
   const [offer, setOffer] = useState('');
   const [type, id] = offer.split(':');
-  const price = type === 'combo' ? (combos.find((item) => item.id === id)?.promotionalPriceCents ?? combos.find((item) => item.id === id)?.priceCents) : type === 'plan' ? plans.find((item) => item.id === id)?.priceCents : undefined;
+  const hiddenCombos = hiddenCombosText(combos), offered = combos.filter((combo) => combo.active !== false && !comboOutOfValidity(combo));
+  const price = type === 'combo' ? (offered.find((item) => item.id === id)?.promotionalPriceCents ?? offered.find((item) => item.id === id)?.priceCents) : type === 'plan' ? plans.find((item) => item.id === id)?.priceCents : undefined;
   return (
     <>
       <Field label="Paciente">
@@ -424,11 +448,12 @@ function OfferFields({ lockedPatientId, patients, combos, plans, events }: { loc
       <Field label="Oferta">
         <NativeSelect name="offer" required value={offer} onChange={(event) => setOffer(event.target.value)}>
           <NativeSelectOption value="">Selecione…</NativeSelectOption>
-          {combos.filter((combo) => combo.active !== false).map((combo) => <NativeSelectOption key={combo.id} value={`combo:${combo.id}`}>{offerLabel('combo', combo.name)}</NativeSelectOption>)}
+          {offered.map((combo) => <NativeSelectOption key={combo.id} value={`combo:${combo.id}`}>{offerLabel('combo', combo.name)}</NativeSelectOption>)}
           {plans.map((plan) => <NativeSelectOption key={plan.id} value={`plan:${plan.id}`}>{offerLabel('plan', plan.name)}</NativeSelectOption>)}
           {events.filter((event) => event.active !== false).map((event) => <NativeSelectOption key={event.id} value={`event:${event.id}`}>{offerLabel('event', `${event.name} (${event.eventDate.split('-').reverse().join('/')})`)}</NativeSelectOption>)}
         </NativeSelect>
       </Field>
+      {hiddenCombos && <p className="m-0 -mt-2 text-sm text-[#5b6862]">{hiddenCombos}</p>}
       {price !== undefined && <p className="m-0 text-sm text-muted-foreground">Valor: <strong className="text-foreground">{currency(price)}</strong></p>}
       {type === 'event' && <p className="m-0 text-xs text-muted-foreground">Entra com os Procedimentos do evento inteiros do dia; ajuste o que não for fazer pelo card de acompanhamento do paciente.</p>}
     </>
@@ -436,11 +461,11 @@ function OfferFields({ lockedPatientId, patients, combos, plans, events }: { loc
 }
 
 /** Registrar um pagamento. Cada abertura começa do zero, com o saldo daquele momento. */
-export function PaymentDialog({ followup, onClose }: { followup: Followup | null; onClose: () => void }) {
-  return followup && <PaymentForm key={followup.id} followup={followup} onClose={onClose} />;
+export function PaymentDialog({ followup, appointment, onClose }: { followup: Followup | null; appointment?: Appointment | undefined; onClose: () => void }) {
+  return followup && <PaymentForm key={followup.id} followup={followup} appointment={appointment} onClose={onClose} />;
 }
 
-function PaymentForm({ followup, onClose }: { followup: Followup; onClose: () => void }) {
+function PaymentForm({ followup, appointment, onClose }: { followup: Followup; appointment: Appointment | undefined; onClose: () => void }) {
   const create = useCreatePayment();
   const { received, due } = followupBalance(followup) ?? { received: 0, due: 0 };
   const [suggestion] = useState(() => suggestedAmount(followup));
@@ -460,7 +485,7 @@ function PaymentForm({ followup, onClose }: { followup: Followup; onClose: () =>
       description={`${followup.offerName} · ${followup.offerType === 'event' ? 'realizado' : 'total'} ${currency(followup.priceCents)} · recebido ${currency(received)} · falta ${currency(due)}`}
       onSubmit={(form) => {
         const { amount, ...data } = parseForm(paymentForm, form);
-        return create.mutateAsync({ ...data, followupId: followup.id, amountCents: amount });
+        return create.mutateAsync({ ...data, followupId: followup.id, amountCents: amount, ...appointmentPaid(appointment, followup) });
       }}
     >
       <Field label="Valor recebido R$" name="amount" type="number" step="0.01" min="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required />

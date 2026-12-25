@@ -1,6 +1,10 @@
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
-import type { Followup } from '@/lib/schemas';
+import type { Appointment, Followup } from '@/lib/schemas';
+
+/** O que um pagamento recebido a partir de um agendamento manda: ele só vai junto se tiver um item do acompanhamento pago. */
+export const appointmentPaid = (appointment: Appointment | undefined, followup: Followup) =>
+  appointment?.items.some(({ followupId }) => followupId === followup.id) ? { appointmentId: appointment.id } : {};
 
 /** A cobrança de um atendimento avulso realizado: vem na lista de acompanhamentos, mas não é um (ADR 0018). */
 export const isStandaloneCharge = (followup: Followup) => followup.offerType === 'procedure';

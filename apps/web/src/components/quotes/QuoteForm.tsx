@@ -13,7 +13,7 @@ import { civil, clinicToday, dayAfter } from '@/lib/finance';
 import { currency } from '@/lib/format';
 import { reaisInput } from '@/lib/money';
 import { usePermissions } from '@/lib/permissions';
-import { comboPriceCents, minSessionsOf } from '@/lib/planOffers';
+import { comboOutOfValidity, comboPriceCents, hiddenCombosText, minSessionsOf } from '@/lib/planOffers';
 import { useProfessionals } from '@/lib/professionals';
 import { combosQuery, keys, plansQuery, proceduresQuery } from '@/lib/queries';
 import { DEFAULT_VALID_DAYS, errorCode, installmentLimit, MAX_PROCEDURES, MAX_VALID_DAYS, MESSAGE_MAX, parseAmount, paymentText, previewInstallments, suggestedFirstDue, useSaveQuote, type Quote, type QuoteKind, type QuoteOffer, type QuoteOwner } from '@/lib/quotes';
@@ -74,8 +74,9 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
 
   const activeProcedures = (procedures.data ?? []).filter((procedure) => procedure.active !== false);
   const offers = kind === 'combo'
-    ? (combos.data ?? []).filter((combo) => combo.active !== false).map((combo) => ({ id: combo.id, name: combo.name, cents: comboPriceCents(combo) }))
+    ? (combos.data ?? []).filter((combo) => combo.active !== false && !comboOutOfValidity(combo, today)).map((combo) => ({ id: combo.id, name: combo.name, cents: comboPriceCents(combo) }))
     : (plans.data ?? []).filter((plan) => plan.active !== false).map((plan) => ({ id: plan.id, name: plan.name, cents: plan.priceCents }));
+  const hiddenCombos = kind === 'combo' ? hiddenCombosText(combos.data ?? []) : null;
   const offer = offers.find(({ id }) => id === offerId);
   // Um procedimento que saiu do catálogo some daqui, e quem monta escolhe outro.
   const lines = items.flatMap((item) => {
@@ -124,6 +125,8 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
     } }, {
       onSuccess: onSaved,
       onError: (error) => {
+        // O combo pode ter vencido desde que a lista foi aberta.
+        if (kind === 'combo') void client.invalidateQueries({ queryKey: keys.combos });
         if (errorCode(error) !== 'PROFESSIONAL_UNAVAILABLE') { setRefusal(error.message); return; }
         void client.invalidateQueries({ queryKey: keys.professionals });
         show({ professional: 'Esta pessoa não atende mais na clínica. Escolha outra.' });
@@ -173,7 +176,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
           {errors.offer && (remaining.length === 0 || lines.length >= MAX_PROCEDURES) && <p role="alert" className="m-0 text-sm text-destructive">{errors.offer}</p>}
         </>}
         {catalog.isSuccess && kind !== 'procedures' && (offers.length === 0
-          ? <p className="m-0 text-sm text-[#5b6862]">Nenhum {kind === 'combo' ? 'combo ativo' : 'plano ativo'} no catálogo.</p>
+          ? <p className="m-0 text-sm text-[#5b6862]">Nenhum {kind === 'combo' ? hiddenCombos ? 'combo dentro da vigência' : 'combo ativo' : 'plano ativo'} no catálogo.</p>
           : (
             <FormField label={kindLabels[kind]} name="offer" error={errors.offer}>
               {(control) => (
@@ -184,6 +187,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
               )}
             </FormField>
           ))}
+        {hiddenCombos && <p className="m-0 text-sm text-[#5b6862]">{hiddenCombos}</p>}
       </div>
 
       <FormField label="Desconto (opcional)" name="discount" error={errors.discount} hint="Em reais, ou em porcentagem, como 10%.">

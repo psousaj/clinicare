@@ -34,7 +34,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - As fontes do aplicativo passam a ser servidas pelo próprio sistema: nenhuma tela chama o Google, e a Política de Privacidade deixa de citá-lo.
 - Remarcar um agendamento limpa a chegada registrada, e marcar falta de quem chegou exige desfazer a chegada antes.
 - **Agendar ou remarcar sobre outro horário do mesmo profissional, ou sobre um bloqueio, passa a ser recusado** (409) até ser marcado como encaixe. Os sobrepostos que já existiam continuam abrindo e podendo ser concluídos.
-- **Combo fora da vigência não abre mais acompanhamento**, direto ou por evento (409), com a mesma regra de dia civil do orçamento; no evento, o dia do fim agora vale inteiro. Orçamento já enviado ou aceito continua abrindo.
+- **Combo fora da vigência não abre mais acompanhamento**, direto ou por evento (409), com a mesma regra de dia civil do orçamento; no evento, o dia do fim agora vale inteiro. Orçamento já enviado ou aceito continua abrindo. O novo acompanhamento e o orçamento deixam de oferecer esse combo e dizem as datas dele.
 - O pagamento feito ao confirmar um atendimento fica ligado ao agendamento, e a agenda devolve o que já entrou nos agendamentos em aberto.
 
 ### Corrigido
@@ -43,6 +43,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - A agenda mostra os agendamentos de qualquer semana; antes, além de uns 14 dias, ela parecia livre.
 - A Semana da agenda vai de segunda a sábado, abre o domingo quando há agendamento ou bloqueio pontual nele, ou quando é hoje, e estende as horas até caber o que está marcado; antes, o que caía no fim de semana ou fora das 7h às 21h ficava gravado e invisível. A visão Dia passa por todos os dias.
 - Repetir a confirmação de um atendimento depois de uma falha não lança outro pagamento.
+- Agendamento que passa da meia-noite, como das 23h à 0h, pode ser criado e editado digitando os horários, com aviso de que termina no dia seguinte; antes, era recusado.
 
 ### Removido
 - `DELETE /api/patients/:id`, substituída pelo arquivamento. Qualquer papel a usava; arquivar é só do administrador.

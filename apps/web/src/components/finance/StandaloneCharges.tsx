@@ -6,12 +6,12 @@ import { Button } from '@/components/ui/button';
 import { count } from '@/lib/finance';
 import { offerKinds, shortDate } from '@/lib/format';
 import { isStandaloneCharge } from '@/lib/payments';
-import type { Followup } from '@/lib/schemas';
+import type { Appointment, Followup } from '@/lib/schemas';
 
 const RECENT = 5;
 
-/** Cobranças de um paciente (avulsos ou acompanhamentos), para receber ali mesmo. Só para quem tem `payments`. `noun` nomeia o que falta mostrar; `readOnly` tira as ações de receber. */
-export function StandaloneCharges({ charges, noun = ['atendimento avulso', 'atendimentos avulsos'], readOnly = false }: { charges: Followup[]; readOnly?: boolean; noun?: readonly [string, string] }) {
+/** Cobranças de um paciente (avulsos ou acompanhamentos), para receber ali mesmo. Só para quem tem `payments`. `noun` nomeia o que falta mostrar; `readOnly` tira as ações de receber. `appointment` é o agendamento de onde se está recebendo. */
+export function StandaloneCharges({ charges, noun = ['atendimento avulso', 'atendimentos avulsos'], readOnly = false, appointment }: { charges: Followup[]; appointment?: Appointment | undefined; readOnly?: boolean; noun?: readonly [string, string] }) {
   const [all, setAll] = useState(false);
   const [paying, setPaying] = useState<Followup | null>(null);
   const [chargingId, setChargingId] = useState<string | null>(null);
@@ -26,8 +26,8 @@ export function StandaloneCharges({ charges, noun = ['atendimento avulso', 'aten
         ))}
       </ul>
       {hidden > 0 && <Button type="button" variant="outline" className="mt-4 w-full" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Mostrar só os últimos' : `Ver mais ${count(hidden, ...noun)}`}</Button>}
-      {charging && <PixChargeDialog key={charging.id} followup={charging} onClose={() => setChargingId(null)} />}
-      <PaymentDialog followup={paying} onClose={() => setPaying(null)} />
+      {charging && <PixChargeDialog key={charging.id} followup={charging} appointment={appointment} onClose={() => setChargingId(null)} />}
+      <PaymentDialog followup={paying} appointment={appointment} onClose={() => setPaying(null)} />
     </>
   );
 }
