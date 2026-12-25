@@ -1,6 +1,6 @@
 import { describe } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
-import { applicationProducts, attendanceApplications, authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions, crmOpportunities, crmOpportunityEvents, getDatabase, professionalCommissions, professionals, recoveryActions, tenants, userTenantMemberships } from '@clinicare/db';
+import { applicationProducts, attendanceApplications, authAccounts, authSessions, authUsers, clinicalNotes, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions, crmOpportunities, crmOpportunityEvents, getDatabase, patientProblems, professionalCommissions, professionals, recoveryActions, tenants, userTenantMemberships } from '@clinicare/db';
 import { hashClinicPassword, provisionClinic } from './admin-commands';
 
 type AppLike = { request(path: string, init?: RequestInit): Response | Promise<Response> };
@@ -99,6 +99,9 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   await database.delete(clinicPixSettings).where(inArray(clinicPixSettings.tenantId, tenantIds));
   await database.delete(clinicMessageTemplates).where(inArray(clinicMessageTemplates.tenantId, tenantIds));
   await database.delete(clinicExpenses).where(inArray(clinicExpenses.tenantId, tenantIds));
+  // Quem apaga atendimentos ou pacientes antes daqui precisa apagar as evoluções e os problemas primeiro.
+  await database.delete(clinicalNotes).where(inArray(clinicalNotes.tenantId, tenantIds));
+  await database.delete(patientProblems).where(inArray(patientProblems.tenantId, tenantIds));
   // Quem apaga atendimentos antes daqui precisa apagar os pontos do mapa primeiro.
   await database.delete(attendanceApplications).where(inArray(attendanceApplications.tenantId, tenantIds));
   await database.delete(applicationProducts).where(inArray(applicationProducts.tenantId, tenantIds));

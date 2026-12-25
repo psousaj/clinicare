@@ -2,9 +2,9 @@ import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments,
-  appointmentConfirmations, appointmentItems, appointments, attendanceApplications, attendancePhotos, attendances, clinicAuditLog,
+  appointmentConfirmations, appointmentItems, appointments, attendanceApplications, attendancePhotos, attendances, clinicalNotes, clinicAuditLog,
   closeDatabase, contracts, contractVersions, crmOpportunities, crmOpportunityEvents, events, followupContracts, followupItems,
-  followups, followupSnapshots, getDatabase, migrateDatabase, patientPendingOperations, patients, payments, procedures, recoveryActions,
+  followups, followupSnapshots, getDatabase, migrateDatabase, patientPendingOperations, patientProblems, patients, payments, procedures, recoveryActions,
   signatureParticipants, signatureProcesses,
 } from '@clinicare/db';
 import { app } from './app';
@@ -117,7 +117,7 @@ integration('arquivar paciente com PostgreSQL', () => {
       await tx.delete(appliedDocuments).where(inArray(appliedDocuments.tenantId, tenantIds));
     });
     for (const table of [
-      attendanceApplications, attendancePhotos, recoveryActions, crmOpportunityEvents, crmOpportunities, appointmentConfirmations, appointmentItems,
+      clinicalNotes, patientProblems, attendanceApplications, attendancePhotos, recoveryActions, crmOpportunityEvents, crmOpportunities, appointmentConfirmations, appointmentItems,
       attendances, appointments, payments, appliedAnamneses, signatureParticipants, signatureProcesses, followupContracts, followupItems,
       followupSnapshots, followups, events, anamnesisProcedures, anamnesisVersions, anamneses, contractVersions, contracts, procedures,
       patientPendingOperations, patients,
@@ -148,7 +148,7 @@ integration('arquivar paciente com PostgreSQL', () => {
   it('diz o que cabe, bloqueia o que está em aberto e pede a confirmação do saldo', async () => {
     const id = await newPatient(main, 'Bruna Bloqueios');
     expect(await ok(main.headers(), 'GET', `/api/patients/${id}/removal`)).toEqual({
-      archived: false, action: 'erase', records: { attendances: 0, followups: 0, payments: 0, answeredAnamneses: 0 },
+      archived: false, action: 'erase', records: { attendances: 0, followups: 0, payments: 0, answeredAnamneses: 0, clinicalNotes: 0, problems: 0 },
       pending: [], openBalanceCents: 0, anamnesisLinks: 0,
     });
 
@@ -163,7 +163,7 @@ integration('arquivar paciente com PostgreSQL', () => {
       { type: 'operation', id: operation!.id, label: 'followup' },
     ];
     expect(await ok(main.headers(), 'GET', `/api/patients/${id}/removal`)).toMatchObject({
-      action: 'archive', records: { attendances: 1, followups: 2, payments: 1, answeredAnamneses: 0 }, openBalanceCents: 11_000, pending,
+      action: 'archive', records: { attendances: 1, followups: 2, payments: 1, answeredAnamneses: 0, clinicalNotes: 0, problems: 0 }, openBalanceCents: 11_000, pending,
     });
     expect(await archive(main.headers(), id)).toMatchObject({ status: 409, body: { code: 'PATIENT_HAS_PENDING', pending } });
 
@@ -182,6 +182,19 @@ integration('arquivar paciente com PostgreSQL', () => {
     expect(audit).toMatchObject([{ action: 'patient.archive', targetType: 'patient', detail: { openBalanceCents: 6_000, revokedAnamnesisLinks: 0 } }]);
     expect(JSON.stringify(audit)).not.toContain('Bruna');
     expect(await ok(main.headers(), 'GET', `/api/patients/${id}/removal`)).toMatchObject({ archived: true, action: 'unarchive' });
+  });
+
+  it('evolução e problema, mesmo anulados ou resolvidos, impedem apagar', async () => {
+    const headers = main.headers();
+    const noted = await newPatient(main, 'Nora Evolução');
+    const note = await ok(headers, 'POST', `/api/patients/${noted}/clinical-notes`, { content: 'Avaliação', occurredAt: new Date().toISOString() });
+    await ok(headers, 'POST', `/api/clinical-notes/${note.id}/void`, { reason: 'engano' });
+    const listed = await newPatient(main, 'Pia Problema');
+    const problem = await ok(headers, 'POST', `/api/patients/${listed}/problems`, { kind: 'allergy', content: 'Látex' });
+    await ok(headers, 'POST', `/api/patient-problems/${problem.id}/resolve`);
+
+    expect(await ok(headers, 'GET', `/api/patients/${noted}/removal`)).toMatchObject({ action: 'archive', records: { clinicalNotes: 1, problems: 0 } });
+    expect(await ok(headers, 'GET', `/api/patients/${listed}/removal`)).toMatchObject({ action: 'archive', records: { clinicalNotes: 0, problems: 1 } });
   });
 
   it('o arquivado sai das operações correntes, e o recebido e o produzido ficam', async () => {

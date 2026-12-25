@@ -386,6 +386,20 @@
       "when": 1795663000017,
       "tag": "0054_clinicare_2_1_features",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795663000018,
+      "tag": "0055_reception_cash",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795663000022,
+      "tag": "0059_clinical_notes",
+      "breakpoints": true
     }
   ]
 }

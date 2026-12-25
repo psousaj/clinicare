@@ -8,10 +8,14 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 
 ### Adicionado
 - Arquivar e reativar paciente (todos os planos), só para o administrador: o que impede é mostrado em lista, o saldo em aberto pede confirmação, a ficha fica só para leitura e cada ação entra na auditoria da clínica. A lista de pacientes pode mostrar os arquivados.
+- Recepção e caixa do dia (todos os planos), na API: fila de hoje com a chegada do paciente e o saldo de quem vai pagar, e o caixa do dia por forma de pagamento. A recepção vê no caixa só o que registrou; o administrador vê tudo, também por pessoa.
+- Cartão de débito como forma de pagamento, sempre em uma parcela. Todo pagamento novo guarda quem registrou e quem excluiu.
+- Evolução clínica (planos Standard e Pró), na API: texto que não se edita, com retificação e anulação visíveis, e a lista de problemas, alergias, medicamentos e observações do paciente. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê nada. Sem o recurso, o que já foi escrito continua legível.
 
 ### Alterado
 - Paciente arquivado sai da agenda, do radar, do CRM, do painel do dia, das assinaturas pendentes, dos inscritos em eventos e do “a receber”; o que foi recebido e produzido continua no relatório e no repasse. **Os pacientes que já estavam desativados seguem a mesma regra**, então o “a receber” diminui pelo saldo deles.
 - Paciente arquivado não aceita nenhuma escrita, inclusive pagamento e cobrança por Pix, e seus links de anamnese deixam de valer.
+- Remarcar um agendamento limpa a chegada registrada, e marcar falta de quem chegou exige desfazer a chegada antes.
 
 ### Removido
 - `DELETE /api/patients/:id`, substituída pelo arquivamento. Qualquer papel a usava; arquivar é só do administrador.

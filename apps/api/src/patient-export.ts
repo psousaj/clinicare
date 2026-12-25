@@ -12,14 +12,15 @@ import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import { applicationAmount, applicationSide, applicationTotals, APPLICATION_VIEW_NAMES } from '@clinicare/config/application-map';
 import {
   appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, appointments,
-  attendanceApplications, attendancePhotos, attendances, buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
-  getDatabase, patientPendingOperations, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
+  attendanceApplications, attendancePhotos, attendances, buildProtectedAad, clinicalNotes, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
+  getDatabase, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants,
 } from '@clinicare/db';
 import type { ApplicationContent } from './application-map';
 import type { ClinicSession } from './auth-routes';
 import { civilDateOf, clinicTimeZone } from './civil-date';
+import { revealVoidReason } from './clinical-notes';
 import { recordClinicAudit } from './clinic-audit';
 import { decryptMaterializationContext } from './contract-materialization';
 import { revealOpportunityField } from './crm';
@@ -311,6 +312,7 @@ async function schedule(ctx: Context) {
     início: iso(row.startsAt),
     fim: iso(row.endsAt),
     situação: translate({ planned: 'agendado', confirmed: 'atendimento realizado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'não compareceu' }, row.status),
+    chegadaEm: iso(row.arrivedAt),
     motivoDaFalta: row.noShowReason,
     excluídoEm: iso(row.deletedAt),
     profissional: names.get(row.professionalUserId!) ?? null,
@@ -451,6 +453,56 @@ async function anamnesisForms(ctx: Context) {
   });
 }
 
+const PROBLEM_KINDS = { problem: 'problema', allergy: 'alergia', medication: 'medicamento', observation: 'observação' };
+
+/** Toda evolução sai, inclusive a retificada e a anulada, marcada. */
+async function evolution(ctx: Context) {
+  const { tx, tenantId } = ctx;
+  const rows = await tx.select().from(clinicalNotes)
+    .where(and(eq(clinicalNotes.tenantId, tenantId), eq(clinicalNotes.patientId, ctx.patient.id)))
+    .orderBy(asc(clinicalNotes.occurredAt), asc(clinicalNotes.createdAt), asc(clinicalNotes.id));
+  if (!rows.length) return [];
+  // A mesma numeração da seção de atendimentos.
+  const attendanceNumber = numbering(await tx.select({ id: attendances.id }).from(attendances)
+    .where(and(eq(attendances.tenantId, tenantId), eq(attendances.patientId, ctx.patient.id))).orderBy(asc(attendances.performedAt), asc(attendances.id)));
+  const names = await memberNames(tx, rows.map((row) => row.authorUserId));
+  const numberOf = numbering(rows);
+  const replacedBy = new Map(rows.flatMap((row) => (row.replacesId ? [[row.replacesId, row.id] as const] : [])));
+  // Como `open`: um dado que não abre interrompe a exportação.
+  const voidReason = (row: (typeof rows)[number]) => {
+    if (!row.voidedAt) return null;
+    try { return revealVoidReason(row); } catch { throw unreadable(ctx, 'clinical_notes', row.id, 'void_reason'); }
+  };
+  return rows.map((row) => ({
+    número: numberOf(row.id),
+    data: iso(row.occurredAt),
+    situação: row.voidedAt ? 'anulada' : replacedBy.has(row.id) ? 'retificada' : 'vigente',
+    texto: open(ctx, 'clinical_notes', row, 'content'),
+    profissional: names.get(row.authorUserId) ?? null,
+    atendimento: attendanceNumber(row.attendanceId),
+    retificaANúmero: numberOf(row.replacesId),
+    retificadaPelaNúmero: numberOf(replacedBy.get(row.id) ?? null),
+    anuladaEm: iso(row.voidedAt),
+    motivoDaAnulação: voidReason(row),
+    registradaEm: iso(row.createdAt),
+  }));
+}
+
+async function problems(ctx: Context) {
+  const { tx, tenantId } = ctx;
+  const rows = await tx.select().from(patientProblems)
+    .where(and(eq(patientProblems.tenantId, tenantId), eq(patientProblems.patientId, ctx.patient.id)))
+    .orderBy(asc(patientProblems.createdAt), asc(patientProblems.id));
+  const names = await memberNames(tx, rows.map((row) => row.createdByUserId));
+  return rows.map((row) => ({
+    tipo: translate(PROBLEM_KINDS, row.kind),
+    descrição: open(ctx, 'patient_problems', row, 'content'),
+    profissional: names.get(row.createdByUserId) ?? null,
+    registradoEm: iso(row.createdAt),
+    resolvidoEm: iso(row.resolvedAt),
+  }));
+}
+
 async function treatments(ctx: Context) {
   const { tx, tenantId } = ctx;
   const items = ctx.followups.length
@@ -497,7 +549,7 @@ async function paymentRecords(ctx: Context) {
     acompanhamento: ctx.followupNumber(row.followupId),
     recebidoEm: iso(row.receivedAt),
     valor: money(row.amountCents),
-    forma: translate({ cash: 'dinheiro', pix: 'Pix', credit_card: 'cartão de crédito' }, row.method),
+    forma: translate({ cash: 'dinheiro', pix: 'Pix', credit_card: 'cartão de crédito', debit_card: 'cartão de débito' }, row.method),
     parcelas: row.installments,
     observações: open(ctx, 'payments', row, 'notes'),
     situação: row.deletedAt ? 'excluído' : 'registrado',
@@ -653,6 +705,8 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['confirmações', confirmations],
   ['atendimentos', visits],
   ['anamneses', anamnesisForms],
+  ['evolução', evolution],
+  ['problemasEAlergias', problems],
   ['acompanhamentos', treatments],
   ['pagamentos', paymentRecords],
   ['contratos', contractRecords],

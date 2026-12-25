@@ -27,6 +27,11 @@ describe('matriz de permissões', () => {
     expect(permissionsFor('reception')).toEqual(['patients.read', 'patients.write', 'catalog.read', 'schedule', 'payments', 'crm']);
   });
 
+  it('evolução, problemas e alergias são só de quem tem dado clínico', () => {
+    const routes = Object.entries(ROUTE_PERMISSIONS).filter(([key]) => /clinical-notes|problems/.test(key));
+    expect(routes.map(([, requirement]) => requirement)).toEqual(Array(6).fill('clinical'));
+  });
+
   it('perfil profissional e assinatura padrão são de quem atende', () => {
     expect(CLINIC_ROLES.filter((role) => roleAllows(role, 'professional.self'))).toEqual(['admin', 'professional']);
     expect(CLINIC_ROLES.filter((role) => roleAllows(role, 'member'))).toEqual([...CLINIC_ROLES]);

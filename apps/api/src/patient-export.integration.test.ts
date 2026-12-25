@@ -4,9 +4,9 @@ import { and, eq, sql } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
   anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
-  appointments, attendancePhotos, attendances, authUsers, buildPatientAad, buildProtectedAad, clinicAuditLog, closeDatabase,
+  appointments, attendancePhotos, attendances, authUsers, buildPatientAad, buildProtectedAad, clinicalNotes, clinicAuditLog, closeDatabase,
   contracts, contractVersions, crmOpportunities, crmOpportunityEvents, encryptValue, followupContracts, followupItems, followups, getDatabase, migrateDatabase,
-  patientPendingOperations, patients, paymentRelations, payments, procedures, recoveryActions, searchHmac, signatureEvents,
+  patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, searchHmac, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, userTenantMemberships,
 } from '@clinicare/db';
@@ -224,6 +224,15 @@ async function seedFull(tenantId: string, patientId: string, professionalId: str
     { ...radar, type: 'no_show_risk', itemKey: `no_show_risk:${ids.appointment}`, patientId, appointmentId: ids.appointment, action: 'contacted', createdAt: at('2026-03-09T10:00:00Z'), undoneAt: at('2026-03-09T11:00:00Z'), undoneByUserId: professionalId },
     { ...radar, type: 'stale_quote', itemKey: `stale_quote:${lost}`, opportunityId: lost, action: 'recovered', valueCents: 12345, createdAt: at('2026-03-20T10:00:00Z') },
   ]);
+  // Evolução retificada e depois anulada; uma alergia ativa e um problema resolvido.
+  const note = randomUUID(), fix = randomUUID(), allergy = randomUUID(), resolved = randomUUID();
+  const reason = protect(tenantId, 'clinical_notes', fix, 'void_reason', `Motivo da anulação ${tag}`);
+  await db.insert(clinicalNotes).values({ id: note, tenantId, patientId, attendanceId: ids.attendance, occurredAt: at('2026-03-10T18:00:00Z'), createdAt: at('2026-03-10T18:05:00Z'), authorUserId: professionalId, ...protect(tenantId, 'clinical_notes', note, 'content', `Texto da evolução ${tag} ${ATTACK}`) });
+  await db.insert(clinicalNotes).values({ id: fix, tenantId, patientId, replacesId: note, occurredAt: at('2026-03-11T18:00:00Z'), createdAt: at('2026-03-11T18:05:00Z'), authorUserId: professionalId, voidedAt: at('2026-03-12T12:00:00Z'), voidedByUserId: professionalId, voidReasonCiphertext: reason.void_reasonCiphertext, voidReasonNonce: reason.void_reasonNonce, voidReasonKeyVersion: reason.void_reasonKeyVersion, ...protect(tenantId, 'clinical_notes', fix, 'content', `Retificação ${tag}`) });
+  await db.insert(patientProblems).values([
+    { id: allergy, tenantId, patientId, kind: 'allergy', createdByUserId: professionalId, createdAt: at('2026-03-01T12:00:00Z'), ...protect(tenantId, 'patient_problems', allergy, 'content', `Alergia ${tag}`) },
+    { id: resolved, tenantId, patientId, kind: 'problem', createdByUserId: professionalId, createdAt: at('2026-03-02T12:00:00Z'), resolvedAt: at('2026-03-05T12:00:00Z'), resolvedByUserId: professionalId, ...protect(tenantId, 'patient_problems', resolved, 'content', `Problema ${tag}`) },
+  ]);
   return { ids, photos, photoKeys, original, signed, originalKey, signedKey };
 }
 
@@ -270,7 +279,7 @@ const DATA_TABLES = [
   'signature_events', 'signature_preview_candidates', 'signature_evidence', 'signature_revisions', 'signature_external_receipts',
   'signature_external_attempts', 'signature_operations', 'signature_tokens', 'signature_participants', 'signature_processes',
   'applied_documents', 'applied_document_revisions', 'followup_contracts', 'contract_versions', 'contracts', 'payment_relations', 'payments',
-  'attendance_photos', 'attendances', 'appointment_confirmations', 'appointment_items', 'appointments', 'applied_anamnesis_notes', 'applied_anamneses', 'anamneses',
+  'clinical_notes', 'patient_problems', 'attendance_photos', 'attendances', 'appointment_confirmations', 'appointment_items', 'appointments', 'applied_anamnesis_notes', 'applied_anamneses', 'anamneses',
   'followup_items', 'followups', 'procedures', 'patient_pending_operations', 'patients',
 ];
 
@@ -332,7 +341,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.file(`${term}-1-assinado.pdf`).equals(Buffer.from(seeded.signed))).toBe(true);
 
     const data = zip.data();
-    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']);
+    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']);
     expect(data.sobre.geradoEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(data.clínica.nome).toBe(clinic.name);
     expect(data.cadastro).toMatchObject({ nomeCompleto: `Joana Titular ${ATTACK}`, email: 'joana.titular@example.test', telefone: '5585988887777', cpf: '52998224725', dataDeNascimento: '1990-04-05', observações: `Observações do cadastro ${ATTACK}`, situação: 'ativo' });
@@ -369,6 +378,15 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     const draft = forms.find((form: any) => form.situação === 'rascunho não enviado');
     expect(draft.enviadaEm).toBeNull();
     expect(draft.rascunhoNãoEnviado).toContainEqual({ pergunta: 'Pergunta que não apareceu', resposta: 'Rascunho titular' });
+
+    expect(data['evolução']).toEqual([
+      { número: 1, data: '2026-03-10T18:00:00.000Z', situação: 'retificada', texto: `Texto da evolução titular ${ATTACK}`, profissional: 'Dra. Profissional', atendimento: 1, retificaANúmero: null, retificadaPelaNúmero: 2, anuladaEm: null, motivoDaAnulação: null, registradaEm: '2026-03-10T18:05:00.000Z' },
+      { número: 2, data: '2026-03-11T18:00:00.000Z', situação: 'anulada', texto: 'Retificação titular', profissional: 'Dra. Profissional', atendimento: null, retificaANúmero: 1, retificadaPelaNúmero: null, anuladaEm: '2026-03-12T12:00:00.000Z', motivoDaAnulação: 'Motivo da anulação titular', registradaEm: '2026-03-11T18:05:00.000Z' },
+    ]);
+    expect(data.problemasEAlergias).toEqual([
+      { tipo: 'alergia', descrição: 'Alergia titular', profissional: 'Dra. Profissional', registradoEm: '2026-03-01T12:00:00.000Z', resolvidoEm: null },
+      { tipo: 'problema', descrição: 'Problema titular', profissional: 'Dra. Profissional', registradoEm: '2026-03-02T12:00:00.000Z', resolvidoEm: '2026-03-05T12:00:00.000Z' },
+    ]);
 
     expect(data.acompanhamentos[0]).toMatchObject({ número: 1, oferta: 'Oferta titular', valor: { centavos: 30000, formatado: 'R$ 300,00' }, procedimentos: [{ sessõesContratadas: 2, sessõesRealizadas: 1, preçoDaSessão: { centavos: 15000 } }] });
     expect(data.acompanhamentos[1]).toMatchObject({ situação: 'cancelado', motivoDoCancelamento: 'Desistência titular' });
@@ -413,7 +431,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
 
     const [audit] = await auditOf(clinic.tenantId, patientId);
     expect(audit).toMatchObject({ actorUserId: clinic.actor.userId, targetType: 'patient' });
-    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, oportunidades: 2, açõesDoRadar: 2, arquivos: 6 });
+    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, evolução: 2, problemasEAlergias: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, oportunidades: 2, açõesDoRadar: 2, arquivos: 6 });
   }, 60_000);
 
   it('não leva segredo, e-mail da equipe, representante nem dado de outro paciente ou outra clínica', async () => {
@@ -508,7 +526,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.names).toEqual(['dados.json', 'resumo.html']);
     const data = zip.data();
     expect(data.cadastro).toMatchObject({ nomeCompleto: 'Paciente Sem Nada', email: null, telefone: null, cpf: null, observações: null, situação: 'desativado' });
-    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']) expect(data[key]).toEqual([]);
+    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']) expect(data[key]).toEqual([]);
     expect(zip.text('resumo.html')).toContain('Nenhum registro.');
     expect((await auditOf(clinic.tenantId, emptyId))[0]!.detail).toMatchObject({ arquivos: 0 });
   });

@@ -47,3 +47,15 @@ export async function memberNames(executor: any, userIds: Array<string | null | 
   const rows = await executor.select({ id: authUsers.id, name: authUsers.name }).from(authUsers).where(inArray(authUsers.id, ids));
   return new Map(rows.map((row: { id: string; name: string }) => [row.id, row.name]));
 }
+
+/** O registro por extenso, como sai na impressão: `CREFITO 123/CE`. */
+export const formatRegistration = (profile: { registrationType: string; registrationNumber: string; registrationState: string | null }) =>
+  `${profile.registrationType} ${profile.registrationNumber}${profile.registrationState ? `/${profile.registrationState}` : ''}`;
+
+/** Registro profissional de cada pessoa citada em registros da clínica. Quem não tem perfil não aparece. */
+export async function memberRegistrations(executor: any, tenantId: string, userIds: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds.filter((id): id is string => !!id))];
+  if (!ids.length) return new Map();
+  const rows = await executor.select().from(professionals).where(and(eq(professionals.tenantId, tenantId), inArray(professionals.userId, ids)));
+  return new Map(rows.map((row: typeof professionals.$inferSelect) => [row.userId, formatRegistration(row)]));
+}

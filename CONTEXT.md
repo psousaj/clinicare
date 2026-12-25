@@ -175,6 +175,10 @@ _Avoid_: prontuário, ficha do atendimento, estoque
 Um lugar do mapa: a vista, a posição relativa ao desenho, o produto, a quantidade em decimal exato, a unidade (U, ml, mg ou ampola) e, se houver, lote e observação. O lado é sempre o do paciente.
 _Avoid_: marcação, pino, dose (quando significar o ponto inteiro)
 
+**Evolução**:
+Texto livre do profissional sobre o paciente, com data e, se houver, o atendimento. Não é editada: **retificar** cria outra que aponta para a anterior, que continua visível e marcada, e **anular** exige motivo; só o autor ou o administrador faz isso. Junto dela ficam os **problemas** do paciente: problema, alergia, medicamento e observação, criados e resolvidos sem edição. É dado clínico: a recepção não vê, nem as alergias. Gravar depende do plano; o que já foi registrado continua legível e exportável (ADR 0022).
+_Avoid_: anotação (quando significar a observação do cadastro), observação do atendimento, prontuário (quando significar só a evolução)
+
 **Sessão**:
 Tempo em que o paciente está com o profissional, correspondente a um agendamento; nela podem ser realizados vários atendimentos (procedimentos) até o limite de minutos do horário.
 _Avoid_: consulta, atendimento (quando significar o tempo com o paciente)
@@ -346,14 +350,6 @@ _Avoid_: valor atual, preço da sessão
 Quantia informada pelo profissional como recebida para um acompanhamento. Pode ser registrada em pagamentos separados e compõe o saldo do acompanhamento.
 _Avoid_: preço contratado, cobrança
 
-**Forma de pagamento**:
-Modalidade usada para quitar um acompanhamento, incluindo cartão de crédito à vista ou cartão de crédito parcelado no MVP.
-_Avoid_: método financeiro
-
-**Pagamento parcelado**:
-Pagamento de um acompanhamento no cartão de crédito com quantidade de parcelas definida no momento da cobrança e confirmada pelo gateway.
-_Avoid_: sessão parcelada, plano parcelado
-
 **Condições de contratação**:
 Conjunto comercial registrado para um paciente, incluindo preço total contratado, valor pago, forma de pagamento, quantidade de parcelas, procedimentos contratados, quantidades de sessões e documentos relacionados. As condições da contratação são independentes da execução posterior dos procedimentos.
 _Avoid_: tratamento, condições da sessão
@@ -370,8 +366,16 @@ _Avoid_: retry que duplica pagamento
 Registro de pagamento cujo conteúdo confirmado não é editado. O lançamento pode ser apagado pela operação permitida do sistema, seguindo a política de soft delete e preservando o registro original e o motivo da exclusão para auditoria; lançamentos apagados deixam de compor o saldo operacional. Estorno ou ajuste explícito continua sendo a alternativa quando for necessário corrigir o efeito financeiro sem remover o lançamento da operação.
 
 **Forma de pagamento**:
-Modalidade registrada para um pagamento, incluindo cartão de crédito à vista ou parcelado. O registro não implica processamento ou confirmação por integração externa.
+Modalidade registrada para um pagamento: dinheiro, Pix, cartão de crédito (à vista ou parcelado) ou cartão de débito (sempre em uma parcela). O registro não implica processamento ou confirmação por integração externa.
 _Avoid_: método financeiro
+
+**Chegada**:
+Registro de que o paciente de um agendamento de hoje já está na clínica, com horário e autor. Não é status: o atendimento realizado continua sendo o agendamento confirmado. Remarcar limpa a chegada, e não se marca falta de quem chegou.
+_Avoid_: check-in, confirmação de presença (que é o paciente avisando antes que vai)
+
+**Caixa do dia**:
+Soma do que foi recebido em um dia civil da clínica, por forma de pagamento, sem os excluídos. Quem só recebe pagamentos vê o que registrou; o financeiro vê o de todos, por pessoa. Não tem abertura, fechamento nem sangria (ADR 0019).
+_Avoid_: fechamento de caixa
 
 **Pagamento parcelado**:
 Pagamento em cartão de crédito cuja quantidade de parcelas é informada pelo profissional ao registrar o valor recebido. O sistema não processa o cartão nem acompanha parcelas junto à operadora no MVP.

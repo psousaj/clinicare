@@ -12,7 +12,11 @@
  * `onError`. Elas entram depois das de `app.ts`: um `.use()` daqui não alcança rota que já responde lá.
  */
 import { Hono } from 'hono';
+import { clinicalNoteRoutes } from './clinical-note-routes';
 import { patientRemovalRoutes } from './patient-removal-routes';
+import { receptionRoutes } from './reception-routes';
 
 export const featureRoutes = new Hono();
 featureRoutes.route('/', patientRemovalRoutes);
+featureRoutes.route('/', receptionRoutes);
+featureRoutes.route('/', clinicalNoteRoutes);

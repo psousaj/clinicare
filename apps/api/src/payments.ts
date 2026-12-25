@@ -51,10 +51,13 @@ async function readPayment(executor: any, tenantId: string, id: string) {
   return row ? paymentResponse(row) : null;
 }
 
+export const PAYMENT_METHODS = ['cash', 'pix', 'credit_card', 'debit_card'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
 export type PaymentInput = {
   followupId: string;
   amountCents: number;
-  method: 'cash' | 'pix' | 'credit_card';
+  method: PaymentMethod;
   installments?: number;
   notes?: string | null;
   idempotencyKey?: string | null;
@@ -90,11 +93,12 @@ export async function assertPaymentAllowed(tx: Transaction, tenantId: string, fo
  * only after that lock, so concurrent requests cannot both spend the same
  * outstanding amount.
  */
-export async function createPayment(tenantId: string, input: PaymentInput) {
+export async function createPayment(tenantId: string, input: PaymentInput, actorUserId: string) {
   if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) throw invalid('Pagamento inválido.');
-  if (!['cash', 'pix', 'credit_card'].includes(input.method)) throw invalid('Pagamento inválido.');
+  if (!PAYMENT_METHODS.includes(input.method)) throw invalid('Pagamento inválido.');
   const installments = input.installments ?? 1;
   if (!Number.isSafeInteger(installments) || installments < 1) throw invalid('Pagamento inválido.');
+  if (input.method === 'debit_card' && installments !== 1) throw invalid('Pagamento no débito é sempre em 1 parcela.');
   const key = input.idempotencyKey?.trim() || null;
   if (key && key.length > 200) throw invalid('Chave de idempotência inválida.');
 
@@ -121,13 +125,13 @@ export async function createPayment(tenantId: string, input: PaymentInput) {
     if (!Number.isFinite(receivedAt.getTime())) throw invalid('Data do pagamento inválida.');
     const [created] = await tx.insert(payments).values({
       id, tenantId, followupId: input.followupId, amountCents: input.amountCents, method: input.method,
-      installments, receivedAt, idempotencyKey: key, ...protectedNotes(tenantId, id, input.notes),
+      installments, receivedAt, idempotencyKey: key, recordedByUserId: actorUserId, ...protectedNotes(tenantId, id, input.notes),
     }).returning();
     return paymentResponse(created);
   });
 }
 
-export async function deletePayment(tenantId: string, id: string, reason: string) {
+export async function deletePayment(tenantId: string, id: string, reason: string, actorUserId: string) {
   if (!reason.trim()) throw invalid('Motivo da exclusão é obrigatório.');
   return getDatabase().transaction(async (tx) => {
     const payment = (await tx.select({ followupId: payments.followupId }).from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.id, id)))).at(0);
@@ -137,7 +141,7 @@ export async function deletePayment(tenantId: string, id: string, reason: string
     const row = (await tx.select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.id, id)))).at(0);
     if (!row) return null;
     if (row.deletedAt) return paymentResponse(row);
-    const [updated] = await tx.update(payments).set({ deletedAt: new Date(), deletionReason: reason.trim() }).where(and(eq(payments.tenantId, tenantId), eq(payments.id, id), isNull(payments.deletedAt))).returning();
+    const [updated] = await tx.update(payments).set({ deletedAt: new Date(), deletionReason: reason.trim(), deletedByUserId: actorUserId }).where(and(eq(payments.tenantId, tenantId), eq(payments.id, id), isNull(payments.deletedAt))).returning();
     return paymentResponse(updated ?? row);
   });
 }

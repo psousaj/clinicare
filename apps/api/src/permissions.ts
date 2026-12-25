@@ -118,6 +118,14 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'GET /api/patients/:id/relationship': 'clinical',
   'GET /api/patients/:id/history': 'clinical',
 
+  // Evolução e problemas (ADR 0022). Escrever exige também `patient.clinical_notes` no plano.
+  'GET /api/patients/:id/clinical-notes': 'clinical',
+  'POST /api/patients/:id/clinical-notes': 'clinical',
+  'POST /api/clinical-notes/:id/void': 'clinical',
+  'GET /api/patients/:id/problems': 'clinical',
+  'POST /api/patients/:id/problems': 'clinical',
+  'POST /api/patient-problems/:id/resolve': 'clinical',
+
   // Catálogo
   'GET /api/procedures': 'catalog.read',
   'POST /api/procedures': 'catalog.write',
@@ -221,6 +229,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'GET /api/message-templates': 'schedule',
   'PUT /api/message-templates/:kind': 'clinic.manage',
   'DELETE /api/message-templates/:kind': 'clinic.manage',
+
+  // Recepção e caixa do dia (ADR 0019). No caixa, quem não tem `finance` recebe só o que registrou.
+  'GET /api/reception/today': 'schedule',
+  'POST /api/appointments/:id/arrival': 'schedule',
+  'DELETE /api/appointments/:id/arrival': 'schedule',
+  'GET /api/reception/cash': 'payments',
 
   // Agenda
   'GET /api/appointments/tomorrow-confirmations': 'schedule',

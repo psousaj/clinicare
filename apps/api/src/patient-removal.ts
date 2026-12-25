@@ -7,8 +7,8 @@
  */
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
-  appliedAnamneses, appointments, attendances, followupContracts, followups, getDatabase, patientPendingOperations,
-  patients, payments,
+  appliedAnamneses, appointments, attendances, clinicalNotes, followupContracts, followups, getDatabase, patientPendingOperations,
+  patientProblems, patients, payments,
 } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
@@ -68,8 +68,8 @@ async function openBalanceOf(tx: Transaction, tenantId: string, patientId: strin
 }
 
 /**
- * O que impede apagar: qualquer registro clínico ou financeiro, mesmo cancelado ou excluído. Evolução, problema e
- * anexo entram aqui quando existirem (blocos 6 e 7).
+ * O que impede apagar: qualquer registro clínico ou financeiro, mesmo cancelado, anulado, resolvido ou excluído.
+ * O anexo entra aqui quando existir (bloco 6).
  */
 async function recordsOf(tx: Transaction, tenantId: string, patientId: string) {
   const [attended] = await tx.select({ total: count() }).from(attendances)
@@ -81,7 +81,14 @@ async function recordsOf(tx: Transaction, tenantId: string, patientId: string) {
     .where(and(eq(payments.tenantId, tenantId), eq(followups.patientId, patientId)));
   const [answered] = await tx.select({ total: count() }).from(appliedAnamneses)
     .where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.patientId, patientId), isNotNull(appliedAnamneses.submittedAt)));
-  return { attendances: attended!.total, followups: followed!.total, payments: paid!.total, answeredAnamneses: answered!.total };
+  const [noted] = await tx.select({ total: count() }).from(clinicalNotes)
+    .where(and(eq(clinicalNotes.tenantId, tenantId), eq(clinicalNotes.patientId, patientId)));
+  const [listed] = await tx.select({ total: count() }).from(patientProblems)
+    .where(and(eq(patientProblems.tenantId, tenantId), eq(patientProblems.patientId, patientId)));
+  return {
+    attendances: attended!.total, followups: followed!.total, payments: paid!.total, answeredAnamneses: answered!.total,
+    clinicalNotes: noted!.total, problems: listed!.total,
+  };
 }
 
 /** Links de anamnese que ainda não foram respondidos. */

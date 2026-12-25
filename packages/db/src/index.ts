@@ -50,6 +50,7 @@ export async function closeDatabase() {
 
 export * from './relational-schema';
 export * from './auth-schema';
+export * from './clinical-notes-schema';
 export * from './crypto';
 export * from './normalization';
 export { migrateDatabase } from './migrate';

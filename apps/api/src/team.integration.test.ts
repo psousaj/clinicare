@@ -900,8 +900,8 @@ integration('equipe e acessos com PostgreSQL', () => {
     // Uma referência nova ao vínculo precisa entrar em `team-history.ts` e nesta lista.
     const result = await getDatabase().execute(sql`select conname from pg_constraint where contype = 'f' and confrelid = 'user_tenant_memberships'::regclass`);
     expect(result.rows.map((row: any) => row.conname).sort()).toEqual([
-      'appointments_professional_membership_fk', 'attendance_applications_author_fk', 'attendances_performer_membership_fk', 'clinic_expenses_creator_fk', 'clinic_invitations_inviter_fk',
-      'crm_opportunities_creator_fk', 'crm_opportunity_events_actor_fk', 'professional_commissions_creator_fk', 'professional_commissions_member_fk', 'professionals_user_tenant_membership_fk',
+      'appointments_arrived_by_membership_fk', 'appointments_professional_membership_fk', 'attendance_applications_author_fk', 'attendances_performer_membership_fk', 'clinic_expenses_creator_fk', 'clinic_invitations_inviter_fk', 'clinical_notes_author_fk', 'clinical_notes_voider_fk',
+      'crm_opportunities_creator_fk', 'crm_opportunity_events_actor_fk', 'patient_problems_author_fk', 'patient_problems_resolver_fk', 'payments_deleted_by_membership_fk', 'payments_recorded_by_membership_fk', 'professional_commissions_creator_fk', 'professional_commissions_member_fk', 'professionals_user_tenant_membership_fk',
       'recovery_actions_actor_fk', 'recovery_actions_undoer_fk',
     ]);
   });

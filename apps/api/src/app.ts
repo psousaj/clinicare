@@ -12,7 +12,7 @@ import { getRelationalHistory } from './relational-history';
 import { createFollowup, getFollowup, listFollowups, cancelFollowup, cancelFollowupItem, updateFollowupState } from './followups';
 import { cancelExternalAttempt, cancelExternalAttemptAsClinicRepresentative, confirmExternalReturn, confirmExternalReturnAsClinicRepresentative, downloadExternalExport, downloadExternalExportAsClinicRepresentative, exportExternalRevision, exportExternalRevisionAsClinicRepresentative, getSignatureHistory, importExternalReturn, importExternalReturnAsClinicRepresentative, listPendingSignatures, previewSignature, previewSignatureAsClinicRepresentative, readSignatureHistoryByToken, readSignaturePdf, readSignaturePdfForParticipant, readSignatureRevisionPdf, readSignatureToken, refreshSignatureToken, signAsClinicRepresentative, signWithToken, verifySignaturePhone } from './signatures';
 import { addAttendancePhoto, cancelAttendance, confirmAppointment, createAppointment, createAttendance, deleteAppointment, getAttendance, listAppointments, listAttendances, presignAttendancePhoto, removeAttendancePhoto, updateAppointment, updateAttendance } from './scheduling';
-import { createPayment, deletePayment, listPayments } from './payments';
+import { createPayment, deletePayment, listPayments, PAYMENT_METHODS } from './payments';
 import { createPixCharge, getPixSettings, removePixSettings, savePixSettings } from './pix-charges';
 import { listMessageTemplates, resetMessageTemplate, saveMessageTemplate } from './message-templates';
 import { confirmationClinicId, confirmPresence, createConfirmationLink, listTomorrowConfirmations, readConfirmation } from './appointment-confirmations';
@@ -526,11 +526,11 @@ export const app = new Hono()
   })
   .post('/api/payments', async (c) => {
     const body = await c.req.json().catch(() => null);
-    if (!isRecord(body) || !isUuid(body.followupId) || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0 || !['cash', 'pix', 'credit_card'].includes(body.method)) return fail(c, 'Pagamento inválido.');
+    if (!isRecord(body) || !isUuid(body.followupId) || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0 || !PAYMENT_METHODS.includes(body.method)) return fail(c, 'Pagamento inválido.');
     try {
       const tenantId = await catalogTenant(c.req, authTenant(c));
       await requireOfferMutationCapability(tenantId, body.followupId);
-      return c.json(await createPayment(tenantId, { followupId: body.followupId, amountCents: body.amountCents, method: body.method, installments: body.installments, notes: body.notes, receivedAt: body.receivedAt, idempotencyKey: body.idempotencyKey ?? c.req.header('idempotency-key') }), 201);
+      return c.json(await createPayment(tenantId, { followupId: body.followupId, amountCents: body.amountCents, method: body.method, installments: body.installments, notes: body.notes, receivedAt: body.receivedAt, idempotencyKey: body.idempotencyKey ?? c.req.header('idempotency-key') }, clinicSession(c).userId), 201);
     } catch (error) { return handleError(c, error); }
   })
   .delete('/api/payments/:id', async (c) => {
@@ -539,7 +539,7 @@ export const app = new Hono()
       const [payment] = await getDatabase().select({ followupId: payments.followupId }).from(payments)
         .where(and(eq(payments.tenantId, tenantId), eq(payments.id, c.req.param('id'))));
       if (payment) await requireOfferMutationCapability(tenantId, payment.followupId);
-      const result = await deletePayment(tenantId, c.req.param('id'), String((await c.req.json().catch(() => ({}))).reason ?? ''));
+      const result = await deletePayment(tenantId, c.req.param('id'), String((await c.req.json().catch(() => ({}))).reason ?? ''), clinicSession(c).userId);
       return result ? c.json(result) : fail(c, 'Pagamento não encontrado.', 404);
     } catch (error) { return handleError(c, error); }
   })

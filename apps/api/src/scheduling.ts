@@ -46,7 +46,7 @@ function unprotect(row: any, tenantId: string, table: string, id: string, column
 
 // `notes` é dado clínico: quem não tem a permissão recebe a resposta sem o campo (nem chega a ser decifrado).
 function appointmentResponse(row: any, items: any[], extras: { names: Map<string, string>; confirmed: Map<string, Date> }, includeNotes = true) {
-  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
+  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, arrivedAt: row.arrivedAt, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
 }
 /** Acompanhamentos que são só o registro de cobrança de um avulso (ADR 0018). */
 async function standaloneCharges(executor: any, tenantId: string, followupIds: Array<string | null>): Promise<Set<string>> {
@@ -251,6 +251,8 @@ export async function updateAppointment(tenantId: string, id: string, input: any
     if (['cancelled', 'no_show'].includes(existing.status) && status && status !== existing.status) throw conflict('Agendamento já encerrado.');
     if (status === 'cancelled' && ['cancelled', 'no_show'].includes(existing.status)) throw conflict('Agendamento já encerrado.');
     if (status === 'no_show' && ['cancelled', 'no_show'].includes(existing.status)) throw conflict('Estado do agendamento não permite marcar falta.');
+    // Quem chegou não faltou: desfaça a chegada antes.
+    if (status === 'no_show' && existing.arrivedAt) throw Object.assign(conflict('A chegada deste paciente foi registrada. Desfaça a chegada para marcar a falta.'), { code: 'ARRIVAL_REGISTERED' });
     const startsAt = input?.startsAt ? new Date(input.startsAt) : existing.startsAt;
     const endsAt = input?.endsAt ? new Date(input.endsAt) : existing.endsAt;
     if (!(endsAt > startsAt)) throw invalid('O fim deve ser depois do início.');
@@ -271,9 +273,11 @@ export async function updateAppointment(tenantId: string, id: string, input: any
     if (changesProfessional && ['cancelled', 'no_show'].includes(existing.status)) throw conflict('Agendamento encerrado: o profissional não pode mais ser trocado.');
     const professionalUserId = !changesProfessional ? undefined
       : requested === null ? null : await requireAttendingMember(tx, tenantId, requested);
+    // Remarcado, o paciente ainda não chegou para o novo horário.
+    const moved = startsAt.getTime() !== existing.startsAt.getTime();
     // Horário novo, cancelamento ou falta invalidam o link e a confirmação do paciente; trocar o profissional não.
-    if (startsAt.getTime() !== existing.startsAt.getTime() || status === 'cancelled' || status === 'no_show') await revokeAppointmentConfirmation(tx, tenantId, id);
-    await tx.update(appointments).set({ startsAt, endsAt, ...(professionalUserId !== undefined ? { professionalUserId } : {}), ...(status ? { status, noShowReason: status === 'no_show' ? input.reason.trim() : null } : {}), updatedAt: new Date() }).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)));
+    if (moved || status === 'cancelled' || status === 'no_show') await revokeAppointmentConfirmation(tx, tenantId, id);
+    await tx.update(appointments).set({ startsAt, endsAt, ...(moved ? { arrivedAt: null, arrivedByUserId: null } : {}), ...(professionalUserId !== undefined ? { professionalUserId } : {}), ...(status ? { status, noShowReason: status === 'no_show' ? input.reason.trim() : null } : {}), updatedAt: new Date() }).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)));
     return readAppointment(tenantId, id, tx, includeNotes);
   });
 }
