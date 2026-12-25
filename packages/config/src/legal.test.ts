@@ -15,8 +15,6 @@ describe('textos legais', () => {
     expect(legalPendencies()).toEqual([
       'razão social',
       'CNPJ',
-      'e-mail do contato de privacidade',
-      'cidade do foro',
       'provedor e país da hospedagem da aplicação e do banco de dados',
       'prazo de eliminação das cópias de segurança',
       'revisão jurídica dos textos',
@@ -30,8 +28,9 @@ describe('textos legais', () => {
 
   it('todo dado provisório sai rotulado nos textos, e nenhum CNPJ de exemplo passa por real', () => {
     const text = `${textOf(PRIVACY_POLICY)}\n${textOf(TERMS_OF_USE)}`;
-    for (const value of Object.values(LEGAL_COMPANY)) expect(value).toEndWith('[PROVISÓRIO]');
-    expect(text.match(/\[PROVISÓRIO\]/g)!.length).toBe(Object.values(LEGAL_COMPANY).reduce((total, value) => total + text.split(value).length - 1, 0));
+    const pending = Object.values(LEGAL_COMPANY).filter((value) => value.includes('[PROVISÓRIO]'));
+    for (const value of pending) expect(value).toEndWith(' [PROVISÓRIO]');
+    expect(text.match(/\[PROVISÓRIO\]/g)!.length).toBe(pending.reduce((total, value) => total + text.split(value).length - 1, 0));
     expect(LEGAL_COMPANY.cnpj).toStartWith('00.000.000/0000-00 ');
   });
 

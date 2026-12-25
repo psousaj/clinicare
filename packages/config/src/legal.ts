@@ -19,11 +19,11 @@ const provisional = (example: string) => `${example} ${PROVISIONAL}`;
  * Identificação da Clínicare, a operadora. Fica só aqui: para publicar, troque cada `provisional(...)` pelo dado real.
  * A clínica, controladora dos dados do paciente, se identifica pelo cadastro dela (`ClinicIdentification`).
  */
-export const LEGAL_COMPANY = {
+export const LEGAL_COMPANY: Record<'legalName' | 'cnpj' | 'privacyEmail' | 'forumCity' | 'hosting' | 'backupRetention', string> = {
   legalName: provisional('Empresa de Exemplo Ltda.'),
   cnpj: provisional('00.000.000/0000-00'),
-  privacyEmail: provisional('privacidade@exemplo.invalid'),
-  forumCity: provisional('Cidade de Exemplo/UF'),
+  privacyEmail: 'jose@pinheirodev.com.br',
+  forumCity: 'Juazeiro do Norte/CE',
   hosting: provisional('provedor e país de exemplo'),
   /** Em quanto tempo a cópia de segurança que ainda tem os dados de uma clínica apagada deixa de existir. */
   backupRetention: provisional('30 dias'),
