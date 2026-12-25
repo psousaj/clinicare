@@ -50,11 +50,20 @@ function label(key: string) {
 const TABLES = new Set(['pontosDeAplicação', 'totaisDeAplicação']);
 
 /** Só os caminhos que a exportação gera viram link. */
-const FILE_PATH = /^(fotos|contratos|anexos)\/[a-z0-9-]+\.[a-z0-9]+$/;
+const FILE_PATH = /^(logo\.[a-z0-9]+|(fotos|contratos|anexos|modelos|site)\/[a-z0-9-]+\.[a-z0-9]+)$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const CIVIL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-export function renderPatientHtml(data: PatientExportData): string {
+export type ExportData = {
+  sobre: PatientExportData['sobre'];
+  clínica: PatientExportData['clínica'];
+  [seção: string]: unknown;
+};
+
+export const renderPatientHtml = (data: PatientExportData): string => renderExportHtml(data, `Dados de ${data.cadastro.nomeCompleto}`);
+
+/** Cada chave de `data`, fora `sobre`, vira uma seção. */
+export function renderExportHtml(data: ExportData, title: string): string {
   const instant = new Intl.DateTimeFormat('pt-BR', { timeZone: data.sobre.fusoHorário, dateStyle: 'short', timeStyle: 'short' });
 
   const text = (value: string) => {
@@ -92,8 +101,19 @@ export function renderPatientHtml(data: PatientExportData): string {
   }
 
   const { sobre, ...sections } = data;
-  const title = `Dados de ${data.cadastro.nomeCompleto}`;
-  return `<!doctype html>
+  return page(title, `<header>
+<h1>${escapeHtml(title)}</h1>
+<p>Clínica: ${escapeHtml(data.clínica.nome)}</p>
+<p>Gerado em ${text(sobre.geradoEm)}</p>
+<ul>${sobre.observações.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>
+</header>
+<main>
+${Object.entries(sections).map(([name, value]) => `<section>\n<h2>${escapeHtml(label(name))}</h2>\n${render(value, name)}\n</section>`).join('\n')}
+</main>`);
+}
+
+/** Sem script nem recurso externo: a política de conteúdo só aceita o estilo daqui. */
+const page = (title: string, body: string) => `<!doctype html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
@@ -104,16 +124,28 @@ export function renderPatientHtml(data: PatientExportData): string {
 <style>${STYLE}</style>
 </head>
 <body>
-<header>
-<h1>${escapeHtml(title)}</h1>
-<p>Clínica: ${escapeHtml(data.clínica.nome)}</p>
-<p>Gerado em ${text(sobre.geradoEm)}</p>
-<ul>${sobre.observações.map((note) => `<li>${escapeHtml(note)}</li>`).join('')}</ul>
-</header>
-<main>
-${Object.entries(sections).map(([name, value]) => `<section>\n<h2>${escapeHtml(label(name))}</h2>\n${render(value, name)}\n</section>`).join('\n')}
-</main>
+${body}
 </body>
 </html>
 `;
+
+/** A capa do pacote da clínica: a pasta da clínica e a de cada paciente. Os caminhos são os que a exportação gerou. */
+export function renderIndexHtml(data: { clinic: string; generatedAt: string; patients: Array<{ name: string; path: string; archived: boolean }> }): string {
+  const list = data.patients.length
+    ? `<ol>${data.patients.map((patient) => `<li><a href="${escapeHtml(patient.path)}">${escapeHtml(patient.name)}</a>${patient.archived ? ' <span class="vazio">(arquivado)</span>' : ''}</li>`).join('\n')}</ol>`
+    : '<p class="vazio">Nenhum paciente.</p>';
+  return page(`Dados de ${data.clinic}`, `<header>
+<h1>Dados de ${escapeHtml(data.clinic)}</h1>
+<p>Gerado em ${escapeHtml(data.generatedAt)}</p>
+</header>
+<main>
+<section>
+<h2>Clínica</h2>
+<p><a href="clinica/resumo.html">Catálogo, equipe, financeiro, site e registros da clínica</a></p>
+</section>
+<section>
+<h2>Pacientes</h2>
+${list}
+</section>
+</main>`);
 }

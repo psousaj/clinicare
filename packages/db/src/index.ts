@@ -56,6 +56,7 @@ export * from './consents-schema';
 export * from './schedule-blocks-schema';
 export * from './installments-schema';
 export * from './quotes-schema';
+export * from './closure-schema';
 export * from './crypto';
 export * from './normalization';
 export { migrateDatabase } from './migrate';

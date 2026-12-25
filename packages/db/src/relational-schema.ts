@@ -528,9 +528,10 @@ export const crmOpportunityEvents = pgTable('crm_opportunity_events', {
 
 // Site da clínica (ADR 0016): conteúdo público. A unicidade global do endereço está em `clinicSiteSlugs`.
 export const clinicSiteSlugs = pgTable('clinic_site_slugs', {
-  slug: text('slug').primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  // Sem dono: endereço publicado de uma clínica apagada, que continua reservado.
+  slug: text('slug').primaryKey(), tenantId: uuid('tenant_id').references(() => tenants.id),
   publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-}, (t) => [unique('clinic_site_slugs_tenant_slug_unique').on(t.tenantId, t.slug), check('clinic_site_slugs_format', sql`length(${t.slug}) between 3 and 40 and ${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)]);
+}, (t) => [unique('clinic_site_slugs_tenant_slug_unique').on(t.tenantId, t.slug), check('clinic_site_slugs_ownerless_published', sql`${t.tenantId} is not null or ${t.publishedAt} is not null`), check('clinic_site_slugs_format', sql`length(${t.slug}) between 3 and 40 and ${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)]);
 
 export const clinicSites = pgTable('clinic_sites', {
   tenantId: uuid('tenant_id').primaryKey().references(() => tenants.id), slug: text('slug').notNull(), published: boolean('published').notNull().default(false),

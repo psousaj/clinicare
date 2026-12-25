@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createIncrementalSignaturePdf, validatePlacement, type PdfPlacement } from './pdf-mutation';
 import { normalizeEvidence } from './signature-evidence';
 import { loadTrustedRootFiles, loadTrustedRootsFromEnv, revalidateEmbeddedSignatures, validateExternalReturn, type ExpectedSigner } from './external-validation';
-import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObjectBytes } from './storage';
+import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObjectBytes, newObjectKey } from './storage';
 import { permissionError } from './permissions';
 
 const previewExpiry = () => new Date(Date.now() + 15 * 60_000);
@@ -331,7 +331,7 @@ export async function previewSignature(token: string, input: unknown, actor?: Cl
     return { tenantId: found.participant.tenantId, participantId: found.participant.id, key: current.revision.objectKey, hash: current.revision.contentHash, size: current.revision.contentSize };
   });
   const candidate = await createIncrementalSignaturePdf(await readDocumentBytes(document), png, prepared.placement);
-  const candidateKey = randomUUID();
+  const candidateKey = newObjectKey({ tenantId: document.tenantId });
   await uploadObjectBytes(candidateKey, candidate.bytes);
   let existingPreview: PersistedSignaturePreview | null = null;
   try {
@@ -416,13 +416,13 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
     } else {
       const baseBytes = await readDocumentBytes({ key: document.revision.objectKey, hash: document.revision.contentHash, size: document.revision.contentSize });
       const candidate = await createIncrementalSignaturePdf(baseBytes, png, prepared.placement);
-      candidateKey = randomUUID();
+      candidateKey = newObjectKey({ tenantId: context.participant.tenantId });
       candidateHash = candidate.hash;
       candidateSize = candidate.size;
       await uploadObjectBytes(candidateKey, candidate.bytes);
       try { await verifyObjectBytes(candidateKey, candidateHash, candidateSize); } catch (error) { await deleteObject(candidateKey).catch(() => undefined); throw error; }
     }
-    const imageKey = randomUUID();
+    const imageKey = newObjectKey({ tenantId: context.participant.tenantId });
     await uploadObjectBytes(imageKey, png, 'image/png');
     try { await verifyObjectBytes(imageKey, signatureImageHash, png.byteLength); } catch (error) { await deleteObject(imageKey).catch(() => undefined); throw error; }
     let operation;
@@ -858,7 +858,7 @@ export async function importExternalReturn(access: string, input: unknown, actor
     trustedRootPems: await externalTrustedRoots(),
     expected,
   });
-  const objectKey = randomUUID();
+  const objectKey = newObjectKey({ tenantId: prepared.tenantId });
   await uploadObjectBytes(objectKey, pdfBytes, 'application/pdf');
   try {
     await verifyObjectBytes(objectKey, importHash, pdfBytes.byteLength);

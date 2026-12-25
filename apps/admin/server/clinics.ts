@@ -3,7 +3,7 @@ import {
   authUsers, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanRequests, saasPlans,
   saasSubscriptionEvents, tenants, userTenantMemberships,
 } from '@clinicare/db';
-import { deactivateTenant, reactivateTenant } from '@clinicare/api/src/admin-commands';
+import { deactivateTenant, reactivateTenant, TenantClosingError } from '@clinicare/api/src/admin-commands';
 import {
   applyClinicSubscriptionChange, type ClinicSubscriptionChange, effectiveSaasPlan, loadPlanFeatures, SAAS_PLAN_ORDER, type SaasPlanId,
 } from '@clinicare/api/src/saas-plans';
@@ -140,7 +140,12 @@ export async function setClinicActive(input: { adminId: string; tenantId: string
     const [clinic] = await tx.select({ active: tenants.active }).from(tenants).where(eq(tenants.id, input.tenantId)).for('no key update');
     if (!clinic) throw new AdminError('Clínica não encontrada.', 404);
     if (clinic.active === active) return;
-    await (active ? reactivateTenant(input.tenantId, tx) : deactivateTenant(input.tenantId, tx));
+    try {
+      await (active ? reactivateTenant(input.tenantId, tx) : deactivateTenant(input.tenantId, tx));
+    } catch (error) {
+      if (error instanceof TenantClosingError) throw new AdminError(error.message, 409);
+      throw error;
+    }
     await tx.insert(platformAdminAuditLog).values({ adminId: input.adminId, action: active ? 'clinic.unblock' : 'clinic.block', tenantId: input.tenantId, detail: {} });
   });
   return getClinic(input.tenantId);

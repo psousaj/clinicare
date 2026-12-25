@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
-  authAccounts, authSessions, authUsers, clinicEntitlements, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanFeatures,
+  authAccounts, authSessions, authUsers, clinicClosures, clinicEntitlements, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanFeatures,
   saasPlanRequests, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { verifyClinicPassword } from '@clinicare/api/src/admin-commands';
+import { closeClinic, reopenClinic } from '@clinicare/api/src/clinic-closure';
 import { getAuth } from '@clinicare/api/src/auth';
 import { listEntitlements } from '@clinicare/api/src/entitlements';
 import { createSaasPlanRequest, getSaasSubscription } from '@clinicare/api/src/saas-plans';
@@ -100,6 +101,7 @@ integration('platform admin panel', () => {
     await db.delete(userTenantMemberships).where(inArray(userTenantMemberships.tenantId, ids));
     await db.delete(authSessions).where(eq(authSessions.userId, userId));
     await db.delete(authUsers).where(inArray(authUsers.id, [userId, unverifiedUserId, ...createdUsers]));
+    await db.delete(clinicClosures).where(inArray(clinicClosures.tenantId, ids));
     await db.delete(platformAdminAuditLog).where(eq(platformAdminAuditLog.adminId, adminId));
     await db.delete(tenants).where(inArray(tenants.id, ids));
     await db.delete(platformAdmins).where(eq(platformAdmins.id, adminId));
@@ -337,6 +339,17 @@ integration('platform admin panel', () => {
     const audit = await db.select().from(platformAdminAuditLog).where(eq(platformAdminAuditLog.tenantId, tenantId)).orderBy(platformAdminAuditLog.occurredAt);
     // Só os registros deste teste: outro caso também bloqueia esta clínica.
     expect(audit.slice(auditBefore).map((entry) => [entry.action, entry.adminId])).toEqual([['clinic.block', adminId], ['clinic.unblock', adminId]]);
+  });
+
+  it('refuses to unblock a clinic that is being closed', async () => {
+    await closeClinic({ tenantId, request: 'e-mail de 2026-12-25', operator: email });
+    const refused = await call(`/api/clinics/${tenantId}/active`, { method: 'POST', body: { active: true } });
+    expect(refused.status).toBe(409);
+    expect((await refused.json() as { error: string }).error).toContain('em encerramento');
+    expect(await (await call(`/api/clinics/${tenantId}`)).json()).toMatchObject({ active: false });
+    await reopenClinic({ tenantId, operator: email });
+    expect((await call(`/api/clinics/${tenantId}/active`, { method: 'POST', body: { active: false } })).status).toBe(200);
+    expect((await call(`/api/clinics/${tenantId}/active`, { method: 'POST', body: { active: true } })).status).toBe(200);
   });
 
   it('edits catalog price and availability with paired validation', async () => {

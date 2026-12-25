@@ -2,7 +2,7 @@
  * Logo da clínica e foto da pessoa (spec B2). O banco guarda só a chave do objeto privado, que nunca sai da API:
  * quem consome recebe uma URL da própria API, versionada para a troca aparecer na hora.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { and, eq } from 'drizzle-orm';
@@ -11,7 +11,7 @@ import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
 import { inspectImage, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, stripImageMetadata, type ImageInfo, type ImageRejection } from './images';
 import { logger } from './logger';
-import { deleteObject, downloadObjectBytes, uploadObjectBytes } from './storage';
+import { deleteObject, downloadObjectBytes, uploadObjectBytes, newObjectKey, type ObjectOwner } from './storage';
 
 export const versionOf = (objectKey: string) => createHash('sha256').update(objectKey).digest('hex').slice(0, 16);
 
@@ -67,8 +67,8 @@ export function cleanImage(bytes: Uint8Array, maxSide = MAX_IMAGE_SIDE) {
 }
 
 /** Guarda o arquivo já conferido num objeto privado de nome opaco. */
-export async function storeImage(bytes: Uint8Array, info: ImageInfo) {
-  const objectKey = randomUUID();
+export async function storeImage(owner: ObjectOwner, bytes: Uint8Array, info: ImageInfo) {
+  const objectKey = newObjectKey(owner);
   try {
     await uploadObjectBytes(objectKey, bytes, info.type);
   } catch (error) {
@@ -98,7 +98,7 @@ async function swap(objectKey: string | null, write: (tx: Transaction) => Promis
 /** Troca (com `bytes`) ou remove (com `null`) a foto da própria pessoa. */
 export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
   const image = bytes && cleanImage(bytes);
-  const objectKey = image && await storeImage(image.bytes, image.info);
+  const objectKey = image && await storeImage({ userId }, image.bytes, image.info);
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: authUsers.photoObjectKey }).from(authUsers).where(eq(authUsers.id, userId)).for('no key update');
     await tx.update(authUsers).set({ photoObjectKey: objectKey, updatedAt: new Date() }).where(eq(authUsers.id, userId));
@@ -110,7 +110,7 @@ export async function setOwnPhoto(userId: string, bytes: Uint8Array | null) {
 /** Troca ou remove a logo da clínica de quem age, com a auditoria na mesma transação. */
 export async function setClinicLogo(actor: ClinicSession, bytes: Uint8Array | null) {
   const image = bytes && cleanImage(bytes);
-  const objectKey = image && await storeImage(image.bytes, image.info);
+  const objectKey = image && await storeImage({ tenantId: actor.tenantId }, image.bytes, image.info);
   await swap(objectKey, async (tx) => {
     const [current] = await tx.select({ objectKey: tenants.logoObjectKey }).from(tenants).where(eq(tenants.id, actor.tenantId)).for('no key update');
     const previous = current?.objectKey ?? null;

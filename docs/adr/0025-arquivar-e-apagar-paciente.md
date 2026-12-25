@@ -2,6 +2,7 @@
 
 - **Status:** Aceito. Entregue na 2.1 na API.
 - **Data:** 2026-12-24.
+- **Emendado por:** [ADR 0027](0027-encerramento-de-clinica.md): a retenção vale enquanto a clínica usa o serviço.
 
 ## Contexto
 

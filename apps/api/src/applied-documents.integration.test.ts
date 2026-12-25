@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import { ownsObjectKey } from './storage';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from './app';
 import {
@@ -227,6 +228,7 @@ integration('Issue #22: Materializar Documento PDF do contrato aplicado', () => 
     let destinationKey = '';
     const spy = spyOn(storageModule, 'copyVerifiedPdfObject').mockImplementationOnce(async (...args) => {
       destinationKey = args[1];
+      expect(ownsObjectKey({ tenantId }, destinationKey)).toBe(true);
       await copy(...args);
       await between({ patientId: id, destinationKey });
     });

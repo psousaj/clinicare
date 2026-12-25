@@ -70,11 +70,19 @@ type Context = {
   nextNumber: (key: string) => number;
 };
 
-const iso = (value: Date | null | undefined) => value?.toISOString() ?? null;
+/**
+ * De quem falam as seções do funil: o paciente, ou (`patient: null`, na exportação da clínica) os interessados que não
+ * viraram paciente.
+ */
+type Owner = Omit<Context, 'patient'> & { patient: PatientRow | null };
+const ofOwner = (ctx: Owner, column: typeof crmOpportunities.patientId | typeof recoveryActions.patientId | typeof appointments.patientId | typeof appliedAnamneses.patientId) =>
+  ctx.patient ? eq(column, ctx.patient.id) : isNull(column);
+
+export const iso = (value: Date | null | undefined) => value?.toISOString() ?? null;
 const currency = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const money = (cents: number) => ({ centavos: cents, formatado: currency.format(cents / 100).replaceAll('\u00a0', ' ') });
+export const money = (cents: number) => ({ centavos: cents, formatado: currency.format(cents / 100).replaceAll('\u00a0', ' ') });
 const brDate = (value: Date) => civilDateOf(value).split('-').reverse().join('/');
-const translate = (labels: Record<string, string>, value: string | null) => (value === null ? null : labels[value] ?? value);
+export const translate = (labels: Record<string, string>, value: string | null) => (value === null ? null : labels[value] ?? value);
 const numbering = (rows: Array<{ id: string }>) => {
   const numbers = new Map(rows.map((row, index) => [row.id, index + 1]));
   return (id: string | null) => (id ? numbers.get(id) ?? null : null);
@@ -84,18 +92,18 @@ const groupBy = <T>(rows: T[], key: (row: T) => string) => {
   for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
   return groups;
 };
-/** Só [a-z0-9-], para o nome servir em qualquer sistema. */
-const slug = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'arquivo';
+/** Só [a-z0-9-], para o nome servir em qualquer sistema e nunca sair da pasta. */
+export const slug = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60).replace(/^-+|-+$/g, '') || 'arquivo';
 
 // Campos protegidos
 
-function unreadable(ctx: Context, table: string, recordId: string, column: string) {
+function unreadable(ctx: Pick<Context, 'tenantId'>, table: string, recordId: string, column: string) {
   logger.error('patient_export.unreadable_field', { tenantId: ctx.tenantId, table, recordId, column });
   return Object.assign(new Error('Não foi possível ler um dado protegido deste paciente. A exportação não foi gerada.'), { status: 500, code: 'PATIENT_EXPORT_UNREADABLE_DATA' });
 }
 
 /** Decifra ou interrompe: um dado que não abre nunca vira um campo vazio. */
-function open(ctx: Context, table: string, row: object, column: string, recordId = (row as { id: string }).id): string | null {
+function open(ctx: Pick<Context, 'tenantId'>, table: string, row: object, column: string, recordId = (row as { id: string }).id): string | null {
   const values = row as Record<string, unknown>;
   const ciphertext = values[`${column}Ciphertext`] as string | null;
   if (ciphertext === null) return null;
@@ -109,7 +117,7 @@ function open(ctx: Context, table: string, row: object, column: string, recordId
   }
 }
 
-function openJson(ctx: Context, table: string, row: { id: string }, column: string): unknown {
+function openJson(ctx: Pick<Context, 'tenantId'>, table: string, row: { id: string }, column: string): unknown {
   const value = open(ctx, table, row, column);
   if (value === null) return null;
   // Dados de atendimento gravados como texto ficam como estão.
@@ -162,7 +170,7 @@ const DEVICE_FIELDS: Array<[string, string]> = [
  * Lista fechada do que identifica o aparelho para uma pessoa. A coleta também guarda identificador e resumos técnicos
  * (visitorId, canvas, áudio), que são hashes e não saem.
  */
-function device(attributes: unknown) {
+export function device(attributes: unknown) {
   if (!attributes || typeof attributes !== 'object') return null;
   const source = attributes as Record<string, unknown>;
   const result: Record<string, unknown> = {};
@@ -190,14 +198,17 @@ const VALIDATION_STATUS = { validated: 'validada', invalid: 'inválida', unsuppo
 const EVIDENCE_EVENTS = { local_confirmation: 'confirmação da assinatura', external_export: 'download para assinar no GOV.BR', external_import: 'envio do documento assinado', external_accept: 'confirmação da assinatura GOV.BR' };
 const SIGNATURE_EVENTS = { signed: 'assinatura confirmada', stale: 'tentativa desatualizada', rejected: 'tentativa recusada', completed: 'processo concluído', cancelled: 'assinatura cancelada', external_cancelled: 'tentativa GOV.BR cancelada', revalidation_failed: 'conferência da assinatura externa falhou' };
 
-/** Registros da assinatura do próprio paciente, por contrato aplicado. Os do representante da clínica nunca entram. */
-async function patientSignatures(ctx: Context, contractIds: string[]) {
+/**
+ * Registros da assinatura de um papel, por contrato aplicado. Na pasta do paciente só entram os dele; os do
+ * representante da clínica, só na exportação da clínica.
+ */
+export async function signaturesByContract(ctx: Pick<Context, 'tx' | 'tenantId'>, contractIds: string[], role: 'patient' | 'professional') {
   const { tx, tenantId } = ctx;
   const result = new Map<string, unknown>();
   if (!contractIds.length) return result;
   const processes = await tx.select().from(signatureProcesses).where(and(eq(signatureProcesses.tenantId, tenantId), inArray(signatureProcesses.followupContractId, contractIds)));
   if (!processes.length) return result;
-  const participants = await tx.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, tenantId), inArray(signatureParticipants.processId, processes.map((row) => row.id)), eq(signatureParticipants.role, 'patient')));
+  const participants = await tx.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, tenantId), inArray(signatureParticipants.processId, processes.map((row) => row.id)), eq(signatureParticipants.role, role)));
   if (!participants.length) return result;
   const ids = participants.map((row) => row.id);
   const tokens = await tx.select().from(signatureTokens).where(and(eq(signatureTokens.tenantId, tenantId), inArray(signatureTokens.participantId, ids))).orderBy(asc(signatureTokens.createdAt));
@@ -214,11 +225,12 @@ async function patientSignatures(ctx: Context, contractIds: string[]) {
   for (const participant of participants) {
     const process = processes.find((row) => row.id === participant.processId)!;
     const own = <T extends { participantId: string }>(rows: T[]) => rows.filter((row) => row.participantId === participant.id);
-    const snapshot = participant.identitySnapshot as { fullName?: unknown } | null;
+    const snapshot = participant.identitySnapshot as { fullName?: unknown; name?: unknown } | null;
     result.set(process.followupContractId, {
       situaçãoDoProcesso: translate(SIGNATURE_STATUS, process.status),
       iniciadoEm: iso(process.createdAt),
-      nomeRegistrado: typeof snapshot?.fullName === 'string' ? snapshot.fullName : null,
+      // O retrato do representante guarda `name`; o do paciente, `fullName`.
+      nomeRegistrado: [snapshot?.fullName, snapshot?.name].find((value): value is string => typeof value === 'string') ?? null,
       situação: translate(SIGNATURE_STATUS, participant.status),
       assinadoEm: iso(participant.signedAt),
       linksDeAssinatura: own(tokens).map((row) => ({
@@ -616,7 +628,7 @@ async function contractRecords(ctx: Context) {
   const revisions: any[] = heads.length
     ? await tx.select().from(appliedDocumentRevisions).where(and(eq(appliedDocumentRevisions.tenantId, tenantId), inArray(appliedDocumentRevisions.id, heads)))
     : [];
-  const signatures = await patientSignatures(ctx, ids);
+  const signatures = await signaturesByContract(ctx, ids, 'patient');
 
   return rows.map((row, index) => {
     const entry: Record<string, unknown> = {
@@ -699,11 +711,11 @@ const ORIGINS = { manual: 'cadastro manual', site: 'site', whatsapp: 'WhatsApp',
 const LOSS_REASONS = { price: 'preço', no_response: 'sem resposta', competitor: 'escolheu outro lugar', not_interested: 'desistiu', timing: 'momento inadequado', other: 'outro' };
 const OPPORTUNITY_EVENTS = { created: 'criação', stage_changed: 'mudança de etapa', converted: 'ligação ao cadastro de paciente' };
 
-/** Só as oportunidades ligadas ao paciente, inclusive as excluídas. Quem as moveu não sai. */
-async function opportunities(ctx: Context) {
+/** Só as oportunidades do dono da seção, inclusive as excluídas. Quem as moveu não sai. */
+async function opportunities(ctx: Owner) {
   const { tx, tenantId } = ctx;
   const rows = await tx.select().from(crmOpportunities)
-    .where(and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.patientId, ctx.patient.id))).orderBy(asc(crmOpportunities.createdAt), asc(crmOpportunities.id));
+    .where(and(eq(crmOpportunities.tenantId, tenantId), ofOwner(ctx, crmOpportunities.patientId))).orderBy(asc(crmOpportunities.createdAt), asc(crmOpportunities.id));
   const events = rows.length
     ? await tx.select().from(crmOpportunityEvents).where(and(eq(crmOpportunityEvents.tenantId, tenantId), inArray(crmOpportunityEvents.opportunityId, rows.map((row) => row.id)))).orderBy(asc(crmOpportunityEvents.createdAt), asc(crmOpportunityEvents.id))
     : [];
@@ -743,14 +755,14 @@ async function opportunities(ctx: Context) {
 const QUOTE_STATUSES = { draft: 'rascunho', sent: 'enviado', accepted: 'aceito', opened: 'aberto como acompanhamento', cancelled: 'cancelado' };
 
 /** Os orçamentos das oportunidades do paciente, mesmo cancelados. Quem os fez não sai. */
-async function quoteRows(ctx: Context) {
+async function quoteRows(ctx: Owner) {
   const { tx, tenantId } = ctx;
   const own = tx.select({ id: crmOpportunities.id }).from(crmOpportunities)
-    .where(and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.patientId, ctx.patient.id)));
+    .where(and(eq(crmOpportunities.tenantId, tenantId), ofOwner(ctx, crmOpportunities.patientId)));
   return tx.select().from(quotes).where(and(eq(quotes.tenantId, tenantId), inArray(quotes.opportunityId, own))).orderBy(asc(quotes.number));
 }
 
-async function quoteRecords(ctx: Context) {
+async function quoteRecords(ctx: Owner) {
   return (await quoteRows(ctx)).map((row) => {
     let message: string | null;
     let acceptance: ReturnType<typeof quoteAcceptance>;
@@ -785,13 +797,17 @@ const RADAR_TYPES = { no_show_risk: 'risco de falta', stale_quote: 'orçamento p
 const RADAR_ACTIONS = { contacted: 'chamado', recovered: 'recuperado', dismissed: 'dispensado' };
 
 /** O que a equipe fez no radar com o paciente, direto ou pela oportunidade dele. Quem fez não sai. */
-async function radarActions(ctx: Context) {
+async function radarActions(ctx: Owner) {
   const { tx, tenantId } = ctx;
   const own = tx.select({ id: crmOpportunities.id }).from(crmOpportunities)
-    .where(and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.patientId, ctx.patient.id)));
+    .where(and(eq(crmOpportunities.tenantId, tenantId), ofOwner(ctx, crmOpportunities.patientId)));
+  // Sem paciente, a ação que aponta para a oportunidade de quem virou paciente já saiu na pasta dele.
+  const whose = ctx.patient
+    ? or(eq(recoveryActions.patientId, ctx.patient.id), inArray(recoveryActions.opportunityId, own))
+    : and(isNull(recoveryActions.patientId), or(isNull(recoveryActions.opportunityId), inArray(recoveryActions.opportunityId, own)));
   const rows = await tx.select({ action: recoveryActions, procedureName: procedures.name }).from(recoveryActions)
     .leftJoin(procedures, and(eq(procedures.tenantId, recoveryActions.tenantId), eq(procedures.id, recoveryActions.procedureId)))
-    .where(and(eq(recoveryActions.tenantId, tenantId), or(eq(recoveryActions.patientId, ctx.patient.id), inArray(recoveryActions.opportunityId, own))))
+    .where(and(eq(recoveryActions.tenantId, tenantId), whose))
     .orderBy(asc(recoveryActions.createdAt), asc(recoveryActions.id));
   return rows.map(({ action: row, procedureName }) => ({
     tipo: translate(RADAR_TYPES, row.type),
@@ -808,10 +824,10 @@ async function radarActions(ctx: Context) {
 const CONSENT_CONTEXTS = { site: 'formulário de interesse do site', anamnesis: 'anamnese por link', appointment_confirmation: 'confirmação de presença' };
 
 /** O que o paciente autorizou nos formulários públicos, inclusive como interessado, antes de virar paciente. */
-async function consents(ctx: Context) {
+async function consents(ctx: Owner) {
   const { tx, tenantId } = ctx;
   const own = (column: typeof appliedAnamneses | typeof appointments | typeof crmOpportunities) => tx.select({ id: column.id }).from(column)
-    .where(and(eq(column.tenantId, tenantId), eq(column.patientId, ctx.patient.id)));
+    .where(and(eq(column.tenantId, tenantId), ofOwner(ctx, column.patientId)));
   const rows = await tx.select().from(publicConsents).where(and(eq(publicConsents.tenantId, tenantId), or(
     inArray(publicConsents.appliedAnamnesisId, own(appliedAnamneses)),
     inArray(publicConsents.appointmentId, own(appointments)),
@@ -849,7 +865,21 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['consentimentos', consents],
 ];
 
-async function readPatient(tx: Transaction, actor: ClinicSession, patientId: string) {
+/** O funil de quem não é paciente, com as mesmas seções e os mesmos campos da pasta de um paciente. */
+export async function leadRecords(tx: Transaction, tenantId: string) {
+  const none = () => null;
+  const ctx: Owner = { tx, tenantId, patient: null, actorUserId: '', followups: [], appointments: [], followupNumber: none, appointmentNumber: none, addFile: none, nextNumber: () => 0 };
+  return {
+    oportunidadesSemPaciente: await opportunities(ctx),
+    orçamentosSemPaciente: await quoteRecords(ctx),
+    açõesDoRadarSemPaciente: await radarActions(ctx),
+    consentimentosDeInteressados: await consents(ctx),
+  };
+}
+
+type Actor = Pick<ClinicSession, 'tenantId' | 'userId'>;
+
+async function readPatient(tx: Transaction, actor: Actor, patientId: string) {
   const { tenantId } = actor;
   const [patient] = await tx.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId)));
   if (!patient) return null;
@@ -898,7 +928,7 @@ export const EXPORT_MAX_FILE_BYTES = 50_000_000;
 
 const startsWith = (bytes: Uint8Array, signature: string, offset = 0) => [...signature].every((character, index) => bytes[offset + index] === character.charCodeAt(0));
 
-function extensionOf(kind: PlannedFile['kind'], bytes: Uint8Array) {
+export function extensionOf(kind: PlannedFile['kind'], bytes: Uint8Array) {
   if (kind === 'anexo') return Object.values(ATTACHMENT_TYPES).find((type) => type.matches(bytes))?.extension ?? 'bin';
   if (kind === 'contrato') return startsWith(bytes, '%PDF-') ? 'pdf' : startsWith(bytes, 'PK\u0003\u0004') ? 'docx' : 'bin';
   const image = inspectImage(bytes);
@@ -910,8 +940,9 @@ function extensionOf(kind: PlannedFile['kind'], bytes: Uint8Array) {
   return 'bin';
 }
 
-async function readFile(file: PlannedFile) {
-  const bytes = await downloadObjectBytes(file.objectKey, EXPORT_MAX_FILE_BYTES);
+/** O arquivo do storage, conferido com o resumo e o tamanho gravados quando há. */
+export async function readStoredFile(file: Pick<PlannedFile, 'objectKey' | 'expected'>, maxBytes: number) {
+  const bytes = await downloadObjectBytes(file.objectKey, maxBytes);
   const { hash, size } = file.expected ?? {};
   if ((size != null && bytes.byteLength !== size) || (hash && createHash('sha256').update(bytes).digest('hex') !== hash.toLowerCase())) {
     throw Object.assign(new Error('Stored file does not match its record.'), { name: 'FileMismatch' });
@@ -919,20 +950,24 @@ async function readFile(file: PlannedFile) {
   return bytes;
 }
 
-/** Os arquivos vêm antes do JSON, que assim registra o nome real de cada um e o que faltou. */
-async function* zipEntries(tenantId: string, { data, files, generatedAt }: NonNullable<Awaited<ReturnType<typeof readPatient>>>): AsyncGenerator<ZipEntry> {
+type PatientSnapshot = NonNullable<Awaited<ReturnType<typeof readPatient>>>;
+type EntryOptions = { maxFileBytes?: number; onMissing?: (file: { kind: PlannedFile['kind']; recordId: string; description: string }) => void };
+
+/** A pasta de um paciente. Os arquivos vêm antes do JSON, que assim registra o nome real de cada um e o que faltou. */
+export async function* patientExportEntries(tenantId: string, { data, files, generatedAt }: PatientSnapshot, { maxFileBytes = EXPORT_MAX_FILE_BYTES, onMissing }: EntryOptions = {}): AsyncGenerator<ZipEntry> {
   const missing: string[] = [];
   const text = (name: string, content: string): ZipEntry => ({ name, data: new TextEncoder().encode(content), modifiedAt: generatedAt });
   for (const file of files) {
     let bytes: Uint8Array;
     try {
-      bytes = await readFile(file);
+      bytes = await readStoredFile(file, maxFileBytes);
     } catch (error) {
       // Sem chave do objeto e sem a descrição, que nomeia o procedimento.
       const errorName = error instanceof Error ? error.name : 'UnknownError';
       logger.warn('patient_export.file_unavailable', { tenantId, kind: file.kind, recordId: file.recordId, errorName });
-      missing.push(`- ${file.description} (${errorName === 'ObjectTooLarge' ? `passa de ${EXPORT_MAX_FILE_BYTES / 1_000_000} MB e é grande demais para esta cópia` : 'não pôde ser lido'})`);
+      missing.push(`- ${file.description} (${errorName === 'ObjectTooLarge' ? `passa de ${maxFileBytes / 1_000_000} MB e é grande demais para esta cópia` : 'não pôde ser lido'})`);
       file.target.avisoSobreArquivo = 'Um arquivo deste registro não foi incluído. Veja arquivos-nao-incluidos.txt.';
+      onMissing?.({ kind: file.kind, recordId: file.recordId, description: missing.at(-1)!.slice(2) });
       continue;
     }
     const name = `${file.base}.${extensionOf(file.kind, bytes)}`;
@@ -953,11 +988,15 @@ async function* zipEntries(tenantId: string, { data, files, generatedAt }: NonNu
   yield text('resumo.html', renderPatientHtml(data));
 }
 
+/** Tudo o que o banco guarda do paciente, lido numa só transação; `null` se ele não for da clínica de quem pede. */
+export const readPatientExport = (actor: Actor, patientId: string) =>
+  getDatabase().transaction((tx) => readPatient(tx, actor, patientId), { isolationLevel: 'repeatable read', accessMode: 'read only' });
+
 /** `null` quando o paciente não é da clínica de quem pede. */
 export async function exportPatient(actor: ClinicSession, patientId: string): Promise<{ filename: string; stream: ReadableStream<Uint8Array> } | null> {
   if (!actor.permissions.includes('patients.export')) throw permissionError();
   if (!isUuid(patientId)) return null;
-  const snapshot = await getDatabase().transaction((tx) => readPatient(tx, actor, patientId), { isolationLevel: 'repeatable read', accessMode: 'read only' });
+  const snapshot = await readPatientExport(actor, patientId);
   if (!snapshot) return null;
   const counts = Object.fromEntries(Object.entries(snapshot.data).flatMap(([key, value]) => (Array.isArray(value) ? [[key, value.length]] : [])));
   await recordClinicAudit(getDatabase(), {
@@ -966,7 +1005,7 @@ export async function exportPatient(actor: ClinicSession, patientId: string): Pr
   });
   return {
     filename: `dados-do-paciente-${civilDateOf(snapshot.generatedAt)}.zip`,
-    stream: createZipStream(zipEntries(actor.tenantId, snapshot), {
+    stream: createZipStream(patientExportEntries(actor.tenantId, snapshot), {
       onError: (error) => logger.error('patient_export.stream_failed', { tenantId: actor.tenantId, patientId, errorName: error instanceof Error ? error.name : 'UnknownError' }),
     }),
   };

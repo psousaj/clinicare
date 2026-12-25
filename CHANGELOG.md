@@ -18,6 +18,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Orçamento online (plano Pró): combo, plano ou procedimentos com desconto, entrada e parcelas, enviado por link em que o paciente lê e aceita, vê o Pix da entrada e a equipe abre o acompanhamento com o preço negociado. Selo no quadro do CRM, valor no radar de orçamento parado, pendência no painel do dia, modelo de mensagem próprio e inclusão na exportação dos dados do paciente. Arquivar o paciente cancela os orçamentos não aceitos. Cancelar um orçamento que mudou de situação desde que foi aberto na tela é recusado. A primeira parcela não vence antes da validade, combo fora da vigência não é orçado, o aceite exige a versão vigente dos textos, e excluir o cartão é recusado com orçamento aceito e cancela os demais.
 - Apagar paciente (todos os planos), só para o administrador e só para o cadastro sem registro clínico ou financeiro, como o criado por engano: a tela recebe antes o que será removido, a confirmação é o nome completo e a auditoria guarda só o id e as contagens.
 - A receber com vencimento (planos Standard e Pró): parcelas com data por acompanhamento ou avulso, quitadas pelos pagamentos da mais antiga para a mais nova, lista de atrasados, a vencer e sem vencimento, “Parcela atrasada” no radar e pendência no painel do dia. Entra na exportação dos dados do paciente. Os saldos existentes ficam sem vencimento; sem o recurso, o que já foi combinado continua valendo e pode ser removido.
+- Encerramento de clínica pela CLI (`manage tenant close`, `export`, `deliver`, `closure` e `reopen`): bloqueia a clínica com carência de 60 dias, gera o pacote com os dados de todos os pacientes e da clínica, numa pasta que abre sem internet e com manifesto de SHA-256, e registra a confirmação de entrega. **Ainda não apaga nada.** Veja o [runbook](docs/runbooks/encerramento-de-clinica.md).
 
 - Tela Recepção: quem aguarda e há quanto tempo, quem falta chegar, receber na própria linha, com troco no dinheiro, e o caixa do dia.
 - Páginas de Privacidade e de Termos, com links no login, no cadastro, no convite e na landing. Aberta pelo link de uma clínica, a política mostra os dados do cadastro dela.
@@ -36,8 +37,11 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - **Agendar ou remarcar sobre outro horário do mesmo profissional, ou sobre um bloqueio, passa a ser recusado** (409) até ser marcado como encaixe. Os sobrepostos que já existiam continuam abrindo e podendo ser concluídos.
 - **Combo fora da vigência não abre mais acompanhamento**, direto ou por evento (409), com a mesma regra de dia civil do orçamento; no evento, o dia do fim agora vale inteiro. Orçamento já enviado ou aceito continua abrindo. O novo acompanhamento e o orçamento deixam de oferecer esse combo e dizem as datas dele.
 - O pagamento feito ao confirmar um atendimento fica ligado ao agendamento, e a agenda devolve o que já entrou nos agendamentos em aberto.
+- Os arquivos novos no storage levam o dono na chave (`<clínica>_<uuid>` ou `user_<usuário>_<uuid>`). Os antigos continuam valendo.
+- O painel e `reactivate-tenant` recusam desbloquear clínica com encerramento aberto.
 
 ### Corrigido
+- O rascunho de um modelo de contrato só aceita arquivo enviado pela própria clínica, ou o que ele já tem.
 - A fila de limpeza de arquivos passa a ser processada pela própria API, a cada 15 minutos; antes, o que sobrava no storage ficava lá.
 - Gerar o documento de um contrato confere de novo, depois de copiar o PDF, se o paciente continua ativo, e nem ele nem o anexo gravam registro apontando para um arquivo que a limpeza já apagou.
 - A agenda mostra os agendamentos de qualquer semana; antes, além de uns 14 dias, ela parecia livre.

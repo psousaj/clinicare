@@ -442,6 +442,13 @@
       "when": 1795663000025,
       "tag": "0062_payment_appointment",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795663000026,
+      "tag": "0063_clinic_closures",
+      "breakpoints": true
     }
   ]
 }

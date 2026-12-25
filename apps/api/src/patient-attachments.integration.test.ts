@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
+import { ownsObjectKey } from './storage';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
@@ -131,6 +132,7 @@ integration('Anexos e exames com PostgreSQL e storage', () => {
     expect(row!.contentHash).toBe(createHash('sha256').update(FILES['application/pdf']).digest('hex'));
     // O objeto guardado não é o do envio: a URL de envio, ainda válida, não troca o que foi conferido.
     expect(row!.objectKey).not.toBe(sent.key);
+    for (const key of [sent.key, row!.objectKey]) expect(ownsObjectKey({ tenantId: row!.tenantId }, key)).toBe(true);
     expect(await exists(sent.key)).toBe(false);
     await put(sent.url, HTML, 'application/pdf');
     await storageModule.deleteObject(sent.key);

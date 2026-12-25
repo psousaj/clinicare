@@ -4,7 +4,7 @@ import {
   buildProtectedAad, decryptValue, encryptValue, getDatabase,
   followupItems, followups, procedures, appointments, appointmentItems, attendances, attendancePhotos,
 } from '@clinicare/db';
-import { downloadUrl, uploadUrl } from './storage';
+import { downloadUrl, uploadUrl, newObjectKey } from './storage';
 import { civilDateOf } from './civil-date';
 import { notOfArchivedPatient, requireActiveOwner, requireActivePatient } from './patients';
 import { memberNames, requireAttendingMember } from './professionals';
@@ -485,7 +485,7 @@ export async function presignAttendancePhoto(tenantId: string, attendanceId: str
     return (await tx.select({ id: attendances.id }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, attendanceId)))).at(0);
   });
   if (!attendance) throw notFound('Atendimento não encontrado.');
-  const key = randomUUID(), signedUploadUrl = await uploadUrl(key, contentType);
+  const key = newObjectKey({ tenantId }), signedUploadUrl = await uploadUrl(key, contentType);
   return { uploadUrl: signedUploadUrl, objectKey: key, uploadToken: photoUploadToken(tenantId, attendanceId, key, contentHash ?? ''), expiresInSeconds: 300 };
 }
 

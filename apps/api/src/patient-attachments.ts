@@ -17,7 +17,7 @@ import { retryDocumentCleanupJob } from './clinical';
 import { logger } from './logger';
 import { isUuid, requireActivePatient } from './patients';
 import { memberNames } from './professionals';
-import { downloadObjectBytes, downloadUrl, uploadObjectBytes, uploadUrl } from './storage';
+import { downloadObjectBytes, downloadUrl, uploadObjectBytes, uploadUrl, newObjectKey } from './storage';
 
 type Database = ReturnType<typeof getDatabase>;
 type Executor = Pick<Database, 'select'>;
@@ -199,7 +199,7 @@ export async function presignAttachment(actor: ClinicSession, patientId: string,
   if (!Number.isInteger(size) || (size as number) < 1 || (size as number) > ATTACHMENT_MAX_BYTES) throw invalid(`O arquivo deve ter até ${ATTACHMENT_MAX_BYTES / 1_000_000} MB.`);
   const { tenantId } = actor;
   const patient = await getDatabase().transaction((tx) => requireActivePatient(tx, tenantId, patientId));
-  const objectKey = randomUUID();
+  const objectKey = newObjectKey({ tenantId });
   const url = await uploadUrl(objectKey, contentType);
   const jobId = await reserveObject(tenantId, objectKey);
   const uploadToken = signUpload({ id: randomUUID(), tenantId, patientId: patient.id, objectKey, contentType, size: size as number, jobId, expiresAt: Date.now() + UPLOAD_TOKEN_MS });
@@ -263,7 +263,7 @@ export async function createAttachment(actor: ClinicSession, patientId: string, 
     throw error;
   }
 
-  const objectKey = randomUUID();
+  const objectKey = newObjectKey({ tenantId });
   const jobId = await reserveObject(tenantId, objectKey);
   let response: Awaited<ReturnType<typeof responsesOf>>[number];
   try {

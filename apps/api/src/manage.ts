@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import readline from 'node:readline/promises';
 import { closeDatabase } from '@clinicare/db';
 import { createClinicAdministrator, createTenant, listAdministrators, listTenants } from './admin-commands';
+import { ClosureError, closeClinic, closureStatus, recordDelivery, reopenClinic } from './clinic-closure';
+import { exportClinic } from './clinic-export';
 
 // CLI administrativo avulso — roda dentro do container (dist) ou no host:
 //   docker compose exec app bun apps/api/dist/manage.js tenant create --name "Clínica"
@@ -11,7 +13,7 @@ import { createClinicAdministrator, createTenant, listAdministrators, listTenant
 
 export function parseManageArgs(args: string[]): { group: string; action: string; options: Map<string, string>; flags: Set<string> } {
   const [group, action, ...rest] = args;
-  if (!group || !action) throw new Error('Uso: manage <tenant|admin> <create|list> [--opcao valor] [--flag].');
+  if (!group || !action) throw new Error('Uso: manage <tenant|admin> <comando> [--opcao valor] [--flag].');
   const options = new Map<string, string>();
   const flags = new Set<string>();
   for (let index = 0; index < rest.length; index += 1) {
@@ -69,7 +71,14 @@ const HELP = `manage — administração avulsa (banco vazio sem bootstrap, p. e
   manage tenant list
   manage admin create --tenant-id <id> --name "Nome" --email a@b.c [--password ...]
     sem --password, a senha é pedida no stdin sem eco (use docker exec -it)
-  manage admin list [--tenant-id <id>]`;
+  manage admin list [--tenant-id <id>]
+
+Encerramento de clínica (ADR 0027); --operator é o e-mail de um administrador da plataforma ativo:
+  manage tenant close --tenant-id <id> --request "referência do pedido" --operator <e-mail>
+  manage tenant reopen --tenant-id <id> --operator <e-mail>
+  manage tenant export --tenant-id <id> --out <pasta vazia> --operator <e-mail>
+  manage tenant deliver --tenant-id <id> --reference "confirmação da clínica" --operator <e-mail>
+  manage tenant closure --tenant-id <id>`;
 
 export async function runManage(rawArgs: string[]) {
   const { group, action, options } = parseManageArgs(rawArgs);
@@ -80,6 +89,15 @@ export async function runManage(rawArgs: string[]) {
     const rows = await listTenants();
     for (const row of rows) console.log(`${row.active ? 'ativo  ' : 'inativo'} ${row.id}  ${row.name}`);
     return { count: rows.length };
+  }
+  if (group === 'tenant') {
+    const tenantId = opt(options, 'tenant-id', 'tenant', 'tenantId');
+    const operator = opt(options, 'operator');
+    if (action === 'close') return await closeClinic({ tenantId, request: opt(options, 'request'), operator });
+    if (action === 'reopen') return await reopenClinic({ tenantId, operator });
+    if (action === 'export') return await exportClinic({ tenantId, out: opt(options, 'out'), operator });
+    if (action === 'deliver') return await recordDelivery({ tenantId, reference: opt(options, 'reference'), operator });
+    if (action === 'closure') return await closureStatus(tenantId);
   }
   if (group === 'admin' && action === 'create') {
     const password = opt(options, 'password', 'senha') || (await promptHiddenPassword());
@@ -103,10 +121,14 @@ if (import.meta.main) {
   try {
     console.log(JSON.stringify(await runManage(Bun.argv.slice(2))));
   } catch (error) {
-    const cause = (error as { cause?: unknown })?.cause;
-    console.error(error instanceof Error ? error.message : error);
-    if (cause && cause !== error) console.error(cause instanceof Error ? cause.message : cause);
-    console.error(HELP);
+    // Recusa de regra: o código e o motivo bastam, sem a ajuda por cima.
+    if (error instanceof ClosureError) console.error(`${error.code}: ${error.message}`);
+    else {
+      const cause = (error as { cause?: unknown })?.cause;
+      console.error(error instanceof Error ? error.message : error);
+      if (cause && cause !== error) console.error(cause instanceof Error ? cause.message : cause);
+      console.error(HELP);
+    }
     process.exitCode = 1;
   } finally {
     await closeDatabase();

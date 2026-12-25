@@ -6,7 +6,8 @@ import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildPatientAad, closeDatabase, encryptValue, getDatabasePool, migrateDatabase } from '@clinicare/db';
+import { buildPatientAad, buildProtectedAad, closeDatabase, encryptValue, getDatabasePool, migrateDatabase } from '@clinicare/db';
+import { closeClinic, closureStatus, reopenClinic } from './clinic-closure';
 import { assertSafeIntegrationDatabase, integration } from './integration-support';
 import { permissionsFor } from './permissions';
 import { listReceivables } from './receivables';
@@ -24,6 +25,7 @@ const TABLES = [
   'tenants', 'user', 'user_tenant_memberships', 'patients', 'procedures', 'combos', 'combo_items', 'plans', 'plan_versions',
   'plan_version_items', 'events', 'followups', 'followup_items', 'appointments', 'attendances', 'payments',
   'crm_opportunities', 'recovery_actions', 'clinic_message_templates', 'saas_plans', 'clinic_subscriptions',
+  'anamneses', 'applied_anamneses', 'applied_anamnesis_notes', 'clinic_site_slugs', 'clinic_sites',
 ];
 
 const tenantId = crypto.randomUUID();
@@ -31,6 +33,8 @@ const userId = `user-${crypto.randomUUID()}`;
 const id = () => crypto.randomUUID();
 const patient = { owing: id(), paid: id(), deleted: id() };
 const followup = { procedure: id(), combo: id(), plan: id(), event: id(), cancelled: id() };
+const siteSlug = `em-uso-${tenantId.slice(0, 8)}`;
+const noteId = id();
 const past = (days: number) => new Date(Date.now() - days * 86_400_000);
 
 let workdir: string;
@@ -137,6 +141,14 @@ async function seed() {
   await action('overdue_return', { patient_id: patient.owing, procedure_id: procedureId, action: 'dismissed' });
   await action('open_balance', { followup_id: followup.procedure, patient_id: patient.owing, undone_at: past(79), undone_by_user_id: userId });
   for (const kind of ['confirmation', 'charge', 'return', 'recovery']) await insert('clinic_message_templates', { tenant_id: tenantId, kind, body: `Modelo ${kind}` });
+
+  const anamnesisId = id(), appliedId = id();
+  await insert('anamneses', { id: anamnesisId, tenant_id: tenantId, title: 'Ficha antiga' });
+  await insert('applied_anamneses', { id: appliedId, tenant_id: tenantId, patient_id: patient.owing, followup_id: followup.procedure, anamnesis_id: anamnesisId, version: 1, title_snapshot: 'Ficha antiga', schema_snapshot: {} });
+  const note = encryptValue('Observação antiga', buildProtectedAad(tenantId, 'applied_anamnesis_notes', noteId, 'content', 1));
+  await insert('applied_anamnesis_notes', { id: noteId, tenant_id: tenantId, applied_anamnesis_id: appliedId, content_ciphertext: note.ciphertext, content_nonce: note.nonce, content_key_version: note.keyVersion });
+  await insert('clinic_site_slugs', { slug: siteSlug, tenant_id: tenantId, published_at: past(30) });
+  await insert('clinic_sites', { tenant_id: tenantId, slug: siteSlug, published: true, title: 'Site em uso', whatsapp: '5585999990000' });
 }
 
 integration('migrations da 2.1 sobre um banco da 2.0 em uso', () => {
@@ -176,7 +188,7 @@ integration('migrations da 2.1 sobre um banco da 2.0 em uso', () => {
     const applied = async () => Number((await query('select count(*) from clinicare.__drizzle_migrations')).rows[0].count);
     expect(await applied()).toBe(LAST_OF_2_0 + 1);
     await migrateDatabase();
-    expect(await applied()).toBeGreaterThanOrEqual(63);
+    expect(await applied()).toBeGreaterThanOrEqual(64);
     for (const table of TABLES) {
       expect(before[table]!.rows.length).toBeGreaterThan(0);
       expect({ table, rows: await rowsOf(table, before[table]!.columns) }).toEqual({ table, rows: before[table]!.rows as string[] });
@@ -197,6 +209,35 @@ integration('migrations da 2.1 sobre um banco da 2.0 em uso', () => {
     const linked = (appointment: string) => insert('payments', { id: id(), tenant_id: tenantId, followup_id: followup.cancelled, amount_cents: 100, method: 'pix', appointment_id: appointment });
     await expect(linked(foreign)).rejects.toMatchObject({ code: '23503' });
     await linked(appointmentId);
+  });
+
+  it('o que já existia aceita o encerramento: observação presa à clínica, endereço reservado sem dono', async () => {
+    const operator = `operador-${id()}@example.test`;
+    await insert('platform_admins', { id: id(), name: 'Operador', email: operator, password_hash: 'sem-login', active: true });
+    expect((await query('select count(*) from clinicare.clinic_closures')).rows[0].count).toBe('0');
+
+    // A observação continua imutável; só a transação que nomeia a clínica dela pode apagá-la.
+    const remove = () => query('delete from clinicare.applied_anamnesis_notes where id = $1', [noteId]);
+    await expect(remove()).rejects.toMatchObject({ code: '55000' });
+    await expect(query('update clinicare.applied_anamnesis_notes set content_key_version = 2 where id = $1', [noteId])).rejects.toMatchObject({ code: '55000' });
+
+    await closeClinic({ tenantId, request: 'pedido da clínica', operator });
+    expect(await closureStatus(tenantId)).toMatchObject({ state: 'encerrada', patients: 3 });
+    await reopenClinic({ tenantId, operator });
+
+    const client = await getDatabasePool().connect();
+    try {
+      await client.query('begin');
+      await client.query("select set_config('app.purging_clinic', $1, true)", [tenantId]);
+      expect((await client.query('delete from clinicare.applied_anamnesis_notes where id = $1', [noteId])).rowCount).toBe(1);
+      // O endereço publicado pode ficar sem dono, depois que o site sai.
+      await client.query('delete from clinicare.clinic_sites where tenant_id = $1', [tenantId]);
+      expect((await client.query('update clinicare.clinic_site_slugs set tenant_id = null where slug = $1', [siteSlug])).rowCount).toBe(1);
+    } finally {
+      await client.query('rollback');
+      client.release();
+    }
+    await expect(query('insert into clinicare.clinic_site_slugs (slug, tenant_id) values ($1, null)', [`sem-dono-${tenantId.slice(0, 8)}`])).rejects.toMatchObject({ code: '23514' });
   });
 
   it('um saldo antigo aparece sem vencimento, e não como atraso', async () => {

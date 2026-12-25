@@ -9,7 +9,7 @@ import { requireActiveContractOwner } from './patients';
 import { findProfessionalProfile } from './professionals';
 import { decryptMaterializationContext, encryptMaterializationContext, renderDocx, type MaterializationContext } from './contract-materialization';
 import { createLibreOfficeConverter } from './docx-pdf';
-import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObject } from './storage';
+import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObject, newObjectKey } from './storage';
 
 const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -117,13 +117,13 @@ export async function generateFollowupContract(tenantId: string, followupContrac
     }
     const source = await downloadObjectBytes(version.sourceDocxObjectKey);
     const rendered = renderDocx(source, context, { contexts: version.contextConfiguration, allowedPlaceholders: version.allowedPlaceholders, requiredPlaceholders: version.requiredPlaceholders });
-    const docxKey = randomUUID();
+    const docxKey = newObjectKey({ tenantId });
     generatedObjectKeys.push(docxKey);
     await uploadObjectBytes(docxKey, rendered, DOCX);
     if (!await verifyObject(docxKey, hash(rendered), rendered.byteLength, DOCX)) throw new Error('Materialized DOCX failed storage verification.');
     const converter = createLibreOfficeConverter();
     const pdf = await converter.convertDocxToPdf(rendered);
-    const pdfKey = randomUUID();
+    const pdfKey = newObjectKey({ tenantId });
     generatedObjectKeys.push(pdfKey);
     await uploadObjectBytes(pdfKey, pdf, PDF);
     if (pdf.byteLength < 5 || new TextDecoder().decode(pdf.slice(0, 5)) !== '%PDF-') throw new Error('LibreOffice returned an invalid PDF.');

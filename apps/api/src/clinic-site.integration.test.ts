@@ -18,7 +18,7 @@ import {
 } from './integration-support';
 import { logger } from './logger';
 import * as storageModule from './storage';
-import { downloadObjectBytes, headObject, storage } from './storage';
+import { downloadObjectBytes, headObject, storage, ownsObjectKey } from './storage';
 import { createWebApp } from './web-server';
 
 type Headers_ = Record<string, string>;
@@ -407,7 +407,7 @@ integration('site da clínica com PostgreSQL e storage', () => {
     expect(added.status).toBe(201);
     expect(added.body.photos).toEqual([{ id: expect.any(String), url: expect.stringMatching(/^\/api\/clinic\/site\/photos\//), alt: '', width: 1600, height: 900 }]);
     const [row] = await photoRows(owner.tenantId);
-    expect(row!.objectKey).not.toContain('/');
+    expect(ownsObjectKey({ tenantId: owner.tenantId }, row!.objectKey)).toBe(true);
     expect(await downloadObjectBytes(row!.objectKey)).toEqual(clean);
     const served = await call(owner.headers(), 'GET', added.body.photos[0].url);
     expect([served.status, served.headers.get('content-type'), served.headers.get('cache-control'), served.bytes]).toEqual([200, 'image/jpeg', 'private, no-cache', clean]);

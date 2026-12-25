@@ -153,7 +153,7 @@ Paciente que o administrador tira das operações correntes sem apagar nada do s
 _Avoid_: paciente excluído, apagado, anonimização automática
 
 **Retenção histórica**:
-Dado clínico, financeiro, contratual, de atendimento ou resposta não é excluído nem anonimizado, e não há descarte automático por prazo. Quem tem esses registros só pode ser arquivado. Apagar de verdade é uma operação explícita e auditada, só para o cadastro sem registro clínico ou financeiro, como o criado por engano (ADR 0025).
+Dado clínico, financeiro, contratual, de atendimento ou resposta não é excluído nem anonimizado, e não há descarte automático por prazo. Quem tem esses registros só pode ser arquivado. Apagar de verdade é uma operação explícita e auditada, só para o cadastro sem registro clínico ou financeiro, como o criado por engano (ADR 0025). Vale enquanto a clínica usa o serviço: no encerramento, ela recebe uma cópia antes de qualquer apagamento (ADR 0027).
 
 **Paciente apagado**:
 Cadastro removido de verdade pelo administrador, com confirmação pelo nome completo, junto com o que só existia por causa dele: agendamentos, anamneses não respondidas, consentimentos, oportunidades ligadas, orçamentos não aceitos e pendências. Só cabe a quem não tem atendimento, acompanhamento, pagamento, anamnese respondida, evolução, problema, anexo ou orçamento aceito. Fica na auditoria o id e as contagens, sem o nome; só o backup recupera.
@@ -467,6 +467,14 @@ _Avoid_: venda
 **Exportação do paciente**:
 Cópia dos dados de um paciente, gerada pelo administrador para atender o direito de acesso da LGPD: um ZIP com os dados, um resumo legível e os arquivos. Não leva segredos do sistema nem dados de terceiros (de quem atendeu, só o nome), marca o que foi cancelado ou excluído, avisa o que não pôde ser lido e fica na auditoria da clínica.
 _Avoid_: backup, relatório do paciente, exportação da clínica
+
+**Encerramento de clínica**:
+Saída de uma clínica do serviço, registrada pela operação da plataforma a partir do pedido dela. A clínica fica bloqueada (acesso, site e links) e pode ser reaberta; há uma carência de 60 dias, e nada é apagado sem que ela confirme o recebimento da cópia dos dados. O registro do encerramento sobrevive à clínica e não tem dado de paciente. O apagamento ainda não existe (ADR 0027).
+_Avoid_: bloqueio (que é reversível e não tem carência), cancelamento de plano, exclusão de conta
+
+**Exportação da clínica**:
+Pacote entregue à clínica que encerra: uma pasta que abre sem internet, com a pasta de cada paciente, igual à exportação do paciente, o que é só da clínica (catálogo, equipe, financeiro, site, funil sem paciente, assinatura) e um manifesto com o SHA-256 de cada arquivo. Não leva segredos do sistema. Sai sem cifra: quem opera cifra antes de entregar.
+_Avoid_: backup, exportação do paciente, exportação contábil
 
 ## Funil comercial
 

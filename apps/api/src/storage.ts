@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, CopyObjectCommand } from '@aws-sdk/client-s3';
+import { createHash, randomUUID } from 'node:crypto';
+import { S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, DeleteObjectCommand, CopyObjectCommand, ListObjectsV2Command, type ListObjectsV2CommandOutput } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { resolveStorageConfig } from './storage-config';
 
@@ -10,6 +10,31 @@ const configuredAccessKeyId = config.provider === 'ministack' ? process.env.MINI
 const configuredSecretAccessKey = config.provider === 'ministack' ? process.env.MINISTACK_SECRET_ACCESS_KEY?.trim() : secretAccessKey;
 export const bucket = config.bucket;
 export const storage = config.endpoint && configuredAccessKeyId && configuredSecretAccessKey && bucket ? new S3Client({ region: config.region, endpoint: config.endpoint, forcePathStyle: config.forcePathStyle, credentials: { accessKeyId: configuredAccessKeyId, secretAccessKey: configuredSecretAccessKey } }) : null;
+/**
+ * Dono do objeto, escrito no começo da chave: a clínica ou, na foto de perfil, a pessoa (que pode estar em mais de uma
+ * clínica). As chaves anteriores são só um UUID: continuam sendo lidas e limpas, mas não dizem de quem são.
+ */
+export type ObjectOwner = { tenantId: string } | { userId: string };
+/** Também é o prefixo que lista tudo o que o dono tem no bucket. */
+export const objectKeyPrefix = (owner: ObjectOwner) => ('tenantId' in owner ? `${owner.tenantId}_` : `user_${owner.userId}_`);
+export const newObjectKey = (owner: ObjectOwner) => `${objectKeyPrefix(owner)}${randomUUID()}`;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const ownsObjectKey = (owner: ObjectOwner, key: unknown): key is string => {
+  const prefix = objectKeyPrefix(owner);
+  return typeof key === 'string' && key.startsWith(prefix) && UUID.test(key.slice(prefix.length));
+};
+
+/** Todos os objetos do bucket (ou do prefixo), uma página de cada vez. */
+export async function* listObjects(prefix?: string) {
+  if (!storage || !bucket) throw new Error('R2 is not configured.');
+  let token: string | undefined;
+  do {
+    const page: ListObjectsV2CommandOutput = await storage.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+    for (const object of page.Contents ?? []) yield { key: object.Key!, lastModified: object.LastModified!, size: object.Size ?? 0 };
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+}
+
 export const uploadUrl = async (key: string, contentType: string) => {
   if (!storage || !bucket) throw new Error('R2 is not configured.');
   return getSignedUrl(storage, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn: 300 });

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { ownsObjectKey } from './storage';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from './app';
 import {
@@ -235,6 +236,7 @@ integration('Issue #26: Exportar e importar assinatura externa pelo GOV.BR', () 
     expect(revision.origin).toBe('govbr_external');
     expect(revision.sourceExternalReceiptId).toBe(imported.receiptId);
     // O PDF externo foi incorporado byte-a-byte, sem reserialização (ADR 0004).
+    expect(ownsObjectKey({ tenantId }, revision.objectKey)).toBe(true);
     const promotedBytes = await downloadObjectBytes(revision.objectKey);
     expect(Array.from(promotedBytes.subarray(0, exportBytes.byteLength))).toEqual(Array.from(exportBytes));
     expect(createHash('sha256').update(promotedBytes).digest('hex')).toBe(revision.contentHash);

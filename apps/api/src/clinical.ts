@@ -5,7 +5,7 @@ import {
   authUsers, documentCleanupJobs, followupContracts, followups, getDatabase, patients, procedures, professionals, tenants, appliedDocumentRevisions, userTenantMemberships,
   buildProtectedAad, decryptValue, encryptValue,
 } from '@clinicare/db';
-import { copyVerifiedPdfObject, deleteObject, downloadUrl, verifyPdfObject } from './storage';
+import { copyVerifiedPdfObject, deleteObject, downloadUrl, verifyPdfObject, newObjectKey } from './storage';
 import { anamnesisValidUntil } from './anamnesis-validity';
 import { recordConsent } from './consents';
 import { privacyPath } from '@clinicare/config/legal';
@@ -321,7 +321,7 @@ export async function materializeAppliedDocumentResult(tenantId: string, followu
       if (existing.legacyUnsupported) throw invalid('O documento legado não pode ser materializado; migre-o com uma operação verificada.');
       return { existingId: existing.id };
     }
-    const destinationKey = randomUUID();
+    const destinationKey = newObjectKey({ tenantId });
     const jobResult = await tx.insert(documentCleanupJobs).values({ tenantId, objectKeys: [destinationKey], status: 'reserved', reservationExpiresAt: cleanupLease() }).returning() as any;
     const job = jobResult[0];
     return { lockedContract, destinationKey, jobId: job.id };

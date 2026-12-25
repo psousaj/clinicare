@@ -2,11 +2,11 @@ import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import PizZip from 'pizzip';
-import { appliedDocuments, clinicSubscriptions, closeDatabase, contractVersions, contracts, documentCleanupJobs, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase, patients, planVersionContracts, planVersionItems, planVersions, plans, procedures, procedureVersions, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens } from '@clinicare/db';
+import { appliedDocuments, clinicSubscriptions, closeDatabase, contractVersions, contracts, documentCleanupJobs, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase, patients, planVersionContracts, planVersionItems, planVersions, plans, procedures, procedureVersions, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens, contractVersionPdfUploadIntents } from '@clinicare/db';
 import { app } from './app';
 import { defaultContextConfiguration } from './contract-materialization';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
-import { deleteObject, downloadObjectBytes, verifyObject } from './storage';
+import { deleteObject, downloadObjectBytes, verifyObject, newObjectKey, ownsObjectKey, uploadObjectBytesForDocument } from './storage';
 import { deleteAppliedDocument } from './clinical';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -47,7 +47,7 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
         ...appliedRows.flatMap((row) => [row.docx, row.pdf]),
       ].filter((key): key is string => Boolean(key)));
       await Promise.all([...keys].map((key) => deleteObject(key).catch(() => undefined)));
-      for (const table of [documentCleanupJobs, signatureEvents, signatureTokens, signatureParticipants, signatureProcesses, followupContracts, planVersionContracts, planVersionItems, followupSnapshots, followupItems, followups, planVersions, clinicSubscriptions, contractVersions, contracts, plans, procedureVersions, procedures, patients]) {
+      for (const table of [documentCleanupJobs, signatureEvents, signatureTokens, signatureParticipants, signatureProcesses, followupContracts, contractVersionPdfUploadIntents, planVersionContracts, planVersionItems, followupSnapshots, followupItems, followups, planVersions, clinicSubscriptions, contractVersions, contracts, plans, procedureVersions, procedures, patients]) {
         await getDatabase().delete(table).where(eq((table as any).tenantId, clinic.tenantId));
       }
       await cleanupIntegrationClinics(tenantIds);
@@ -159,6 +159,16 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
     expect(new TextDecoder().decode(renderedPdf.subarray(0, 5))).toBe('%PDF-');
     expect(new PizZip(materializedDocx).file('word/document.xml')!.asText()).toContain('Paciente de contrato');
     expect(new PizZip(materializedDocx).file('word/document.xml')!.asText()).not.toContain('{patient.name}');
+    // Todo objeto novo leva o dono no nome: rascunho, fonte publicada, DOCX e PDF gerados e o documento aplicado.
+    const generated = (await getDatabase().select().from(appliedDocuments).where(eq(appliedDocuments.tenantId, clinic.tenantId)))[0]!;
+    for (const key of [uploadIntent.objectKey, publishedVersion.sourceDocxObjectKey, applied!.materializedDocxObjectKey, applied!.renderedPdfObjectKey, generated.originalObjectKey]) {
+      expect(ownsObjectKey({ tenantId: clinic.tenantId }, key)).toBe(true);
+    }
+    expect((await app.request(`/api/contracts/${model.id}/versions/rendered-pdf/presign`, {
+      method: 'POST', headers: standardHeaders, body: JSON.stringify({ contentType: 'application/pdf', contentHash: 'a'.repeat(64), size: 10 }),
+    })).status).toBe(201);
+    const [intent] = await getDatabase().select().from(contractVersionPdfUploadIntents).where(eq(contractVersionPdfUploadIntents.tenantId, clinic.tenantId));
+    expect(ownsObjectKey({ tenantId: clinic.tenantId }, intent!.objectKey)).toBe(true);
 
     await getDatabase().update(clinicSubscriptions).set({ status: 'paused' }).where(eq(clinicSubscriptions.tenantId, clinic.tenantId));
     const document = (await getDatabase().select().from(appliedDocuments).where(eq(appliedDocuments.tenantId, clinic.tenantId)))[0]!;
@@ -189,6 +199,26 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
     expect(replacedModel.draftContextConfiguration).toBeNull();
     expect(replacedModel.draftAllowedPlaceholders).toBeNull();
     expect(replacedModel.draftRequiredPlaceholders).toBeNull();
+
+    // Chave de outra clínica, ou antiga (sem dono) que não seja a do próprio rascunho, não entra no modelo.
+    const saveDraft = (objectKey: string) => app.request(`/api/contracts/${model.id}/draft`, {
+      method: 'PUT', headers: standardHeaders,
+      body: JSON.stringify({ objectKey, contentType: DOCX, contentHash: replacementHash, size: replacement.byteLength }),
+    });
+    const outsiders = [newObjectKey({ tenantId: crypto.randomUUID() }), crypto.randomUUID()];
+    for (const objectKey of outsiders) {
+      await uploadObjectBytesForDocument(objectKey, replacement);
+      expect((await saveDraft(objectKey)).status).toBe(400);
+      await deleteObject(objectKey);
+    }
+    // O rascunho gravado antes das chaves com dono continua abrindo e pode ser salvo de novo.
+    const ownerless = crypto.randomUUID();
+    await uploadObjectBytesForDocument(ownerless, replacement);
+    await getDatabase().update(contracts).set({ draftDocxObjectKey: ownerless }).where(eq(contracts.id, model.id));
+    expect((await saveDraft(ownerless)).status).toBe(200);
+    const reopened = await (await app.request(`/api/contracts/${model.id}/draft/editor`, { headers: standardHeaders })).json() as { documentKey: string; documentUrl: string };
+    expect(reopened.documentKey).toBe(ownerless);
+    expect(sha256(new Uint8Array(await (await fetch(reopened.documentUrl)).arrayBuffer()))).toBe(replacementHash);
 
     expect((await app.request(`/api/followup-contracts/${appliedId}/generate`, { method: 'POST', headers: standardHeaders, body: '{}' })).status).toBe(403);
     expect((await app.request(`/api/followup-contracts/${appliedId}/retry`, { method: 'POST', headers: standardHeaders, body: '{}' })).status).toBe(403);
