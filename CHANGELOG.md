@@ -8,18 +8,24 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 
 ### Adicionado
 - Arquivar e reativar paciente (todos os planos), só para o administrador: o que impede é mostrado em lista, o saldo em aberto pede confirmação, a ficha fica só para leitura e cada ação entra na auditoria da clínica. A lista de pacientes pode mostrar os arquivados.
-- Recepção e caixa do dia (todos os planos), na API: fila de hoje com a chegada do paciente e o saldo de quem vai pagar, e o caixa do dia por forma de pagamento. A recepção vê no caixa só o que registrou; o administrador vê tudo, também por pessoa.
+- Recepção e caixa do dia (todos os planos): fila de hoje com a chegada do paciente e o saldo de quem vai pagar, e o caixa do dia por forma de pagamento. A recepção vê no caixa só o que registrou; o administrador vê tudo, também por pessoa.
 - Cartão de débito como forma de pagamento, sempre em uma parcela. Todo pagamento novo guarda quem registrou e quem excluiu.
-- Evolução clínica (planos Standard e Pró), na API: texto que não se edita, com retificação e anulação visíveis, e a lista de problemas, alergias, medicamentos e observações do paciente. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê nada. Sem o recurso, o que já foi escrito continua legível.
-- Anexos e exames do paciente (planos Standard e Pró), na API: exame, documento, receita ou outro em PDF, JPEG, PNG ou WebP de até 20 MB, enviado direto ao storage e conferido pelo conteúdo, com download por link de 5 minutos e exclusão com motivo. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê. Sem o recurso, o que já foi guardado continua legível.
+- Evolução clínica (planos Standard e Pró): texto que não se edita, com retificação e anulação visíveis, e a lista de problemas, alergias, medicamentos e observações do paciente. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê nada. Sem o recurso, o que já foi escrito continua legível.
+- Anexos e exames do paciente (planos Standard e Pró): exame, documento, receita ou outro em PDF, JPEG, PNG ou WebP de até 20 MB, enviado direto ao storage e conferido pelo conteúdo, com download por link de 5 minutos e exclusão com motivo. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê. Sem o recurso, o que já foi guardado continua legível.
 - Política de privacidade e termos de uso em `packages/config` (textos provisórios, pendentes de revisão jurídica e dos dados da empresa), e consentimento registrado nos formulários públicos, sem IP, incluído na exportação dos dados do paciente. Rota pública com a identificação da clínica para a política.
-- Bloqueios de horário e encaixes na agenda (todos os planos), na API: bloqueio de um profissional ou da clínica toda, com repetição semanal opcional, e aviso ao agendar sobre bloqueio ou outro horário, com a opção de marcar como encaixe.
-- Relatório mensal gerencial (plano Pró), na API: atendimentos, faltas, cancelados, pacientes novos, produção por profissional e por serviço, recebido e a posição de hoje do a receber e em atraso.
-- Orçamento online (plano Pró), na API: combo, plano ou procedimentos com desconto, entrada e parcelas, enviado por link em que o paciente lê e aceita, vê o Pix da entrada e a equipe abre o acompanhamento com o preço negociado. Selo no quadro do CRM, valor no radar de orçamento parado, pendência no painel do dia, modelo de mensagem próprio e inclusão na exportação dos dados do paciente. Arquivar o paciente cancela os orçamentos não aceitos. Cancelar um orçamento que mudou de situação desde que foi aberto na tela é recusado. A primeira parcela não vence antes da validade, combo fora da vigência não é orçado, o aceite exige a versão vigente dos textos, e excluir o cartão é recusado com orçamento aceito e cancela os demais.
+- Bloqueios de horário e encaixes na agenda (todos os planos): bloqueio de um profissional ou da clínica toda, com repetição semanal opcional, e aviso ao agendar sobre bloqueio ou outro horário, com a opção de marcar como encaixe.
+- Relatório mensal gerencial (plano Pró): atendimentos, faltas, cancelados, pacientes novos, produção por profissional e por serviço, recebido e a posição de hoje do a receber e em atraso.
+- Orçamento online (plano Pró): combo, plano ou procedimentos com desconto, entrada e parcelas, enviado por link em que o paciente lê e aceita, vê o Pix da entrada e a equipe abre o acompanhamento com o preço negociado. Selo no quadro do CRM, valor no radar de orçamento parado, pendência no painel do dia, modelo de mensagem próprio e inclusão na exportação dos dados do paciente. Arquivar o paciente cancela os orçamentos não aceitos. Cancelar um orçamento que mudou de situação desde que foi aberto na tela é recusado. A primeira parcela não vence antes da validade, combo fora da vigência não é orçado, o aceite exige a versão vigente dos textos, e excluir o cartão é recusado com orçamento aceito e cancela os demais.
 - Apagar paciente (todos os planos), só para o administrador e só para o cadastro sem registro clínico ou financeiro, como o criado por engano: a tela recebe antes o que será removido, a confirmação é o nome completo e a auditoria guarda só o id e as contagens.
-- A receber com vencimento (planos Standard e Pró), na API: parcelas com data por acompanhamento ou avulso, quitadas pelos pagamentos da mais antiga para a mais nova, lista de atrasados, a vencer e sem vencimento, “Parcela atrasada” no radar e pendência no painel do dia. Entra na exportação dos dados do paciente. Os saldos existentes ficam sem vencimento; sem o recurso, o que já foi combinado continua valendo e pode ser removido.
+- A receber com vencimento (planos Standard e Pró): parcelas com data por acompanhamento ou avulso, quitadas pelos pagamentos da mais antiga para a mais nova, lista de atrasados, a vencer e sem vencimento, “Parcela atrasada” no radar e pendência no painel do dia. Entra na exportação dos dados do paciente. Os saldos existentes ficam sem vencimento; sem o recurso, o que já foi combinado continua valendo e pode ser removido.
+
+- Tela Recepção: quem aguarda e há quanto tempo, quem falta chegar, receber na própria linha, com troco no dinheiro, e o caixa do dia.
+- Páginas de Privacidade e de Termos, com links no login, no cadastro, no convite e na landing. Aberta pelo link de uma clínica, a política mostra os dados do cadastro dela.
+- Alergias ativas em destaque na ficha, no atendimento e antes de registrar um atendimento.
 
 ### Alterado
+- Ficha do paciente refeita, com topo fixo e abas: Resumo, Atendimentos, Prontuário, Anexos, Acompanhamentos, Orçamentos, Financeiro e Cadastro. Cada pessoa vê só as abas do seu acesso.
+- “Sair” passa para o menu que abre no perfil, no rodapé da barra lateral.
 - “Saldo em aberto”, no radar, passa a contar só a parte sem vencimento; o que tem data fica em “Parcela atrasada” ou ainda vai vencer.
 - Paciente arquivado sai da agenda, do radar, do CRM, do painel do dia, das assinaturas pendentes, dos inscritos em eventos e do “a receber”; o que foi recebido e produzido continua no relatório e no repasse. **Os pacientes que já estavam desativados seguem a mesma regra**, então o “a receber” diminui pelo saldo deles.
 - Paciente arquivado não aceita nenhuma escrita, inclusive pagamento e cobrança por Pix, e seus links de anamnese deixam de valer.
@@ -33,6 +39,11 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 
 ### Removido
 - `DELETE /api/patients/:id`, substituída pelo arquivamento. Qualquer papel a usava; arquivar é só do administrador.
+
+### Corrigido
+- A agenda mostra os agendamentos de qualquer semana; antes, além de uns 14 dias, ela parecia livre.
+- Repetir a confirmação de um atendimento depois de uma falha não lança outro pagamento.
+- A fila de limpeza de arquivos é processada pela própria API e não lista mais trabalhos de outras clínicas.
 
 ## [2.0.0] - Não lançado
 

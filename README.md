@@ -71,6 +71,15 @@ Para gerar os segredos próprios do app no formato esperado, rode `bun run secre
 
 Se outra conexão segurar uma tabela, a migration espera no máximo 3 s por trava e tenta até cinco vezes, com intervalos de 1, 2, 4 e 8 s, registrando `Migration attempt N of 5`. Esgotadas as tentativas (cerca de 30 s), aparece `Migration failed` e a API não sobe. Encontre quem está usando o banco, pare e suba de novo. Outros erros de migration falham na primeira vez.
 
+## Atualizar da 2.0 para a 2.1
+
+1. **Pare a 2.0 e faça o backup**, como nos passos 1 e 2 acima. Quem vem da 1.x pode subir direto a 2.1, seguindo todos os passos acima.
+2. **Troque os dados provisórios da empresa** em `packages/config/src/legal.ts` (razão social, CNPJ, contato de privacidade, foro e hospedagem) e passe os textos por revisão jurídica. `bun run --cwd packages/config legal:check` falha enquanto algo estiver pendente.
+3. **Suba a imagem da 2.1**, que leva API e web juntos: os formulários públicos passam a exigir o consentimento que só as telas novas enviam. Uma aba aberta com a versão antiga precisa ser recarregada.
+4. **Confira o envio de um anexo** na ficha de um paciente de teste. O navegador envia direto ao storage, então o bucket precisa aceitar `PUT` da origem do app (CORS).
+
+O que muda nos números: pacientes que já estavam desativados saem do “a receber”. O que foi recebido e o repasse não mudam.
+
 ## Desenvolvimento sem Docker
 
 Requer Bun 1.2+, Node 22.12+/24 (o `mise.toml` fixa o Node 24; rode `mise install`) e Docker. Suba a infra de dev (`dev-compose.yml`):

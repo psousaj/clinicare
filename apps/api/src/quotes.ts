@@ -389,8 +389,9 @@ export async function sendQuote(actor: ClinicSession, quoteId: string, now = new
 const CANCELLABLE = ['draft', 'sent', 'accepted'];
 
 /**
- * Não pede o plano: quem o perdeu não fica preso a um aceito. Repetir é inofensivo. Aberto, o que se cancela é o acompanhamento. `expectedStatus` é a situação que a pessoa via:
- * se mudou, nada é cancelado (o aceite pode ter chegado nesse meio tempo).
+ * Não pede o plano: quem o perdeu não fica preso a um aceito. Repetir é inofensivo. Aberto, o que se cancela é o
+ * acompanhamento. `expectedStatus` é a situação que a pessoa via: se mudou, nada é cancelado (o aceite pode ter
+ * chegado nesse meio tempo).
  */
 export async function cancelQuote(actor: ClinicSession, quoteId: string, body?: unknown, now = new Date()) {
   const { tenantId, userId } = actor;
