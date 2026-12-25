@@ -1333,7 +1333,7 @@ describe('Acompanhamentos', () => {
     await user.click(await screen.findByRole('option', { name: 'Marina Alves' }));
     expect(within(within(dialog).getByLabelText('Oferta')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Selecione…', 'Combo - Combo verão', 'Plano - Plano Pele']);
     await user.selectOptions(within(dialog).getByLabelText('Oferta'), 'plan:pl1');
-    await user.click(within(dialog).getByRole('button', { name: /iniciar acompanhamento/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^iniciar$/i }));
     await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ patientId: 'p1', offerType: 'plan', offerId: 'pl1' }));
   });
 
@@ -1349,7 +1349,7 @@ describe('Acompanhamentos', () => {
     await user.click(await screen.findByRole('option', { name: 'Marina Alves' }));
     await user.selectOptions(within(dialog).getByLabelText('Oferta'), 'event:ev1');
     expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: /iniciar acompanhamento/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^iniciar$/i }));
     await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ patientId: 'p1', offerType: 'event', offerId: 'ev1' }));
   });
 
