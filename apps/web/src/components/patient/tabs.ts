@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { AccessRequirement } from '@/lib/permissions';
 import { usePermissions } from '@/lib/permissions';
 import { AttendancesTab } from './AttendancesTab';
+import { ChartTab } from './ChartTab';
 import { FinanceTab } from './FinanceTab';
 import { FollowupsTab } from './FollowupsTab';
 import type { PatientTabProps } from './record';
@@ -17,6 +18,7 @@ type PatientTab = { id: string; label: string; access: AccessRequirement; compon
 export const patientTabs: readonly PatientTab[] = [
   { id: 'resumo', label: 'Resumo', access: 'patients.read', component: SummaryTab },
   { id: 'atendimentos', label: 'Atendimentos', access: 'clinical', component: AttendancesTab },
+  { id: 'prontuario', label: 'Prontuário', access: 'clinical', component: ChartTab },
   { id: 'acompanhamentos', label: 'Acompanhamentos', access: 'patients.read', component: FollowupsTab },
   { id: 'financeiro', label: 'Financeiro', access: 'payments', component: FinanceTab },
   { id: 'cadastro', label: 'Cadastro', access: 'patients.read', component: RecordTab },

@@ -1,0 +1,63 @@
+/* Recepção: lida de relance, em pé, o dia todo. Quem aguarda é o único bloco com cor. */
+.reception { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 20px; }
+.reception p { margin: 0; }
+.reception .panel { min-height: 0; padding-block: 20px; }
+.reception .crm-notice { margin: 0; }
+.reception-queue { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.reception-title { margin: 0; font: 700 17px/1.3 Manrope, sans-serif; letter-spacing: -0.4px; }
+.reception-title span { margin-left: 4px; color: #5b6862; font-variant-numeric: tabular-nums; }
+.reception-quiet { color: #5b6862; font-size: 14px; line-height: 1.5; }
+.reception-queue .reception-quiet { margin-top: 6px; }
+
+.reception-waiting { padding: 20px 22px; border-radius: 14px; background: #dfece4; }
+.reception-waiting :is(.reception-title span, .reception-quiet, small) { color: #40574c; }
+.reception-waiting .reception-row + .reception-row { border-color: #c5d9cd; }
+.reception-waiting .reception-lead { color: #194d40; }
+
+.reception-rows { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
+.reception-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; align-items: center; gap: 10px 14px; padding: 12px 0; }
+.reception-row:last-child { padding-bottom: 0; }
+.reception-row + .reception-row { border-top: 1px solid var(--line); }
+.reception-lead { font: 800 20px/1.2 Manrope, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -0.6px; white-space: nowrap; }
+.reception-who { display: grid; min-width: 0; justify-items: start; gap: 2px; overflow-wrap: anywhere; }
+.reception-who a { color: inherit; font-size: 16px; font-weight: 600; line-height: 1.35; text-decoration: none; }
+.reception-who a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.reception-who a:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 4px; }
+.reception-who small { color: #5b6862; font-size: 13px; line-height: 1.45; }
+.reception-actions { display: flex; gap: 8px; }
+.reception-actions:empty { display: none; }
+.reception-actions button { height: 44px; padding-inline: 16px; }
+.reception-actions .reception-arrival { min-width: 104px; }
+
+.reception-off summary { min-height: 44px; margin-block: -12px; padding-block: 11px; color: #5b6862; font-size: 14px; font-weight: 600; cursor: pointer; }
+.reception-off summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+.reception-off .reception-lead { color: #5b6862; }
+
+.reception-date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.reception-date #caixa-dia { height: 44px; }
+.reception-total { font: 800 34px/1.15 Manrope, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: -1.2px; overflow-wrap: anywhere; }
+.reception .reception-total { margin-top: 14px; }
+.reception-methods { display: grid; margin: 10px 0 0; }
+.reception-methods div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.reception-methods dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.reception-methods [data-zero] { color: #5b6862; }
+.reception-methods [data-zero] dd { font-weight: 400; }
+.reception-subtitle { margin: 18px 0 0; font: 700 14px/1.3 Manrope, sans-serif; }
+.reception-people { display: grid; gap: 12px; margin: 10px 0 0; padding: 0; list-style: none; }
+.reception-people li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; font-size: 14px; overflow-wrap: anywhere; }
+.reception-people strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.reception-people small { grid-column: 1 / -1; color: #5b6862; font-size: 13px; line-height: 1.45; }
+
+.reception-receive li button { min-height: 44px; }
+
+@media (min-width: 1160px) {
+  .reception[data-cash] { grid-template-columns: minmax(0, 1fr) 300px; }
+  .reception-cash { position: sticky; top: 20px; }
+}
+@media (max-width: 700px) {
+  .reception .panel, .reception-waiting { padding: 16px 14px; }
+  .reception-row { grid-template-columns: 74px minmax(0, 1fr); gap: 10px; }
+  .reception-lead { align-self: start; font-size: 18px; }
+  .reception-actions { grid-column: 1 / -1; }
+  .reception-actions button { flex: 1 1 0; min-width: 0; padding-inline: 10px; }
+}

@@ -7,7 +7,7 @@ import { QueryError } from '@/components/QueryState';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { ApiError, SAAS_CAPABILITY_REQUIRED } from '@/lib/api';
+import { ApiError, PATIENT_ARCHIVED, SAAS_CAPABILITY_REQUIRED } from '@/lib/api';
 import { APPLICATION_MAP_FEATURE, useEntitlements } from '@/lib/entitlements';
 import { applicationMapQuery, applicationProductsQuery, previousApplicationMapQuery, useSaveApplicationMap, useSaveApplicationProduct } from '@/lib/queries';
 import type { ApplicationMap } from '@/lib/schemas';
@@ -33,12 +33,13 @@ function failureText(error: unknown) {
 }
 
 /** Mapa de aplicações de um atendimento: marcar e salvar, ou só consultar. Use `key` com o id do atendimento. */
-export function AttendanceApplicationMap({ attendanceId, patientId }: { attendanceId: string; patientId: string }) {
+export function AttendanceApplicationMap({ attendanceId, patientId, archived = false }: { attendanceId: string; patientId: string; /** Paciente arquivado: a API recusa a gravação, mas não avisa na leitura. */ archived?: boolean }) {
   const map = useQuery(applicationMapQuery(attendanceId));
+  const saved = map.data && archived && map.data.canEdit ? { ...map.data, canEdit: false, readOnlyReason: { code: PATIENT_ARCHIVED, message: 'O paciente está arquivado: o mapa fica só para consulta.' } } : map.data;
   return (
     <section className="panel amap-section" aria-labelledby="mapa-titulo">
-      {map.data
-        ? <LoadedMap saved={map.data} patientId={patientId} reload={async () => (await map.refetch()).data} />
+      {saved
+        ? <LoadedMap saved={saved} patientId={patientId} reload={async () => (await map.refetch()).data} />
         : <><div className="panel-header"><h2 id="mapa-titulo">Mapa de aplicações</h2></div>{map.isPending ? <p className="amap-hint" role="status">Carregando o mapa…</p> : <QueryError query={map} />}</>}
     </section>
   );

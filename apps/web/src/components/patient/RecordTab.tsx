@@ -6,10 +6,11 @@ import { ageOn } from '@/lib/civilDate';
 import { formatCpf } from '@/lib/fieldKinds';
 import { civil, clinicToday } from '@/lib/finance';
 import { usePermissions } from '@/lib/permissions';
+import { ArchivePatientSection } from './ArchivePatient';
 import type { PatientTabProps } from './record';
 
 /** Os dados do paciente e o que se faz com o cadastro inteiro. */
-export function RecordTab({ patient, openDialog }: PatientTabProps) {
+export function RecordTab({ patient, readOnly, openDialog }: PatientTabProps) {
   const { can } = usePermissions();
   const born = patient.birthDate?.slice(0, 10), age = ageOn(born, clinicToday());
   return (
@@ -17,7 +18,7 @@ export function RecordTab({ patient, openDialog }: PatientTabProps) {
       <section className="panel" aria-labelledby="ficha-cadastro">
         <div className="panel-header">
           <h2 id="ficha-cadastro">Dados cadastrais</h2>
-          <Button type="button" size="sm" variant="outline" onClick={() => openDialog('edit')}><Pencil aria-hidden="true" /> Editar paciente</Button>
+          {!readOnly && <Button type="button" size="sm" variant="outline" onClick={() => openDialog('edit')}><Pencil aria-hidden="true" /> Editar paciente</Button>}
         </div>
         <dl className="patient-data">
           <Item label="Nome completo">{patient.fullName}</Item>
@@ -40,6 +41,7 @@ export function RecordTab({ patient, openDialog }: PatientTabProps) {
           </ul>
         </section>
       )}
+      {can('patients.remove') && !readOnly && <ArchivePatientSection patient={patient} />}
     </>
   );
 }

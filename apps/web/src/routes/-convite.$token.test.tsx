@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderAt, reply, stubSession, type Routes } from '@/test-session';
@@ -19,6 +19,9 @@ describe('convite para a equipe', () => {
     const user = userEvent.setup();
     expect(await screen.findByRole('heading', { name: 'Convite para a equipe de Clínica Essenza' })).toBeInTheDocument();
     expect(screen.getByLabelText('E-mail')).toHaveAttribute('readonly');
+    const terms = screen.getByText(/^Ao criar uma conta/);
+    expect(terms).toHaveTextContent('Ao criar uma conta, você concorda com os Termos de Uso e a Política de Privacidade.');
+    expect(within(terms).getAllByRole('link').map((link) => [link.getAttribute('href'), link.getAttribute('target')])).toEqual([['/termos', '_blank'], ['/privacidade', '_blank']]);
     await user.type(screen.getByLabelText('Nome'), 'Nova Pessoa');
     await user.type(screen.getByLabelText('Senha'), 'senha-segura');
     await user.click(screen.getByRole('button', { name: 'Criar conta e entrar na equipe' }));
@@ -38,7 +41,7 @@ describe('convite para a equipe', () => {
 
   it('logado com o mesmo e-mail só precisa aceitar', async () => {
     const { called, router } = open({ [`GET ${base}`]: () => invitation(true), 'GET /api/auth/get-session': () => sessionOf('NOVA@example.com'), [`POST ${base}/accept`]: () => accepted() });
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Aceitar convite' }));
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Aceitar convite' }).then((button) => { expect(screen.queryByText(/^Ao criar uma conta/)).not.toBeInTheDocument(); return button; }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     expect(called('POST', `${base}/accept`)[0]!.body).toEqual({});
   });
@@ -47,6 +50,7 @@ describe('convite para a equipe', () => {
     const { called, router } = open({ [`GET ${base}`]: () => invitation(true), 'POST /api/auth/sign-in/email': () => ({}), [`POST ${base}/accept`]: () => accepted() });
     const user = userEvent.setup();
     await user.type(await screen.findByLabelText('Senha'), 'minha-senha');
+    expect(screen.queryByText(/^Ao criar uma conta/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Entrar e aceitar o convite' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
     expect(called('POST', '/api/auth/sign-in/email')[0]!.body).toEqual({ email: 'nova@example.com', password: 'minha-senha' });

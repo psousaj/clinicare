@@ -13,6 +13,11 @@ export const CLINIC_PERMISSION_REQUIRED = 'CLINIC_PERMISSION_REQUIRED';
 /** 403 de quem perdeu a entrada na clínica no meio do uso: o plano deixou de incluir equipe ou o vínculo foi desativado. */
 const ACCESS_BLOCKED_CODES = ['TEAM_PLAN_REQUIRED', 'CLINIC_MEMBERSHIP_REQUIRED'];
 
+/** 400 dos formulários públicos: caixa não marcada, ou marcada com um texto que a API não conhece. */
+export const CONSENT_REQUIRED = 'CONSENT_REQUIRED', CONSENT_VERSION_UNKNOWN = 'CONSENT_VERSION_UNKNOWN';
+/** 429 do limite por IP das rotas públicas. */
+export const RATE_LIMITED = 'RATE_LIMITED';
+
 // Canais de 403: o ponto central de erros avisa, quem tem o cache ou o roteador decide o que fazer.
 function channel() {
   const listeners = new Set<() => void>();
@@ -39,6 +44,9 @@ function notifyForbidden(code: string | undefined) {
   if (code === CLINIC_PERMISSION_REQUIRED) permissionRequired.notify();
   if (code && ACCESS_BLOCKED_CODES.includes(code)) accessBlocked.notify();
 }
+/** 409 de qualquer escrita sobre um paciente arquivado (ADR 0025). */
+export const PATIENT_ARCHIVED = 'PATIENT_ARCHIVED';
+const ARCHIVED_MESSAGE = 'Nada foi salvo: este paciente está arquivado e a ficha está só para leitura. Para alterar, um administrador precisa reativar o cadastro.';
 const PERMISSION_MESSAGE = 'Seu perfil de acesso não permite esta operação. Se precisar dela, fale com um administrador da clínica.';
 function withIds(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withIds);
@@ -67,7 +75,7 @@ export async function api<S extends z.ZodType>(path: string, { method = 'GET', b
   if (!response.ok) {
     const failure = data as { error?: string; code?: string } | null;
     if (response.status === 403) notifyForbidden(failure?.code);
-    const message = failure?.code === CLINIC_PERMISSION_REQUIRED ? PERMISSION_MESSAGE : failure?.error ?? fallbackError;
+    const message = failure?.code === CLINIC_PERMISSION_REQUIRED ? PERMISSION_MESSAGE : failure?.code === PATIENT_ARCHIVED ? ARCHIVED_MESSAGE : failure?.error ?? fallbackError;
     throw new ApiError(message, response.status, failure?.code, failure);
   }
   const parsed = schema.safeParse(withIds(data));

@@ -1,4 +1,5 @@
 import { APPLICATION_UNITS, APPLICATION_VIEWS } from '@clinicare/config/application-map';
+import { LEGAL_PATHS } from '@clinicare/config/legal';
 import { z } from 'zod';
 
 const refId = z.union([z.string(), z.looseObject({ id: z.string() })]).transform((value) => (typeof value === 'string' ? value : value.id));
@@ -12,6 +13,8 @@ export const patientSchema = z.looseObject({
   cpf: z.string().nullish(),
   birthDate: z.string().nullish(),
   notes: z.string().nullish(),
+  /** `false`: arquivado, com a ficha só para leitura (ADR 0025). */
+  active: z.boolean().optional(),
   createdAt: z.string().optional(),
 });
 export const procedureSchema = z.looseObject({
@@ -230,6 +233,8 @@ export const appointmentSchema = z.looseObject({
   professionalName: z.string().nullish(),
   /** Resposta do paciente pelo link; não é o status `confirmed`, que é atendimento realizado. */
   patientConfirmedAt: z.string().nullish(),
+  /** Quando a recepção registrou a chegada (ADR 0019). */
+  arrivedAt: z.string().nullish(),
   startsAt: z.string(),
   endsAt: z.string(),
   status: z.string(),
@@ -297,9 +302,12 @@ export const relationshipSchema = z.looseObject({
 });
 export const patientHistorySchema = z.looseObject({ patient: patientSchema, events: z.array(historyEntry), pending: z.array(historyEntry) });
 export const publicFormSchema = z.looseObject({ title: z.string(), schema: jsonSchema, draft: jsonSchema });
+/** A política no contexto da clínica do link; sem ela, a geral. */
+const privacyPath = z.string().default(LEGAL_PATHS.privacy);
 export const publicAnamnesisSchema = z.looseObject({
   title: z.string(), description: z.string().nullable().optional(), schema: jsonSchema, draft: jsonSchema,
   branding: z.looseObject({ clinicName: z.string(), professionalName: z.string().nullable(), professionalRegistration: z.string().nullable() }).optional(),
+  privacyPath,
 });
 
 const pixKeyType = z.enum(['cpf', 'cnpj', 'email', 'phone', 'random']);
@@ -329,7 +337,8 @@ export const upcomingConfirmationsSchema = z.looseObject({
   })),
 });
 export const confirmationLinkSchema = z.looseObject({ url: z.string(), expiresAt: z.string(), confirmedAt: z.string().nullable() });
-export const publicConfirmationSchema = z.looseObject({ clinicName: z.string(), logoUrl: z.string().nullish(), patientFirstName: z.string(), date: z.string(), time: z.string(), confirmed: z.boolean() });
+export const publicConfirmationSchema = z.looseObject({ clinicName: z.string(), logoUrl: z.string().nullish(), patientFirstName: z.string(), date: z.string(), time: z.string(), confirmed: z.boolean(), privacyPath });
+export const clinicIdentificationSchema = z.looseObject({ name: z.string(), cnpj: z.string().optional(), address: z.string().optional(), phone: z.string().optional() });
 
 // Financeiro da clínica (`/api/finance/*`), recibo e dados da clínica. Valores em centavos; datas civis no fuso da clínica.
 export const expenseSchema = z.looseObject({

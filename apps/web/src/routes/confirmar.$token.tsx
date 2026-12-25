@@ -1,8 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { CalendarCheck, CircleCheckBig } from 'lucide-react';
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ClinicLogo } from '@/components/ClinicLogo';
+import { consentFailure, ConsentField } from '@/components/ConsentField';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { fullDate } from '@/lib/civilDate';
@@ -51,11 +52,21 @@ function ConfirmationPage() {
 }
 
 function OpenConfirmation({ confirmation, confirmed, justConfirmed, pending, error, onConfirm }: { confirmation: PublicConfirmation; confirmed: boolean; justConfirmed: boolean; pending: boolean; error: Error | null; onConfirm: () => void }) {
-  const { clinicName, logoUrl, patientFirstName, date, time } = confirmation;
+  const { clinicName, logoUrl, patientFirstName, date, time, privacyPath } = confirmation;
   const heading = useRef<HTMLHeadingElement>(null);
   // O botão some ao confirmar: o foco vai para a resposta, que o leitor de tela então lê.
   useEffect(() => { if (justConfirmed) heading.current?.focus(); }, [justConfirmed]);
-  const failure = error && failureText(error);
+  const [consent, setConsent] = useState(false), [missing, setMissing] = useState(false);
+  const consentBox = useRef<HTMLButtonElement>(null);
+  const refused = consentFailure(error);
+  useEffect(() => { if (consentFailure(error)) consentBox.current?.focus(); }, [error]);
+  const failure = error && !refused && failureText(error);
+
+  function submit() {
+    if (consent) return onConfirm();
+    setMissing(true);
+    consentBox.current?.focus();
+  }
   return (
     <Card>
       <header className="flex min-w-0 items-center gap-3">
@@ -73,8 +84,17 @@ function OpenConfirmation({ confirmation, confirmed, justConfirmed, pending, err
         ? <p className="m-0 text-[15px] leading-relaxed">A clínica já sabe que você vem. Se precisar mudar o horário, responda a mensagem que você recebeu no WhatsApp.</p>
         : (
           <>
+            <ConsentField
+              ref={consentBox}
+              context="appointment_confirmation"
+              clinicName={clinicName}
+              privacyPath={privacyPath}
+              checked={consent}
+              onCheckedChange={(checked) => { setConsent(checked); setMissing(false); }}
+              failure={missing ? { message: 'Marque a caixa para confirmar a sua presença.' } : refused}
+            />
             {failure && <p role="alert" className="m-0 text-[15px] leading-relaxed text-destructive"><strong>{failure.title}.</strong> {failure.body} Sua presença ainda não foi confirmada.</p>}
-            <Button type="button" size="lg" className="h-12 w-full text-base" disabled={pending} onClick={onConfirm}>{pending ? 'Confirmando…' : 'Confirmar presença'}</Button>
+            <Button type="button" size="lg" className="h-12 w-full text-base" disabled={pending} onClick={submit}>{pending ? 'Confirmando…' : 'Confirmar presença'}</Button>
             <p className="m-0 text-sm text-[#5b6862]">Não pode vir? Responda a mensagem que você recebeu no WhatsApp para a clínica remarcar.</p>
           </>
         )}

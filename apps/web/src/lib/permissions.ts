@@ -8,7 +8,7 @@ export type ClinicRole = (typeof CLINIC_ROLES)[number];
 
 export type Permission =
   | 'patients.read' | 'patients.write' | 'clinical' | 'documents' | 'catalog.read' | 'catalog.write'
-  | 'schedule' | 'payments' | 'finance' | 'crm' | 'patients.export' | 'clinic.manage';
+  | 'schedule' | 'payments' | 'finance' | 'crm' | 'patients.export' | 'patients.remove' | 'clinic.manage';
 
 /**
  * O que uma tela exige: uma permissão, `member` (qualquer pessoa da equipe) ou `professional.self` (perfil profissional e

@@ -1,12 +1,13 @@
 import type { ApplicationUnit } from '@clinicare/config/application-map';
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { keepPreviousData, queryOptions, useMutation, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { z } from 'zod';
-import { api, ApiError, fetchOrExplain } from './api';
+import { api, ApiError, CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, fetchOrExplain, RATE_LIMITED } from './api';
 import { moveCard, putBack, type OpportunityMove } from './opportunities';
 import { createIdempotencyKey, randomUuid } from './idempotency';
 import { sha256Hex } from './sha256';
-import { clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type ClinicSite, type Expense } from './schemas';
+import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type ClinicSite, type Expense } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -40,6 +41,8 @@ export const keys = {
   opportunities: ['opportunities'] as const,
   recovery: ['recovery'] as const,
   dashboard: ['dashboard'] as const,
+  /** Fila e caixa do dia (`lib/reception.ts`). */
+  reception: ['reception'] as const,
   clinicProfile: ['clinic-profile'] as const,
   messageTemplates: ['message-templates'] as const,
   clinicSite: ['clinic-site'] as const,
@@ -241,11 +244,12 @@ async function withAttemptKey<R>(client: QueryClient, content: object, createKey
   }
 }
 
-export type PaymentInput = { followupId: string; amountCents: number; method: 'cash' | 'pix' | 'credit_card'; installments?: number };
+export type PaymentInput = { followupId: string; amountCents: number; method: 'cash' | 'pix' | 'debit_card' | 'credit_card'; installments?: number };
 const paymentResultSchema = z.looseObject({ id: z.string(), deletedAt: z.string().nullish() });
 /** `repeated`: a API devolveu um pagamento que a tela já mostrava antes deste envio; nada novo entrou. */
 export async function registerPayment(client: QueryClient, body: PaymentInput) {
-  const shown = client.getQueryData(followupsQuery.queryKey)?.find(({ id }) => id === body.followupId)?.payments ?? [];
+  // Na lista inteira ou na do paciente (recepção): o que a pessoa está vendo.
+  const shown = client.getQueriesData<z.output<typeof followupSchema>[]>({ queryKey: keys.followups }).flatMap(([, list]) => list?.find(({ id }) => id === body.followupId)?.payments ?? []);
   const { followupId, amountCents, method, installments = 1 } = body;
   const payment = await withAttemptKey(client, { followupId, amountCents, method, installments }, createIdempotencyKey, (idempotencyKey) =>
     api('/api/payments', { method: 'POST', body: { ...body, idempotencyKey }, schema: paymentResultSchema, fallbackError: 'Não foi possível registrar o pagamento.' }));
@@ -257,8 +261,8 @@ export const PAYMENT_REPEATED = 'Esse pagamento já estava registrado e não ent
 
 const post = <S extends z.ZodType>(path: string, body: unknown, schema: S = anySchema as unknown as S) => api(path, { method: 'POST', body, schema });
 const patientRefresh = [keys.patients];
-// Atendimento e pagamento mudam o repasse, o que há a receber, o painel do dia e o radar.
-const money = [keys.finance, keys.dashboard, keys.recovery];
+// Atendimento e pagamento mudam o repasse, o que há a receber, o painel do dia, o radar, a fila e o caixa da recepção.
+const money = [keys.finance, keys.dashboard, keys.recovery, keys.reception];
 const everything = [keys.patients, keys.procedures, keys.anamneses, keys.contracts, keys.combos, keys.plans, keys.events, keys.followups, keys.appointments, keys.attendances, ...money];
 /** O que um pagamento registrado muda. */
 export const paymentRefresh = [keys.followups, keys.patients, ...money];
@@ -266,8 +270,6 @@ export const paymentRefresh = [keys.followups, keys.patients, ...money];
 export const useCreatePatient = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/patients', body), invalidate: patientRefresh, success: 'Paciente cadastrado.' });
 export const useUpdatePatient = (id: string) =>
   useApiMutation({ mutationFn: (body: unknown) => api(`/api/patients/${id}`, { method: 'PUT', body, schema: anySchema }), invalidate: [keys.patients, keys.history(id), keys.relationship(id)], success: 'Dados do paciente atualizados.' });
-export const useDeletePatient = () =>
-  useApiMutation({ mutationFn: (id: string) => api(`/api/patients/${id}`, { method: 'DELETE', schema: anySchema }), invalidate: [keys.patients], success: 'Paciente excluído.' });
 export const useCreateProcedure = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/procedures', body), invalidate: [keys.procedures], success: 'Procedimento cadastrado.' });
 export const useCreateAnamnesis = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/anamneses', body), invalidate: [keys.anamneses], success: 'Formulário de anamnese criado.' });
 export const useCreateAppliedAnamnesis = (patientId: string) =>
@@ -424,7 +426,9 @@ export function useCreatePayment() {
 export const useDeleteAppointment = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/appointments/${id}`, { method: 'DELETE', schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento cancelado.' });
 export const useConfirmAppointment = () => useApiMutation({ mutationFn: ({ id, selectedItemIds }: { id: string; selectedItemIds?: string[] }) => post(`/api/appointments/${id}/confirm`, { selectedItemIds }), invalidate: everything, success: 'Atendimento confirmado.' });
-export const useNoShowAppointment = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => post(`/api/appointments/${id}/no-show`, { reason }), invalidate: [keys.appointments, keys.followups, keys.patients], success: 'Não comparecimento registrado.' });
+/** 409: quem teve a chegada registrada não faltou. A tela oferece desfazer a chegada. */
+export const ARRIVAL_REGISTERED = 'ARRIVAL_REGISTERED';
+export const useNoShowAppointment = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => post(`/api/appointments/${id}/no-show`, { reason }), invalidate: [keys.appointments, keys.followups, keys.patients], handledErrors: [ARRIVAL_REGISTERED], success: 'Não comparecimento registrado.' });
 export const useCancelAttendance = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => api(`/api/attendances/${id}/cancel`, { method: 'PATCH', body: { reason }, schema: anySchema }), invalidate: everything, success: 'Atendimento cancelado.' });
 export const useUpdateAttendance = (id: string) =>
   useApiMutation({ mutationFn: (body: { notes?: string | null; data?: Record<string, unknown>; durationMinutes?: number | null }) => api(`/api/attendances/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.attendance(id), keys.patients], success: 'Atendimento salvo.' });
@@ -572,8 +576,12 @@ export const useRefreshSignatureLink = () =>
     invalidate: [],
   });
 
-export const useSaveDraft = (token: string) => useApiMutation({ mutationFn: (draft: unknown) => api(`/public/anamnesis/${token}/draft`, { method: 'PUT', body: { draft }, schema: anySchema }), invalidate: [], success: 'Rascunho salvo.' });
-export const useSubmitAnamnesis = (token: string) => useApiMutation({ mutationFn: (answers: unknown) => post(`/public/anamnesis/${token}/submit`, { answers }), invalidate: [] });
+/** O aceite que vai junto do que a página do paciente grava. As telas só chamam depois da caixa marcada (ADR 0023). */
+const consented = { consent: true, consentVersion: LEGAL_VERSION } as const;
+// A própria página explica estes, ao lado da caixa ou dos botões.
+const publicFormErrors = [CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, RATE_LIMITED];
+export const useSaveDraft = (token: string) => useApiMutation({ mutationFn: (draft: unknown) => api(`/public/anamnesis/${token}/draft`, { method: 'PUT', body: { draft, ...consented }, schema: anySchema }), invalidate: [], handledErrors: publicFormErrors, success: 'Rascunho salvo.' });
+export const useSubmitAnamnesis = (token: string) => useApiMutation({ mutationFn: (answers: unknown) => post(`/public/anamnesis/${token}/submit`, { answers, ...consented }), invalidate: [], handledErrors: publicFormErrors });
 
 export const useRequestSaasPlan = () => useApiMutation({
   mutationFn: (planId: 'free' | 'standard' | 'pro') => api('/api/saas/plan-requests', { method: 'POST', body: { planId }, schema: anySchema, fallbackError: 'Não foi possível enviar a solicitação.' }),
@@ -860,7 +868,15 @@ export const publicConfirmationQuery = (token: string) => queryOptions({
   gcTime: 0,
 });
 export const confirmPresence = (token: string) =>
-  api(`/public/appointment-confirmations/${token}/confirm`, { method: 'POST', schema: z.looseObject({ confirmed: z.literal(true) }), fallbackError: 'Não foi possível confirmar.' });
+  api(`/public/appointment-confirmations/${token}/confirm`, { method: 'POST', body: consented, schema: z.looseObject({ confirmed: z.literal(true) }), fallbackError: 'Não foi possível confirmar.' });
+
+/** Quem é a clínica, para a política de privacidade. `clinic`: id ou endereço do site. */
+export const clinicIdentificationQuery = (clinic: string) => queryOptions({
+  queryKey: ['clinic-identification', clinic] as const,
+  queryFn: () => api(`/public/clinics/${encodeURIComponent(clinic)}/identification`, { schema: clinicIdentificationSchema }),
+  retry: false,
+  networkMode: 'always',
+});
 
 // Site da clínica. A própria tela explica cada falha ao lado do que falhou, sem toast; sem rede, tudo falha na hora.
 export const clinicSiteQuery = queryOptions({

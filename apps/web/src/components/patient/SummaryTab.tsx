@@ -12,11 +12,12 @@ import { attendancesOf, isCancelled, isStandalone, procedureOf, usePatientFollow
 const LATEST = 3;
 
 /** O que pede atenção e o que vem a seguir. Quem não vê dado clínico fica com a agenda. */
-export function SummaryTab({ patientId, openDialog }: PatientTabProps) {
+export function SummaryTab({ patientId, readOnly, openDialog }: PatientTabProps) {
   const canSeeClinical = usePermissions().can('clinical');
   const { history } = usePatientRecord(patientId);
-  const { query, followups } = usePatientFollowups(patientId);
-  const appointments = <PatientAppointments patientId={patientId} history={history} onSchedule={() => openDialog('appointment')} />;
+  const { query, followups } = usePatientFollowups(patientId, readOnly);
+  // Arquivar exige que nada esteja em aberto: não há agendamento a mostrar.
+  const appointments = !readOnly && <PatientAppointments patientId={patientId} history={history} onSchedule={() => openDialog('appointment')} />;
   if (!canSeeClinical) {
     return (
       <>
@@ -29,15 +30,15 @@ export function SummaryTab({ patientId, openDialog }: PatientTabProps) {
   return (
     <>
       <QueryError query={query} />
-      <PendingRequirements followups={followups} patientId={patientId} />
-      <div className="patient-columns">
+      {!readOnly && <PendingRequirements followups={followups} patientId={patientId} />}
+      <div className={readOnly ? undefined : 'patient-columns'}>
         {appointments}
         <section className="panel" aria-labelledby="ficha-ultimos">
           <div className="panel-header">
             <h2 id="ficha-ultimos">Últimos atendimentos</h2>
             {attendances.length > 0 && <Link className="text-button" to="/pacientes/$patientId" params={{ patientId }} search={{ aba: 'atendimentos' }}>Ver todos</Link>}
           </div>
-          {attendances.length === 0 && <p className="m-0 text-sm text-[#5b6862]">Nenhum atendimento registrado. Use “Registrar atendimento”, no topo da ficha.</p>}
+          {attendances.length === 0 && <p className="m-0 text-sm text-[#5b6862]">Nenhum atendimento registrado.{!readOnly && ' Use “Registrar atendimento”, no topo da ficha.'}</p>}
           {attendances.length > 0 && (
             <ul className="patient-rows">
               {attendances.slice(0, LATEST).map((entry) => (

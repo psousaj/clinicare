@@ -10,8 +10,8 @@ import type { Followup } from '@/lib/schemas';
 
 const RECENT = 5;
 
-/** Cobranças de um paciente (avulsos ou acompanhamentos), para receber ali mesmo. Só para quem tem `payments`. `noun` nomeia o que falta mostrar. */
-export function StandaloneCharges({ charges, noun = ['atendimento avulso', 'atendimentos avulsos'] }: { charges: Followup[]; noun?: readonly [string, string] }) {
+/** Cobranças de um paciente (avulsos ou acompanhamentos), para receber ali mesmo. Só para quem tem `payments`. `noun` nomeia o que falta mostrar; `readOnly` tira as ações de receber. */
+export function StandaloneCharges({ charges, noun = ['atendimento avulso', 'atendimentos avulsos'], readOnly = false }: { charges: Followup[]; readOnly?: boolean; noun?: readonly [string, string] }) {
   const [all, setAll] = useState(false);
   const [paying, setPaying] = useState<Followup | null>(null);
   const [chargingId, setChargingId] = useState<string | null>(null);
@@ -22,7 +22,7 @@ export function StandaloneCharges({ charges, noun = ['atendimento avulso', 'aten
     <>
       <ul className="m-0 grid list-none p-0">
         {(all ? charges : charges.slice(0, RECENT)).map((charge) => (
-          <ChargeRow key={charge.id} followup={charge} heading={charge.offerName} detail={isStandaloneCharge(charge) ? charge.completedAt ? `Realizado em ${shortDate(charge.completedAt)}` : undefined : offerKinds[charge.offerType]} onPay={() => setPaying(charge)} onCharge={() => setChargingId(charge.id)} />
+          <ChargeRow key={charge.id} readOnly={readOnly} followup={charge} heading={charge.offerName} detail={isStandaloneCharge(charge) ? charge.completedAt ? `Realizado em ${shortDate(charge.completedAt)}` : undefined : offerKinds[charge.offerType]} onPay={() => setPaying(charge)} onCharge={() => setChargingId(charge.id)} />
         ))}
       </ul>
       {hidden > 0 && <Button type="button" variant="outline" className="mt-4 w-full" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Mostrar só os últimos' : `Ver mais ${count(hidden, ...noun)}`}</Button>}

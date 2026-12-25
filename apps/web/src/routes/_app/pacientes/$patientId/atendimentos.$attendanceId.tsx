@@ -1,3 +1,4 @@
+import '@/components/patient/patient.css';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
@@ -5,6 +6,9 @@ import { useState } from 'react';
 import { AttendanceApplicationMap } from '@/components/application-map/AttendanceApplicationMap';
 import { CancelAttendanceDialog } from '@/components/CancelAttendanceDialog';
 import { StandaloneCharges } from '@/components/finance/StandaloneCharges';
+import { ARCHIVED_TEXT } from '@/components/patient/ArchivedPatient';
+import { AllergyAlert } from '@/components/patient/PatientProblems';
+import { usePatient, usePatientFollowups } from '@/components/patient/record';
 import { QueryError } from '@/components/QueryState';
 import { SchemaForm } from '@/components/SchemaForm';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -14,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { dateTime } from '@/lib/format';
-import { patientsQuery, followupsQuery, attendanceQuery, useUpdateAttendance } from '@/lib/queries';
+import { attendanceQuery, useUpdateAttendance } from '@/lib/queries';
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { useProfessionals } from '@/lib/professionals';
@@ -24,7 +28,9 @@ export const Route = createFileRoute('/_app/pacientes/$patientId/atendimentos/$a
 
 function AttendanceFollowUp() {
   const { patientId, attendanceId } = Route.useParams();
-  const attendance = useQuery(attendanceQuery(attendanceId)), patients = useQuery(patientsQuery), followups = useQuery(followupsQuery);
+  const attendance = useQuery(attendanceQuery(attendanceId));
+  const { patient, archived } = usePatient(patientId);
+  const { query: followups, followups: charges } = usePatientFollowups(patientId, archived);
   const { has } = useEntitlements();
   const { nameOf } = useProfessionals();
   const canUseStandardDetails = has('patient.custom_fields');
@@ -32,12 +38,12 @@ function AttendanceFollowUp() {
   const [cancelling, setCancelling] = useState(false);
   const standalone = attendance.data?.standalone === true, cancelled = attendance.data?.status === 'cancelled';
   // O acompanhamento da sessão ou, no avulso, a cobrança dele.
-  const followup = followups.data?.find(({ id }) => id === attendance.data?.followupId);
+  const followup = charges.find(({ id }) => id === attendance.data?.followupId);
   // Avulso nunca é de evento: não espera a lista para liberar a edição.
   const canMutate = standalone || (followups.isSuccess && (followup?.offerType !== 'event' || has('events')));
   const locked = cancelled ? 'Atendimento cancelado. O registro fica só para consulta.'
+    : archived ? ARCHIVED_TEXT
     : canMutate ? null : 'Atendimento de evento congelado. Dados históricos preservados em modo somente leitura; a edição exige Pró.';
-  const patient = patients.data?.find((candidate) => candidate.id === patientId);
   return (
     <div className="grid gap-4">
       <section className="panel">
@@ -49,10 +55,11 @@ function AttendanceFollowUp() {
             {attendance.data && <p className="m-0 text-xs text-muted-foreground">{attendance.data.performedByUserId ? `Atendido por ${nameOf(attendance.data.performedByUserId, attendance.data.performedByName)}` : nameOf(null)}</p>}
             {cancelled && attendance.data?.cancellationReason && <p className="m-0 mt-1 text-sm wrap-anywhere">Motivo do cancelamento: {attendance.data.cancellationReason}</p>}
           </div>
-          {standalone && !cancelled && (
+          {standalone && !cancelled && !archived && (
             <Button type="button" variant="outline" size="sm" className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => { void followups.refetch(); setCancelling(true); }}>Cancelar atendimento</Button>
           )}
         </div>
+        <AllergyAlert patientId={patientId} />
         <QueryError query={attendance} />
         {attendance.isPending && <p className="section-note">Carregando…</p>}
       </section>
@@ -61,7 +68,7 @@ function AttendanceFollowUp() {
           <div className="panel-header"><h2 id="cobranca-titulo">Cobrança</h2></div>
           {!attendance.data?.followupId
             ? <p className="m-0 text-sm text-[#5b6862]">Este avulso foi feito antes de a cobrança ser criada junto com o atendimento, então não tem cobrança.</p>
-            : followup ? <StandaloneCharges charges={[followup]} />
+            : followup ? <StandaloneCharges charges={[followup]} readOnly={archived} />
               : followups.isError ? <QueryError query={followups} />
                 : <p role="status" className="m-0 text-sm text-[#5b6862]">{followups.isFetching ? 'Carregando a cobrança…' : 'Cobrança não encontrada.'}</p>}
         </section>
@@ -70,11 +77,11 @@ function AttendanceFollowUp() {
         <div className="grid items-start gap-4 lg:grid-cols-2">
           <Record attendance={attendance.data} canUseStandardDetails={canUseStandardDetails} locked={locked} />
           {canUseStandardDetails && canMutate
-            ? <AttendancePhotos attendanceId={attendance.data.id} photos={attendance.data.photos} readOnly={cancelled} />
+            ? <AttendancePhotos attendanceId={attendance.data.id} photos={attendance.data.photos} readOnly={cancelled || archived} />
             : <section className="panel" role="status"><h2>Fotos do atendimento</h2><p className="section-note">As fotos existentes foram preservadas. Fotos antes, durante e depois exigem Standard.</p></section>}
         </div>
       )}
-      {attendance.data && <AttendanceApplicationMap key={attendanceId} attendanceId={attendanceId} patientId={patientId} />}
+      {attendance.data && <AttendanceApplicationMap key={attendanceId} attendanceId={attendanceId} patientId={patientId} archived={archived} />}
       {cancelling && attendance.data && <CancelAttendanceDialog attendance={attendance.data} charge={followup} onClose={() => setCancelling(false)} />}
     </div>
   );

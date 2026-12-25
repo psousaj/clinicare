@@ -13,17 +13,18 @@ type Applied = {
   validUntil: string | null;
 };
 
-export function StandaloneAnamnesisPanel({ patientId, applied }: { patientId: string; applied: Applied[] }) {
+export function StandaloneAnamnesisPanel({ patientId, applied, readOnly = false }: { patientId: string; applied: Applied[]; readOnly?: boolean }) {
   const forms = useQuery(anamnesesQuery), procedures = useQuery(proceduresQuery);
   const create = useCreateAppliedAnamnesis(patientId);
   const [procedureId, setProcedureId] = useState('');
   const [anamnesisId, setAnamnesisId] = useState('');
   const linkedForms = forms.data?.filter((form) => form.active !== false && form.procedureIds?.includes(procedureId)) ?? [];
 
+  if (readOnly && applied.length === 0) return null;
   return (
     <section className="panel grid gap-3" aria-label="Anamneses de atendimentos avulsos">
       <div className="panel-header mb-0"><h2>Anamneses de atendimentos avulsos</h2></div>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {!readOnly && <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))]">
         <label className="grid min-w-0 gap-1 text-sm">Procedimento
           <NativeSelect className="w-full" value={procedureId} onChange={(event) => { setProcedureId(event.target.value); setAnamnesisId(''); }}>
             <NativeSelectOption value="">Escolha um procedimento</NativeSelectOption>
@@ -36,16 +37,16 @@ export function StandaloneAnamnesisPanel({ patientId, applied }: { patientId: st
             {linkedForms.map((form) => <NativeSelectOption key={form.id} value={form.id}>{form.title}</NativeSelectOption>)}
           </NativeSelect>
         </label>
-        <Button className="sm:col-span-2 sm:justify-self-start" disabled={!procedureId || !anamnesisId || create.isPending} onClick={() => create.mutate({ patientId, procedureId, anamnesisId })}>Aplicar anamnese</Button>
-      </div>
+        <Button className="col-span-full justify-self-start" disabled={!procedureId || !anamnesisId || create.isPending} onClick={() => create.mutate({ patientId, procedureId, anamnesisId })}>Aplicar anamnese</Button>
+      </div>}
       {applied.length > 0 && <ul className="patient-rows">{applied.map((form) => (
         <li key={form.id}>
           <div className="patient-row-main"><strong>{form.title}</strong><small>{procedures.data?.find((procedure) => procedure.id === form.procedureId)?.name ?? 'Procedimento avulso'} · {form.submittedAt ? 'respondida' : 'pendente'}</small></div>
-          <Button size="sm" variant="outline" asChild>
+          {(!readOnly || form.submittedAt) && <Button size="sm" variant="outline" asChild>
             <Link to={form.submittedAt ? '/pacientes/$patientId/anamneses/$formId/respostas' : '/pacientes/$patientId/anamneses/$formId'} params={{ patientId, formId: form.id }}>
               {form.submittedAt ? 'Ver respostas' : 'Preencher na clínica'}
             </Link>
-          </Button>
+          </Button>}
         </li>
       ))}</ul>}
     </section>

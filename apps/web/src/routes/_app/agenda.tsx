@@ -2,12 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { CalendarDays, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { z } from 'zod';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { AppointmentDialog } from '@/components/dialogs';
 import { CalendarView } from '@/components/CalendarView';
 import { QueryError } from '@/components/QueryState';
+import { ApiError } from '@/lib/api';
+import { timeIn } from '@/lib/civilDate';
+import { CLINIC_TIME_ZONE } from '@/lib/finance';
 import { statusLabel, statusTone } from '@/lib/format';
 import { Field } from '@/components/Field';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -16,7 +20,8 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { NO_PROFESSIONAL, useProfessionals } from '@/lib/professionals';
-import { appointmentsQuery, appointmentsSinceQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
+import { ARRIVAL_REGISTERED, appointmentsQuery, appointmentsSinceQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
+import { useUndoArrival } from '@/lib/reception';
 
 export const Route = createFileRoute('/_app/agenda')({
   staticData: { access: 'schedule' },
@@ -51,11 +56,22 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
   const { has } = useEntitlements();
   const canConfirm = usePermissions().can('clinical');
   const professionals = useProfessionals();
-  const noShowAppointment = useNoShowAppointment();
+  const noShowAppointment = useNoShowAppointment(), undoArrival = useUndoArrival();
   const [attendedBy, setAttendedBy] = useState('all');
   const [selection, setSelection] = useState<{ start: string; end: string } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  function registerNoShow(id: string) {
+    noShowAppointment.mutate({ id, reason: reasons[id]!.trim() }, {
+      onSuccess: () => setReasons((current) => ({ ...current, [id]: '' })),
+      onError: (error) => {
+        if (!(error instanceof ApiError) || error.code !== ARRIVAL_REGISTERED) return;
+        // A chegada foi registrada em outro computador depois que esta lista abriu.
+        void appointments.refetch();
+        toast.error('A chegada deste paciente foi registrada. Se ele não foi atendido, desfaça a chegada e registre a falta.', { id: ARRIVAL_REGISTERED, duration: 15_000, action: { label: 'Desfazer chegada', onClick: () => undoArrival.mutate(id) } });
+      },
+    });
+  }
   const patientName = (id: string) => patients.data?.find((patient) => patient.id === id)?.fullName ?? 'Paciente';
   const procedureNames = (items: { procedureName: string; quantity: number }[] = []) => items.map((item) => (item.quantity > 1 ? `${item.procedureName} ×${item.quantity}` : item.procedureName));
   const canFilter = professionals.list.length > 1;
@@ -100,9 +116,9 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
             || linkedFollowupIds.some((id) => followups.data?.some((followup) => followup.id === id && followup.offerType === 'event'))
           );
           return <article key={appointment.id} className="grid gap-2 rounded-lg border border-border bg-white p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
-          <div><strong className="text-sm">{patientName(appointment.patientId)}</strong><p className="m-0 text-xs text-muted-foreground">{new Date(appointment.startsAt).toLocaleString('pt-BR')} · {procedureNames(appointment.items).join(', ')}</p><p className="m-0 text-xs text-muted-foreground">{professionals.nameOf(appointment.professionalUserId, appointment.professionalName)}</p>{eventFrozen && <p className="m-0 mt-1 text-xs text-amber-800" role="status">Agendamento de evento congelado. Confirmação e falta exigem Pró.</p>}</div>
+          <div><strong className="text-sm">{patientName(appointment.patientId)}</strong><p className="m-0 text-xs text-muted-foreground">{new Date(appointment.startsAt).toLocaleString('pt-BR')} · {procedureNames(appointment.items).join(', ')}</p><p className="m-0 text-xs text-muted-foreground">{professionals.nameOf(appointment.professionalUserId, appointment.professionalName)}</p>{eventFrozen && <p className="m-0 mt-1 text-xs text-amber-800" role="status">Agendamento de evento congelado. Confirmação e falta exigem Pró.</p>}{appointment.arrivedAt && <p className="m-0 mt-1 text-xs">Chegou às {timeIn(appointment.arrivedAt, CLINIC_TIME_ZONE)}. Para registrar falta, <button type="button" className="text-button inline p-0" disabled={undoArrival.isPending} aria-label={`desfaça a chegada de ${patientName(appointment.patientId)}`} onClick={() => undoArrival.mutate(appointment.id)}>desfaça a chegada</button>.</p>}</div>
           <Textarea aria-label={`Motivo da falta — ${patientName(appointment.patientId)}`} rows={2} placeholder="Se faltou, descreva o motivo…" value={reasons[appointment.id] ?? ''} disabled={eventFrozen} onChange={(event) => setReasons((current) => ({ ...current, [appointment.id]: event.target.value }))} />
-          <div className="flex flex-wrap gap-2 sm:flex-col"><Button type="button" size="sm" disabled={eventFrozen} onClick={() => { setSelection(null); setOpenId(appointment.id); }}>{canConfirm ? 'Confirmar atendimento' : 'Abrir agendamento'}</Button><Button type="button" size="sm" variant="outline" disabled={eventFrozen || !reasons[appointment.id]?.trim() || noShowAppointment.isPending} onClick={() => noShowAppointment.mutate({ id: appointment.id, reason: reasons[appointment.id]!.trim() }, { onSuccess: () => setReasons((current) => ({ ...current, [appointment.id]: '' })) })}>Registrar falta</Button></div>
+          <div className="flex flex-wrap gap-2 sm:flex-col"><Button type="button" size="sm" disabled={eventFrozen} onClick={() => { setSelection(null); setOpenId(appointment.id); }}>{canConfirm ? 'Confirmar atendimento' : 'Abrir agendamento'}</Button><Button type="button" size="sm" variant="outline" disabled={eventFrozen || !!appointment.arrivedAt || !reasons[appointment.id]?.trim() || noShowAppointment.isPending} onClick={() => registerNoShow(appointment.id)}>Registrar falta</Button></div>
         </article>;
         })}</div>
       </section>}

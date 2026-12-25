@@ -6,6 +6,8 @@ const format = (date: string, options: Intl.DateTimeFormatOptions) => new Intl.D
 export const spokenDate = (date: string) => `${format(date, { weekday: 'long' }).replace('-feira', '')}, ${format(date, { day: 'numeric', month: 'long' })}`;
 /** `segunda-feira, 28 de dezembro`. */
 export const fullDate = (date: string) => format(date, { weekday: 'long', day: 'numeric', month: 'long' });
+/** `28 de dezembro de 2026`. */
+export const longDate = (date: string) => format(date, { day: 'numeric', month: 'long', year: 'numeric' });
 /** Hora (HH:mm) de um instante no fuso informado pela API. */
 export const timeIn = (instant: string, timeZone: string) => new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(instant));
 /** Idade em um dia civil: `36 anos`, ou em meses antes do primeiro aniversário. `null` sem data de nascimento que sirva. */

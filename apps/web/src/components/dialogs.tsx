@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronsUpDown, CircleCheckBig, Search, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -15,14 +15,18 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { appointmentForm, followupForm, parseForm, paymentForm } from '@/lib/forms';
 import { useEntitlements } from '@/lib/entitlements';
 import { ApiError } from '@/lib/api';
+import { paymentMethods } from '@/lib/finance';
+import { parseReais } from '@/lib/money';
 import { followupBalance, isStandaloneCharge } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
-import { followupsQuery, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment } from '@/lib/queries';
+import { followupsQuery, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment, type PaymentInput } from '@/lib/queries';
 import type { Appointment, EventOffer, Followup, Combo, Patient, Plan, Procedure } from '@/lib/schemas';
 import { currency, dateTime, offerLabel, statusLabel, statusTone } from '@/lib/format';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
 import { ProPlanNotice } from '@/components/ProPlanNotice';
 import { ProfessionalName, ProfessionalSelect } from '@/components/ProfessionalSelect';
+
+const PaymentMethodOptions = () => <>{Object.entries(paymentMethods).map(([value, label]) => <NativeSelectOption key={value} value={value}>{label}</NativeSelectOption>)}</>;
 
 type Selection = { start: string; end: string };
 type PlannedItem = { followupItemId?: string; procedureId?: string; quantity: number };
@@ -42,7 +46,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
   const createPayment = useCreatePayment();
   const [date, setDate] = useState<string>(), [start, setStart] = useState<string>(), [end, setEnd] = useState<string>();
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
-  const [paymentStep, setPaymentStep] = useState(false), [paymentAmount, setPaymentAmount] = useState(''), [paymentMethod, setPaymentMethod] = useState<'pix' | 'cash' | 'credit_card'>('pix');
+  const [paymentStep, setPaymentStep] = useState(false), [paymentAmount, setPaymentAmount] = useState(''), [paymentMethod, setPaymentMethod] = useState<PaymentInput['method']>('pix');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [professionalId, setProfessionalId] = useState('');
   const linkedFollowupIds = appointment?.items.flatMap((item) => item.followupId ? [item.followupId] : []) ?? [];
@@ -149,7 +153,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
             <Field label="Fim"><TimePicker value={end} onChange={setEnd} /></Field>
           </fieldset>
           <div className="rounded-lg border border-border p-3"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Procedimentos agendados</div><ul className="m-0 grid gap-1 text-sm">{appointment.items.map((item) => <li key={item.id} className="flex items-center gap-2">{canConfirm && <Checkbox checked={selectedItemIds.includes(item.id)} onCheckedChange={(checked) => setSelectedItemIds((current) => checked === true ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))} disabled={locked || item.confirmationStatus === 'confirmed'} aria-label={`Selecionar ${item.procedureName}`} />} <span>{item.procedureName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</span> <StatusBadge tone={item.followupItemId ? 'neutral' : 'warning'}>{item.followupItemId ? 'Abate o plano' : 'Avulso'}</StatusBadge></li>)}</ul>
-            {canConfirm && !locked && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">Pagamento do acompanhamento pendente</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><NativeSelectOption value="pix">PIX</NativeSelectOption><NativeSelectOption value="cash">Dinheiro</NativeSelectOption><NativeSelectOption value="credit_card">Cartão de crédito</NativeSelectOption></NativeSelect></Field></div></div>}
+            {canConfirm && !locked && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">Pagamento do acompanhamento pendente</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><PaymentMethodOptions /></NativeSelect></Field></div></div>}
             {canConfirm && !locked && appointment.items.some((item) => !item.followupItemId && selectedItemIds.includes(item.id)) && <p className="m-0 mt-3 text-xs text-muted-foreground">Ao confirmar, cada avulso gera uma cobrança com o preço do procedimento.</p>}
             {!canConfirm && !locked && <p className="m-0 mt-3 text-xs text-muted-foreground">A confirmação do atendimento é feita por quem atende. Você pode remarcar, trocar quem atende ou excluir o agendamento.</p>}
             {canConfirm && !locked && <div className="mt-3 flex flex-wrap gap-2">{unpaidFollowups.length > 0 && !paymentStep ? <Button type="button" disabled={appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => setPaymentStep(true)}>Continuar para pagamento</Button> : <Button type="button" disabled={confirm.isPending || createPayment.isPending || appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => void confirmSelected().catch((error: Error) => toast.error(error.message))}>{paymentStep ? 'Registrar e confirmar atendimento' : 'Confirmar atendimento'}</Button>}{paymentStep && <Button type="button" variant="outline" onClick={() => { setPaymentAmount(''); setPaymentStep(false); }}>Voltar</Button>}</div>}</div>
@@ -393,30 +397,50 @@ function OfferFields({ lockedPatientId, patients, combos, plans, events }: { loc
   );
 }
 
+/** Registrar um pagamento. Cada abertura começa do zero, com o saldo daquele momento. */
 export function PaymentDialog({ followup, onClose }: { followup: Followup | null; onClose: () => void }) {
+  return followup && <PaymentForm key={followup.id} followup={followup} onClose={onClose} />;
+}
+
+function PaymentForm({ followup, onClose }: { followup: Followup; onClose: () => void }) {
   const create = useCreatePayment();
-  const { received, due } = (followup && followupBalance(followup)) ?? { received: 0, due: 0 };
+  const { received, due } = followupBalance(followup) ?? { received: 0, due: 0 };
+  const [amount, setAmount] = useState((due / 100).toFixed(2)), [method, setMethod] = useState<PaymentInput['method']>('pix');
+  // O valor entregue só serve para a conta do troco: nunca é enviado.
+  const [handed, setHanded] = useState('');
+  const hint = useId();
+  const typed = method === 'cash' && handed.trim() !== '';
+  const handedCents = parseReais(handed), change = handedCents === null ? null : handedCents - Math.round(Number(amount) * 100);
   return (
     <FormDialog
-      open={!!followup}
+      open
       onOpenChange={(open) => !open && onClose()}
       title="Registrar pagamento"
       submitLabel="Registrar"
-      description={followup && `${followup.offerName} · ${followup.offerType === 'event' ? 'realizado' : 'total'} ${currency(followup.priceCents)} · recebido ${currency(received)} · falta ${currency(due)}`}
+      submitDisabled={typed && (change === null || change < 0)}
+      description={`${followup.offerName} · ${followup.offerType === 'event' ? 'realizado' : 'total'} ${currency(followup.priceCents)} · recebido ${currency(received)} · falta ${currency(due)}`}
       onSubmit={(form) => {
         const { amount, ...data } = parseForm(paymentForm, form);
-        return create.mutateAsync({ ...data, followupId: followup!.id, amountCents: amount });
+        return create.mutateAsync({ ...data, followupId: followup.id, amountCents: amount });
       }}
     >
-      <Field label="Valor recebido R$" name="amount" type="number" step="0.01" min="0.01" defaultValue={followup ? (due / 100).toFixed(2) : ''} required />
+      <Field label="Valor recebido R$" name="amount" type="number" step="0.01" min="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required />
       <Field label="Forma de pagamento">
-        <NativeSelect name="method">
-          <NativeSelectOption value="pix">PIX</NativeSelectOption>
-          <NativeSelectOption value="cash">Dinheiro</NativeSelectOption>
-          <NativeSelectOption value="credit_card">Cartão de crédito</NativeSelectOption>
-        </NativeSelect>
+        <NativeSelect name="method" value={method} onChange={(event) => setMethod(event.target.value as typeof method)}><PaymentMethodOptions /></NativeSelect>
       </Field>
-      <Field label="Parcelas" name="installments" type="number" min="1" defaultValue="1" />
+      {method === 'credit_card' && <Field label="Parcelas" name="installments" type="number" min="1" defaultValue="1" />}
+      {method === 'cash' && (
+        <div className="grid gap-2">
+          <Field label="Valor entregue R$" inputMode="decimal" autoComplete="off" placeholder="Ex.: 200,00" value={handed} onChange={(event) => setHanded(event.target.value)} aria-invalid={typed && (change === null || change < 0)} aria-describedby={hint} />
+          <p id={hint} role="status" className="m-0 text-sm text-[#5b6862]">
+            {!typed ? 'Digite quanto o paciente entregou para ver o troco. Se for o valor exato, deixe vazio.'
+              : change === null ? <span className="text-destructive">Digite um valor, como 200,00.</span>
+                : change < 0 ? <span className="text-destructive">Faltam {currency(-change)} para o valor recebido.</span>
+                  : change === 0 ? 'Valor exato, sem troco.'
+                    : <>Troco: <strong className="text-xl font-bold text-foreground tabular-nums">{currency(change)}</strong></>}
+          </p>
+        </div>
+      )}
     </FormDialog>
   );
 }

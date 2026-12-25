@@ -1,21 +1,20 @@
 import { createFileRoute, Link, Outlet, redirect, useMatches, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, FileSignature, FileText, Globe, Layers, LayoutDashboard, LogOut, Menu, PartyPopper, Plus, Radar, Settings2, Sparkles, SquareKanban, UsersRound, WalletCards, X } from 'lucide-react';
+import { Activity, BadgeCheck, CalendarDays, ChevronDown, ChevronRight, ClipboardList, ConciergeBell, FileSignature, FileText, Globe, Layers, LayoutDashboard, Menu, PartyPopper, Plus, Radar, Settings2, Sparkles, SquareKanban, UsersRound, WalletCards, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BlockedAccess, type BlockedState } from '@/components/BlockedAccess';
 import { ClinicLogo } from '@/components/ClinicLogo';
 import { NoAccess } from '@/components/NoAccess';
+import { ProfileMenu } from '@/components/ProfileMenu';
 import { QueryError } from '@/components/QueryState';
 import { QuickActions } from '@/components/QuickActions';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { UserAvatar } from '@/components/UserAvatar';
 import { onAccessBlocked, onPermissionRequired } from '@/lib/api';
 import { fullDate } from '@/lib/civilDate';
 import { capitalize, clinicToday } from '@/lib/finance';
 import { useEntitlements, useSaasSubscriptionPolling } from '@/lib/entitlements';
 import { usePermissions, type AccessRequirement } from '@/lib/permissions';
-import { useSignOut } from '@/lib/session';
 import { accountQuery, professionalProfileQuery, saasSubscriptionQuery, useUpdateInitialPasswordChoice } from '@/lib/queries';
 
 // O que se usa todo dia vem primeiro e sem título; o que se arruma de vez em quando fica embaixo, em grupos.
@@ -24,6 +23,7 @@ const navigation = [
   { to: '/', label: 'Visão geral', title: 'Hoje', icon: LayoutDashboard, access: 'patients.read', group: 'day' },
   { to: '/pacientes', label: 'Pacientes', title: 'Pacientes', icon: UsersRound, access: 'patients.read', group: 'day' },
   { to: '/agenda', label: 'Agenda', title: 'Agenda semanal', icon: CalendarDays, access: 'schedule', group: 'day' },
+  { to: '/recepcao', label: 'Recepção', title: 'Recepção', icon: ConciergeBell, access: 'schedule', group: 'day' },
   { to: '/oportunidades', label: 'Oportunidades', title: 'Oportunidades', icon: SquareKanban, access: 'crm', group: 'day' },
   { to: '/radar', label: 'Radar', title: 'Radar de recuperação', icon: Radar, access: 'crm', group: 'day' },
   { to: '/financeiro', label: 'Financeiro', title: 'Financeiro', icon: WalletCards, access: 'payments', group: 'day' },
@@ -37,7 +37,7 @@ const navigation = [
   { to: '/planos-saas', label: 'Planos Clínicare', title: 'Assinatura e planos', icon: BadgeCheck, access: 'clinic.manage', group: 'clinic' },
 ] as const satisfies ReadonlyArray<{ to: string; label: string; title: string; icon: unknown; access: AccessRequirement; group: keyof typeof navigationGroups }>;
 // Atalhos do rodapé no celular, em ordem de prioridade: cabem cinco. Oportunidades só ocupa lugar se o plano a inclui; quem
-// não recebe pagamentos fica com documentos. O resto, incluindo o Radar, está no menu ao lado e no painel do dia.
+// não recebe pagamentos fica com documentos. O resto, incluindo a Recepção e o Radar, está no menu ao lado e no painel do dia.
 const mobileShortcuts = ['/', '/pacientes', '/agenda', '/oportunidades', '/financeiro', '/documentos'];
 const MOBILE_SHORTCUTS_LIMIT = 5;
 const settingsEntry = { to: '/configuracoes', label: 'Configurações', title: 'Preferências da conta e da clínica.' } as const;
@@ -100,7 +100,6 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
   const profile = useQuery({ ...professionalProfileQuery, enabled: can('professional.self') });
   const saas = useQuery(saasSubscriptionQuery);
   const { has } = useEntitlements();
-  const { signOut, signingOut, error: signOutError } = useSignOut(onNavigate);
   const userName = account.data?.user.name ?? '…';
   const tenantName = account.data?.tenant.name ?? '…';
   const council = profile.data?.registrationType && profile.data?.registrationNumber
@@ -141,15 +140,7 @@ function NavigationPanelContent({ onNavigate, mobile = false }: { onNavigate: ()
         })}
       </nav>
       <div className="sidebar-bottom">
-        <button type="button" className="nav-link w-full text-left" onClick={() => { void signOut(); }} disabled={signingOut}>
-          <LogOut size={18} aria-hidden="true" />
-          <span>{signingOut ? 'Saindo…' : 'Sair'}</span>
-        </button>
-        {signOutError && <p role="alert" className="m-0 px-3 text-xs text-destructive">{signOutError}</p>}
-        <div className="profile-row">
-          <UserAvatar name={userName} src={account.data?.user.photoUrl} />
-          <div className="profile-copy"><strong>{userName}</strong><small>{tenantName}</small></div>
-        </div>
+        <ProfileMenu name={userName} clinic={tenantName} photoUrl={account.data?.user.photoUrl} onNavigate={onNavigate} />
       </div>
     </>
   );
@@ -174,6 +165,7 @@ function AppLayout() {
   const subtitle = path === '/' ? capitalize(fullDate(clinicToday()))
     : current.to === '/financeiro' ? can('finance') ? 'Recebimentos, visão do mês, despesas e repasse da equipe.' : 'Pagamentos de acompanhamentos e avulsos, com recibo.'
       : current.to === '/radar' ? 'Quem chamar hoje, e por quê.'
+        : current.to === '/recepcao' ? can('payments') ? 'Quem chegou, quem falta chegar e o que receber hoje.' : 'Quem chegou e quem falta chegar hoje.'
         : current.to === '/site-da-clinica' ? 'A página pública para divulgar no WhatsApp e no Instagram.'
           : 'Gestão de pacientes, procedimentos e cuidados.';
   const showNewPatient = path === '/pacientes' && can('patients.write');

@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { useState } from 'react';
 import { Brand } from '@/components/Brand';
+import { LegalLinks } from '@/components/LegalPage';
 import { ProductPreview } from '@/components/marketing/ProductPreview';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -30,6 +31,7 @@ export function AuthShell({ identity, step, title, description, headline, childr
           <div className="rise mt-8" style={{ '--i': 3 } as CSSProperties}>{children}</div>
           {footer && <p className="rise m-0 mt-6 text-sm text-[#5b6862]" style={{ '--i': 4 } as CSSProperties}>{footer}</p>}
         </div>
+        <footer className="mx-auto w-full max-w-[400px] text-sm"><LegalLinks newTab /></footer>
       </main>
       <aside aria-hidden="true" className="relative hidden flex-col justify-center gap-10 overflow-hidden bg-[#194d40] px-16 py-12 lg:flex">
         <p className="m-0 max-w-[420px] font-display text-[30px] leading-[1.2] font-semibold tracking-[-0.02em] text-white">{headline}</p>

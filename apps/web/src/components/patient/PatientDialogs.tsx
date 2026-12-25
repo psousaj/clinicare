@@ -6,17 +6,30 @@ import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { combosQuery, eventsQuery, patientsQuery, plansQuery, proceduresQuery } from '@/lib/queries';
 import type { Patient } from '@/lib/schemas';
-import { usePatientFollowups, type PatientDialog } from './record';
+import { isArchived, usePatientFollowups, type PatientDialog } from './record';
 import { RegisterAttendanceDialog, useOpenSessions } from './RegisterAttendanceDialog';
 
-/** Tudo o que se abre a partir do topo ou de uma aba. */
-export function PatientDialogs({ patientId, patient, dialog, onDialog }: { patientId: string; patient: Patient; dialog: PatientDialog | null; onDialog: (dialog: PatientDialog | null) => void }) {
+type PatientDialogsProps = { patientId: string; patient: Patient; dialog: PatientDialog | null; onDialog: (dialog: PatientDialog | null) => void };
+
+/** Tudo o que se abre a partir do topo ou de uma aba. De um arquivado, só a exportação. */
+export function PatientDialogs(props: PatientDialogsProps) {
+  const { patientId, patient, dialog, onDialog } = props;
+  const canExport = usePermissions().can('patients.export');
+  return (
+    <>
+      {!isArchived(patient) && <WriteDialogs {...props} />}
+      {canExport && <PatientExport patientId={patientId} patientName={patient.fullName} open={dialog === 'export'} onOpenChange={(open) => onDialog(open ? 'export' : null)} />}
+    </>
+  );
+}
+
+function WriteDialogs({ patientId, patient, dialog, onDialog }: PatientDialogsProps) {
   const { can } = usePermissions();
   const canSeeClinical = can('clinical');
   const canUseEvents = useEntitlements().has('events');
   const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery);
   const combos = useQuery({ ...combosQuery, enabled: canSeeClinical }), plans = useQuery({ ...plansQuery, enabled: canSeeClinical }), events = useQuery({ ...eventsQuery, enabled: canSeeClinical && canUseEvents });
-  const { query, followups } = usePatientFollowups(patientId);
+  const { query, followups } = usePatientFollowups(patientId, false);
   const { sessions, waiting } = useOpenSessions(followups);
   // Sem nenhuma sessão contratada para escolher, vai direto ao avulso.
   const onlyStandalone = query.isSuccess && sessions.length === 0 && waiting.length === 0;
@@ -30,7 +43,6 @@ export function PatientDialogs({ patientId, patient, dialog, onDialog }: { patie
         <StandaloneAttendanceDialog open={dialog === 'standalone' || (dialog === 'register' && onlyStandalone)} patientId={patientId} procedures={procedures.data ?? []} onClose={close} />
         <NewFollowupDialog open={dialog === 'followup'} patientId={patientId} patients={patients.data ?? []} combos={combos.data ?? []} plans={plans.data ?? []} events={events.data ?? []} onClose={close} />
       </>}
-      {can('patients.export') && <PatientExport patientId={patientId} patientName={patient.fullName} open={dialog === 'export'} onOpenChange={(open) => onDialog(open ? 'export' : null)} />}
     </>
   );
 }

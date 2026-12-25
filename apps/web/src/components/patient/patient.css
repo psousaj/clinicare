@@ -32,6 +32,8 @@
 .patient-identity { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .patient-identity .patient-initials { width: 44px; height: 44px; border-radius: 12px; font-size: 15px; }
 .patient-header h1 { margin: 0; font: 800 22px/1.2 Manrope, sans-serif; letter-spacing: -0.6px; overflow-wrap: anywhere; }
+.patient-header h1:focus { outline: none; }
+.patient-header h1 > span { margin-left: 4px; vertical-align: 3px; letter-spacing: normal; font-family: inherit; }
 .patient-contact { display: flex; flex-wrap: wrap; margin: 3px 0 0; color: var(--patient-text); font-size: 13px; line-height: 1.5; }
 .patient-contact > span { overflow-wrap: anywhere; }
 .patient-contact > span + span::before { content: '·'; margin-inline: 8px; }
@@ -66,6 +68,13 @@
 .patient-header .patient-tab-trigger[data-state='active'] { border-bottom-color: var(--green); color: var(--deep); font-weight: 700; }
 .patient-header .patient-tabs:not([data-pointer]) .patient-tab-trigger:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; border-radius: 6px; }
 
+.patient-pending .patient-link { justify-self: start; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.patient-archived { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 24px; padding: 14px 16px; border-radius: 14px; background: #e4e9e5; }
+.patient-archived > svg { flex: none; width: 20px; height: 20px; color: var(--patient-text); }
+.patient-archived > div { flex: 1 1 260px; min-width: 0; }
+.patient-archived strong { font-size: 14px; }
+.patient-archived p { margin: 2px 0 0; color: #46524c; font-size: 13px; line-height: 1.5; }
+
 .patient-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 24px; }
 .patient-tab:focus-visible { outline: 2px solid var(--green); outline-offset: 6px; border-radius: 6px; }
 /* O foco pelo teclado não pode parar debaixo do topo fixo nem dos atalhos do celular. */
@@ -93,6 +102,36 @@
 .patient-thumbs { display: flex; gap: 6px; margin-top: 6px; }
 .patient-thumbs > * { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
 .patient-thumbs > span { display: grid; place-items: center; background: var(--soft); color: var(--patient-text); font-size: 12px; font-weight: 600; }
+
+/* Prontuário. O texto clínico é sempre puro, com as quebras de linha de quem escreveu. */
+.patient-clinical-text { margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.patient-clinical-header { flex-wrap: wrap; gap: 10px 16px; }
+.patient-problems { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 20px 28px; }
+.patient-problems h3 { margin: 0 0 2px; color: var(--patient-text); font: 700 13px/1.3 Manrope, sans-serif; }
+.patient-problems .patient-rows > li { flex-wrap: nowrap; padding: 8px 0; }
+.patient-note { scroll-margin-block: 220px 100px; }
+.patient-note:focus { outline: 2px solid var(--green); outline-offset: 4px; border-radius: 6px; }
+.patient-note .patient-clinical-text { margin-top: 8px; max-width: 72ch; }
+.patient-note[data-inactive] .patient-clinical-text { color: var(--patient-text); }
+.patient-note small .text-button { display: inline; padding: 0; font-size: 13px; line-height: inherit; }
+.patient-note-actions { display: flex; gap: 20px; }
+.patient-note-actions .text-button { min-height: 32px; }
+.patient-columns:has(> .patient-stack:empty) { grid-template-columns: minmax(0, 1fr); }
+
+.patient-allergies { display: flex; grid-column: 1 / -1; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px; border-radius: 10px; background: #f8e4e1; color: #7a2419; font-size: 13px; line-height: 1.45; }
+.patient-allergies svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.patient-allergies > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.patient-allergies strong { font-weight: 700; }
+.patient-allergies[data-compact] > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.patient-allergies :is(a, button) { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Blocos, e não grid: o texto longo precisa quebrar de uma página para a outra. */
+.patient-printed-notes { margin: 0; padding: 0; list-style: none; }
+.patient-printed-notes > li:not(:last-child) { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.patient-printed-head { margin-bottom: 8px; break-inside: avoid; break-after: avoid; }
+.patient-printed-head h3 { margin: 0; font: 700 14px/1.4 Manrope, sans-serif; font-variant-numeric: tabular-nums; }
+.patient-printed-head p { margin: 2px 0 0; font-size: 13px; line-height: 1.45; }
+.patient-printed-notes .patient-clinical-text { orphans: 3; widows: 3; }
 
 .patient-empty { display: grid; justify-items: start; gap: 12px; }
 .patient-empty p { margin: 0; max-width: 60ch; color: var(--patient-text); font-size: 14px; line-height: 1.5; }
@@ -134,7 +173,7 @@
 @media (max-width: 1100px) { .patient-page { --page-x: 28px; } }
 @media (max-width: 850px) {
   .patient-page { --page-x: 20px; --page-top: 28px; }
-  .patient-header { grid-template-columns: minmax(0, 1fr); }
+  .patient-header:not([data-archived]) { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 560px) {
   .patient-page { --page-x: 12px; --page-top: 20px; }
@@ -148,5 +187,6 @@
   .patient-more > span { display: none; }
   .patient-header .patient-tabs { gap: 8px; }
   .patient-tab { padding-top: 16px; }
+  .patient-archived { margin-top: 16px; }
   .patient-rows > li { flex-wrap: wrap; }
 }

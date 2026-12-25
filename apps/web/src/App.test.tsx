@@ -183,12 +183,13 @@ describe('Public anamnesis form', () => {
     renderAt('/formulario/tok');
     expect(await screen.findByRole('heading', { name: 'Anamnese geral' })).toBeInTheDocument();
     expect(screen.queryByText('Enviar respostas')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /^Autorizo/ }));
     await user.click(screen.getByRole('button', { name: /enviar anamnese/i }));
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
     await user.type(screen.getByLabelText(/alergias/i), 'Pólen');
     await user.click(screen.getByRole('button', { name: /enviar anamnese/i }));
     expect(await screen.findByText(/Anamnese enviada. Obrigado!/)).toBeInTheDocument();
-    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ answers: { alergias: 'Pólen' } });
+    expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({ answers: { alergias: 'Pólen' } });
   });
 
   it('shows the API error for invalid links', async () => {
@@ -358,6 +359,7 @@ describe('Field types', () => {
     });
     const user = userEvent.setup();
     renderAt('/formulario/mask');
+    await user.click(await screen.findByRole('checkbox', { name: /^Autorizo/ }));
     await user.type(await screen.findByLabelText('Telefone'), '11987654321');
     await user.type(screen.getByLabelText('RG'), '12.3a4-5');
     expect(screen.getByLabelText('Telefone')).toHaveValue('(11) 98765-4321');
@@ -1493,7 +1495,7 @@ describe('Acompanhamentos', () => {
   it('lists answered anamneses on the patient page with a link to the answers', async () => {
     routes['GET /api/followups'] = () => [pendingFollowup({ anamneses: [{ id: 'pa1', title: 'Anamnese geral', required: true, answered: true, submittedAt: '2026-10-01T10:00:00.000Z', schemaSnapshot: { type: 'object', properties: {} } }] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
-    renderAt('/pacientes/p1?aba=atendimentos');
+    renderAt('/pacientes/p1?aba=prontuario');
     const answered = await screen.findByRole('region', { name: /anamneses respondidas/i });
     expect(within(answered).getByText('Anamnese geral')).toBeInTheDocument();
     expect(within(answered).getByRole('link', { name: /ver respostas/i })).toHaveAttribute('href', '/pacientes/p1/anamneses/pa1/respostas');

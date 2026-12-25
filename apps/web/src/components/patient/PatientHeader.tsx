@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft, CalendarPlus, ChartNoAxesCombined, ClipboardPlus, Download, MoreHorizontal, NotebookPen, Pencil, Sparkles } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
+import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -9,13 +10,14 @@ import { useEntitlements } from '@/lib/entitlements';
 import { clinicToday } from '@/lib/finance';
 import { usePermissions } from '@/lib/permissions';
 import type { Patient } from '@/lib/schemas';
-import type { PatientDialog } from './record';
+import { AllergyAlert } from './PatientProblems';
+import { isArchived, type PatientDialog } from './record';
 
 type PatientHeaderProps = { patientId: string; patient: Patient | undefined; tabs: ReadonlyArray<{ id: string; label: string }>; active: string; openDialog: (dialog: PatientDialog) => void };
 
 /** Topo fixo da ficha: quem é, como falar com a pessoa, o que se faz mais e as abas. */
 export function PatientHeader({ patientId, patient, tabs, active, openDialog }: PatientHeaderProps) {
-  const canSeeClinical = usePermissions().can('clinical');
+  const canSeeClinical = usePermissions().can('clinical'), archived = isArchived(patient);
   // No celular as abas rolam na horizontal: a ativa precisa estar à vista ao abrir por link.
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -25,19 +27,20 @@ export function PatientHeader({ patientId, patient, tabs, active, openDialog }: 
   return (
     <>
       <div className="patient-back"><Link to="/pacientes" className="text-button"><ArrowLeft size={14} aria-hidden="true" /> Pacientes</Link></div>
-      <header className="patient-header">
+      <header className="patient-header" data-archived={archived || undefined}>
         <div className="patient-identity">
           {patient && <span className="patient-initials" aria-hidden="true">{patient.fullName.slice(0, 2).toUpperCase()}</span>}
           <div className="min-w-0">
-            <h1>{patient?.fullName ?? 'Paciente'}</h1>
+            <h1 tabIndex={-1} data-archive-focus>{patient?.fullName ?? 'Paciente'} {archived && <StatusBadge tone="neutral">Arquivado</StatusBadge>}</h1>
             {patient && <Contact patient={patient} />}
           </div>
         </div>
         <div className="patient-actions">
-          <Button type="button" variant={canSeeClinical ? 'outline' : 'default'} onClick={() => openDialog('appointment')} disabled={!patient}><CalendarPlus aria-hidden="true" /> Agendar</Button>
-          {canSeeClinical && <Button type="button" onClick={() => openDialog('register')} disabled={!patient}><NotebookPen aria-hidden="true" /> Registrar atendimento</Button>}
-          <MoreActions patientId={patientId} disabled={!patient} openDialog={openDialog} />
+          {!archived && <Button type="button" variant={canSeeClinical ? 'outline' : 'default'} onClick={() => openDialog('appointment')} disabled={!patient}><CalendarPlus aria-hidden="true" /> Agendar</Button>}
+          {canSeeClinical && !archived && <Button type="button" onClick={() => openDialog('register')} disabled={!patient}><NotebookPen aria-hidden="true" /> Registrar atendimento</Button>}
+          <MoreActions patientId={patientId} disabled={!patient} archived={archived} openDialog={openDialog} />
         </div>
+        {patient && <AllergyAlert patientId={patientId} compact />}
         {/* O Radix foca a aba por código ao clicar, e o navegador toma isso por teclado: o contorno é só de quem usa as setas. */}
         <TabsList
           ref={list} aria-label="Seções da ficha" className="patient-tabs"
@@ -61,7 +64,7 @@ function Contact({ patient }: { patient: Patient }) {
   return <p className="patient-contact">{parts.map(([key, content]) => <span key={key} className={`patient-contact-${key}`}>{content}</span>)}</p>;
 }
 
-function MoreActions({ patientId, disabled, openDialog }: { patientId: string; disabled: boolean; openDialog: (dialog: PatientDialog) => void }) {
+function MoreActions({ patientId, disabled, archived, openDialog }: { patientId: string; disabled: boolean; archived: boolean; openDialog: (dialog: PatientDialog) => void }) {
   const { can } = usePermissions();
   const { has, isPending, isError } = useEntitlements();
   const canSeeClinical = can('clinical');
@@ -72,15 +75,15 @@ function MoreActions({ patientId, disabled, openDialog }: { patientId: string; d
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {canSeeClinical && <>
-          <DropdownMenuItem onSelect={() => openDialog('standalone')}><Sparkles aria-hidden="true" /> Atendimento avulso</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => openDialog('followup')}><ClipboardPlus aria-hidden="true" /> Novo acompanhamento</DropdownMenuItem>
+          {!archived && <DropdownMenuItem onSelect={() => openDialog('standalone')}><Sparkles aria-hidden="true" /> Atendimento avulso</DropdownMenuItem>}
+          {!archived && <DropdownMenuItem onSelect={() => openDialog('followup')}><ClipboardPlus aria-hidden="true" /> Novo acompanhamento</DropdownMenuItem>}
           {isPending ? <DropdownMenuItem disabled>Verificando recursos do plano…</DropdownMenuItem>
             : isError ? <DropdownMenuItem disabled>Não foi possível verificar os recursos do plano.</DropdownMenuItem>
               : has('patient.relationship_indicators') ? <DropdownMenuItem asChild><Link className="text-inherit no-underline" to="/pacientes/$patientId/relacionamento" params={{ patientId }}><ChartNoAxesCombined aria-hidden="true" /> Relacionamento</Link></DropdownMenuItem>
                 : can('clinic.manage') && <DropdownMenuItem asChild><Link className="text-inherit no-underline" to="/planos-saas"><ChartNoAxesCombined aria-hidden="true" /> Relacionamento · Pró</Link></DropdownMenuItem>}
-          <DropdownMenuSeparator />
+          {!archived && <DropdownMenuSeparator />}
         </>}
-        <DropdownMenuItem onSelect={() => openDialog('edit')}><Pencil aria-hidden="true" /> Editar paciente</DropdownMenuItem>
+        {!archived && <DropdownMenuItem onSelect={() => openDialog('edit')}><Pencil aria-hidden="true" /> Editar paciente</DropdownMenuItem>}
         {can('patients.export') && <DropdownMenuItem onSelect={() => openDialog('export')}><Download aria-hidden="true" /> Exportar dados (LGPD)</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>

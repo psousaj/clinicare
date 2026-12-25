@@ -6,4 +6,6 @@ export const appUrl = trim(import.meta.env.PUBLIC_APP_URL || 'http://localhost:5
 export const urls = {
   signup: `${appUrl}/cadastro`,
   login: `${appUrl}/login`,
+  privacy: `${appUrl}/privacidade`,
+  terms: `${appUrl}/termos`,
 };

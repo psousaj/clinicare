@@ -123,7 +123,7 @@ export function FilterPills<T extends string>({ label, options, value, onChange 
 }
 
 /** Uma cobrança: situação, valores, pagamentos com recibo e as ações de receber. */
-export function ChargeRow({ followup, heading, detail, onPay, onCharge }: { followup: Followup; heading: string; detail?: string; onPay: () => void; onCharge: () => void }) {
+export function ChargeRow({ followup, heading, detail, readOnly = false, onPay, onCharge }: { followup: Followup; heading: string; detail?: string; readOnly?: boolean; onPay: () => void; onCharge: () => void }) {
   const { has, isPending, isError } = useEntitlements();
   const canCharge = useCanChargePix()(followup);
   const title = useId();
@@ -146,7 +146,7 @@ export function ChargeRow({ followup, heading, detail, onPay, onCharge }: { foll
           <Amount label="Falta receber" cents={due} strong={due > 0} />
         </dl>
         <PaymentList followup={followup} />
-        {due > 0 && (
+        {due > 0 && !readOnly && (
           <div className="flex flex-wrap items-center gap-2">
             {frozen
               ? <span className="text-sm text-[#5b6862]">{followup.offerType === 'event' ? 'Congelado: financeiro de eventos disponível no Pró' : 'Congelado no plano Free'}</span>

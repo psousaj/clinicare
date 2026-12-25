@@ -19,13 +19,14 @@ const offerLabel = { procedure: 'Avulso', combo: 'Combo', plan: 'Plano', event: 
 
 // Acompanhamento do paciente: cabeçalho com estado, itens com progresso,
 // contratos exigidos e uma seção de ações fácil de achar.
+// `readOnly`: paciente arquivado, sem nenhuma ação.
 // `startExpanded`: abre mesmo encerrado, quando a pessoa veio pelo atalho de um contrato dele.
-export function FollowupCard({ followup, patientId, startExpanded = false }: { followup: Followup; patientId: string; startExpanded?: boolean }) {
+export function FollowupCard({ followup, patientId, readOnly = false, startExpanded = false }: { followup: Followup; patientId: string; readOnly?: boolean; startExpanded?: boolean }) {
   const expired = !!followup.validUntil && new Date(followup.validUntil) < new Date();
   const cancelItem = useCancelFollowupItem();
   const cancelFollowup = useCancelFollowup();
   // Registrar, retirar item e cancelar são de quem atende; a recepção só acompanha.
-  const canAct = usePermissions().can('clinical');
+  const canAct = usePermissions().can('clinical') && !readOnly;
   const [cancelOpen, setCancelOpen] = useState(false), [charging, setCharging] = useState(false);
   const canChargePix = useCanChargePix()(followup);
   // Sem a permissão de pagamentos não há saldo: a API omite o que foi recebido.
@@ -175,7 +176,7 @@ export function FollowupCard({ followup, patientId, startExpanded = false }: { f
           {visibleContracts.map((contract, index) => (
             <li key={contract.id ?? index} id={contract.id ? `followup-contract-${contract.id}` : undefined} className="followup-contract scroll-mt-56">
               {contract.id
-                ? <ContractSignatureHistory followupContractId={contract.id} title={contract.title ?? 'Contrato'} signedAt={contract.signedAt} status={contract.status} reprocessable={reprocessableContracts.some((item) => item.id === contract.id)} frozen={premiumFrozen} />
+                ? <ContractSignatureHistory followupContractId={contract.id} title={contract.title ?? 'Contrato'} signedAt={contract.signedAt} status={contract.status} reprocessable={reprocessableContracts.some((item) => item.id === contract.id)} frozen={premiumFrozen} readOnly={readOnly} />
                 : <ContractRow title={contract.title ?? 'Contrato'} state={contract.signedAt ? 'Assinado pelo paciente' : 'Assinatura pendente'} tone="neutral" />}
             </li>
           ))}
@@ -185,7 +186,7 @@ export function FollowupCard({ followup, patientId, startExpanded = false }: { f
         <div className="followup-actions" role="group" aria-label={`Pagamento de ${followup.offerName}`}>
           <span className="text-sm">Falta receber <strong className="tabular-nums">{currency(due)}</strong></span>
           <span className="followup-actions__spacer" />
-          {canChargePix && <Button type="button" size="sm" variant="outline" onClick={() => setCharging(true)}><QrCode aria-hidden="true" /> Cobrar no Pix</Button>}
+          {canChargePix && !readOnly && <Button type="button" size="sm" variant="outline" onClick={() => setCharging(true)}><QrCode aria-hidden="true" /> Cobrar no Pix</Button>}
         </div>
       )}
       {charging && <PixChargeDialog followup={followup} onClose={() => setCharging(false)} />}

@@ -28,11 +28,11 @@ export function useMessageTemplate(kind: MessageTemplateKind): string | undefine
  * Aba reservada no próprio clique, para receber um endereço que só existe depois da resposta da API. Aberta depois de uma
  * espera, ela seria barrada pelo bloqueador de pop-up. Sem `noopener`, que impediria guardar a aba: o vínculo é cortado à mão.
  */
-export function reserveTab(message: string) {
+export function reserveTab(message: string, title = 'WhatsApp') {
   const tab = window.open('', '_blank');
   if (tab) {
     tab.opener = null;
-    tab.document.title = 'WhatsApp';
+    tab.document.title = title;
     tab.document.body.textContent = message;
   }
   return {

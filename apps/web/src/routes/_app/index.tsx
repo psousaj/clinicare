@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
 import { FirstSteps } from '@/components/dashboard/FirstSteps';
 import { TodayAgenda } from '@/components/dashboard/TodayAgenda';
 import { TodayMoney } from '@/components/dashboard/TodayMoney';
 import { TodayTodo } from '@/components/dashboard/TodayTodo';
 import { QueryError } from '@/components/QueryState';
+import { useNow } from '@/lib/clock';
 import { splitAgenda } from '@/lib/dashboard';
 import { shortDate } from '@/lib/format';
 import { usePermissions } from '@/lib/permissions';
@@ -15,14 +15,6 @@ import '@/components/crm/crm.css';
 import '@/components/dashboard/dashboard.css';
 
 export const Route = createFileRoute('/_app/')({ staticData: { access: 'patients.read' }, component: Today });
-
-const CLOCK_MS = 30_000;
-/** O "agora" da agenda anda com o relógio, não só quando a consulta volta. */
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const timer = setInterval(() => setNow(new Date()), CLOCK_MS); return () => clearInterval(timer); }, []);
-  return now;
-}
 
 /** O que dizer quando não há pendência: o próximo paciente, se houver. */
 function calmText({ agenda }: Dashboard, now: Date) {
