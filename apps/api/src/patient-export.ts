@@ -13,9 +13,9 @@ import { applicationAmount, applicationSide, applicationTotals, APPLICATION_VIEW
 import {
   appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, appointments,
   attendanceApplications, attendancePhotos, attendances, buildProtectedAad, clinicalNotes, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
-  getDatabase, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
+  getDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
-  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants,
+  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents,
 } from '@clinicare/db';
 import type { ApplicationContent } from './application-map';
 import type { ClinicSession } from './auth-routes';
@@ -25,6 +25,7 @@ import { recordClinicAudit } from './clinic-audit';
 import { decryptMaterializationContext } from './contract-materialization';
 import { revealOpportunityField } from './crm';
 import { inspectImage } from './images';
+import { ATTACHMENT_TYPES, CATEGORY_NAMES, revealDeleteReason, revealOriginalName, revealTitle } from './patient-attachments';
 import { logger } from './logger';
 import { renderPatientHtml, type PatientExportData } from './patient-export-html';
 import { isUuid, patientResponse } from './patients';
@@ -40,7 +41,7 @@ type Followup = typeof followups.$inferSelect;
 type Appointment = typeof appointments.$inferSelect;
 
 type PlannedFile = {
-  kind: 'foto' | 'contrato';
+  kind: 'foto' | 'contrato' | 'anexo';
   /** Só para o log: id do registro no banco, nunca a chave do objeto. */
   recordId: string;
   /** Caminho no ZIP sem a extensão, que sai do conteúdo. */
@@ -62,7 +63,7 @@ type Context = {
   appointments: Appointment[];
   followupNumber: (id: string | null) => number | null;
   appointmentNumber: (id: string | null) => number | null;
-  addFile: (file: Omit<PlannedFile, 'base'> & { folder: 'fotos' | 'contratos'; stem: string; suffix?: string }) => void;
+  addFile: (file: Omit<PlannedFile, 'base'> & { folder: 'fotos' | 'contratos' | 'anexos'; stem: string; suffix?: string }) => void;
   nextNumber: (key: string) => number;
 };
 
@@ -627,6 +628,49 @@ async function contractRecords(ctx: Context) {
   });
 }
 
+/** Todo anexo sai listado; o excluído, sem o arquivo, que já não é mantido. */
+async function attachments(ctx: Context) {
+  const { tx, tenantId } = ctx;
+  const rows = await tx.select().from(patientAttachments)
+    .where(and(eq(patientAttachments.tenantId, tenantId), eq(patientAttachments.patientId, ctx.patient.id)))
+    .orderBy(asc(patientAttachments.createdAt), asc(patientAttachments.id));
+  if (!rows.length) return [];
+  // A mesma numeração da seção de atendimentos.
+  const attendanceNumber = numbering(await tx.select({ id: attendances.id }).from(attendances)
+    .where(and(eq(attendances.tenantId, tenantId), eq(attendances.patientId, ctx.patient.id))).orderBy(asc(attendances.performedAt), asc(attendances.id)));
+  const names = await memberNames(tx, rows.map((row) => row.uploadedByUserId));
+  // Como `open`: um dado que não abre interrompe a exportação.
+  const reveal = <T>(row: (typeof rows)[number], column: string, read: (value: (typeof rows)[number]) => T) => {
+    try { return read(row); } catch { throw unreadable(ctx, 'patient_attachments', row.id, column); }
+  };
+  return rows.map((row, index) => {
+    const title = reveal(row, 'title', revealTitle);
+    const entry: Record<string, unknown> = {
+      número: index + 1,
+      título: title,
+      nomeDoArquivoEnviado: reveal(row, 'original_name', revealOriginalName),
+      categoria: translate(CATEGORY_NAMES, row.category),
+      dataDoDocumento: row.documentDate,
+      atendimento: attendanceNumber(row.attendanceId),
+      profissional: names.get(row.uploadedByUserId) ?? null,
+      enviadoEm: iso(row.createdAt),
+      situação: row.deletedAt ? 'excluído (o arquivo não é mais mantido)' : 'disponível',
+      excluídoEm: iso(row.deletedAt),
+      motivoDaExclusão: reveal(row, 'delete_reason', revealDeleteReason),
+    };
+    if (!row.deletedAt) {
+      entry.arquivo = null;
+      const date = row.documentDate ?? civilDateOf(row.createdAt);
+      ctx.addFile({
+        kind: 'anexo', recordId: row.id, objectKey: row.objectKey, expected: { hash: row.contentHash, size: row.contentSize },
+        target: entry, field: 'arquivo', folder: 'anexos', stem: `${date}-${slug(title)}`,
+        description: `Anexo "${title}" de ${date.split('-').reverse().join('/')}`,
+      });
+    }
+    return entry;
+  });
+}
+
 const STAGES = { new: 'novo', contacted: 'em contato', evaluation_scheduled: 'avaliação marcada', quote: 'orçamento', won: 'fechado', lost: 'perdido' };
 const ORIGINS = { manual: 'cadastro manual', site: 'site', whatsapp: 'WhatsApp', instagram: 'Instagram', referral: 'indicação', other: 'outro' };
 const LOSS_REASONS = { price: 'preço', no_response: 'sem resposta', competitor: 'escolheu outro lugar', not_interested: 'desistiu', timing: 'momento inadequado', other: 'outro' };
@@ -697,6 +741,26 @@ async function radarActions(ctx: Context) {
   }));
 }
 
+const CONSENT_CONTEXTS = { site: 'formulário de interesse do site', anamnesis: 'anamnese por link', appointment_confirmation: 'confirmação de presença' };
+
+/** O que o paciente autorizou nos formulários públicos, inclusive como interessado, antes de virar paciente. */
+async function consents(ctx: Context) {
+  const { tx, tenantId } = ctx;
+  const own = (column: typeof appliedAnamneses | typeof appointments | typeof crmOpportunities) => tx.select({ id: column.id }).from(column)
+    .where(and(eq(column.tenantId, tenantId), eq(column.patientId, ctx.patient.id)));
+  const rows = await tx.select().from(publicConsents).where(and(eq(publicConsents.tenantId, tenantId), or(
+    inArray(publicConsents.appliedAnamnesisId, own(appliedAnamneses)),
+    inArray(publicConsents.appointmentId, own(appointments)),
+    inArray(publicConsents.opportunityId, own(crmOpportunities)),
+  ))).orderBy(asc(publicConsents.acceptedAt), asc(publicConsents.id));
+  return rows.map((row) => ({
+    onde: translate(CONSENT_CONTEXTS, row.context),
+    versãoDoTexto: row.documentVersion,
+    aceitoEm: iso(row.acceptedAt),
+    agendamento: ctx.appointmentNumber(row.appointmentId),
+  }));
+}
+
 /** Ordem das chaves no `dados.json` e no resumo. Para acrescentar uma seção, escreva a função e inclua-a aqui. */
 const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['cadastro', registration],
@@ -710,8 +774,10 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['acompanhamentos', treatments],
   ['pagamentos', paymentRecords],
   ['contratos', contractRecords],
+  ['anexos', attachments],
   ['oportunidades', opportunities],
   ['açõesDoRadar', radarActions],
+  ['consentimentos', consents],
 ];
 
 async function readPatient(tx: Transaction, actor: ClinicSession, patientId: string) {
@@ -764,6 +830,7 @@ export const EXPORT_MAX_FILE_BYTES = 50_000_000;
 const startsWith = (bytes: Uint8Array, signature: string, offset = 0) => [...signature].every((character, index) => bytes[offset + index] === character.charCodeAt(0));
 
 function extensionOf(kind: PlannedFile['kind'], bytes: Uint8Array) {
+  if (kind === 'anexo') return Object.values(ATTACHMENT_TYPES).find((type) => type.matches(bytes))?.extension ?? 'bin';
   if (kind === 'contrato') return startsWith(bytes, '%PDF-') ? 'pdf' : startsWith(bytes, 'PK\u0003\u0004') ? 'docx' : 'bin';
   const image = inspectImage(bytes);
   if (!('rejection' in image)) return image.extension;

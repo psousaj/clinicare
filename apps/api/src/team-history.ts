@@ -1,6 +1,6 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
-  appointments, attendanceApplications, attendances, clinicalNotes, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, getDatabase, payments, patientProblems, professionalCommissions, professionals,
+  appointments, attendanceApplications, attendances, clinicalNotes, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, getDatabase, payments, patientAttachments, patientProblems, professionalCommissions, professionals,
   recoveryActions, saasPlanRequests, saasSubscriptionEvents, signatureOperations, signatureParticipants,
 } from '@clinicare/db';
 
@@ -34,6 +34,10 @@ export async function membersWithHistory(executor: Pick<ReturnType<typeof getDat
       .where(and(eq(patientProblems.tenantId, tenantId), inArray(patientProblems.createdByUserId, userIds))),
     executor.select({ userId: patientProblems.resolvedByUserId }).from(patientProblems)
       .where(and(eq(patientProblems.tenantId, tenantId), inArray(patientProblems.resolvedByUserId, userIds))),
+    executor.select({ userId: patientAttachments.uploadedByUserId }).from(patientAttachments)
+      .where(and(eq(patientAttachments.tenantId, tenantId), inArray(patientAttachments.uploadedByUserId, userIds))),
+    executor.select({ userId: patientAttachments.deletedByUserId }).from(patientAttachments)
+      .where(and(eq(patientAttachments.tenantId, tenantId), inArray(patientAttachments.deletedByUserId, userIds))),
     executor.select({ userId: professionals.userId }).from(professionals)
       .where(and(eq(professionals.tenantId, tenantId), inArray(professionals.userId, userIds))),
     executor.select({ userId: clinicAuditLog.actorUserId }).from(clinicAuditLog)

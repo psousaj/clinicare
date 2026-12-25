@@ -1,11 +1,12 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments,
   appointmentConfirmations, appointmentItems, appointments, attendanceApplications, attendancePhotos, attendances, clinicalNotes, clinicAuditLog,
   closeDatabase, contracts, contractVersions, crmOpportunities, crmOpportunityEvents, events, followupContracts, followupItems,
-  followups, followupSnapshots, getDatabase, migrateDatabase, patientPendingOperations, patientProblems, patients, payments, procedures, recoveryActions,
-  signatureParticipants, signatureProcesses,
+  followups, followupSnapshots, getDatabase, migrateDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, payments, procedures, recoveryActions,
+  signatureParticipants, signatureProcesses, publicConsents,
 } from '@clinicare/db';
 import { app } from './app';
 import { civilDateOf } from './civil-date';
@@ -117,7 +118,7 @@ integration('arquivar paciente com PostgreSQL', () => {
       await tx.delete(appliedDocuments).where(inArray(appliedDocuments.tenantId, tenantIds));
     });
     for (const table of [
-      clinicalNotes, patientProblems, attendanceApplications, attendancePhotos, recoveryActions, crmOpportunityEvents, crmOpportunities, appointmentConfirmations, appointmentItems,
+      publicConsents, patientAttachments, clinicalNotes, patientProblems, attendanceApplications, attendancePhotos, recoveryActions, crmOpportunityEvents, crmOpportunities, appointmentConfirmations, appointmentItems,
       attendances, appointments, payments, appliedAnamneses, signatureParticipants, signatureProcesses, followupContracts, followupItems,
       followupSnapshots, followups, events, anamnesisProcedures, anamnesisVersions, anamneses, contractVersions, contracts, procedures,
       patientPendingOperations, patients,
@@ -148,7 +149,7 @@ integration('arquivar paciente com PostgreSQL', () => {
   it('diz o que cabe, bloqueia o que está em aberto e pede a confirmação do saldo', async () => {
     const id = await newPatient(main, 'Bruna Bloqueios');
     expect(await ok(main.headers(), 'GET', `/api/patients/${id}/removal`)).toEqual({
-      archived: false, action: 'erase', records: { attendances: 0, followups: 0, payments: 0, answeredAnamneses: 0, clinicalNotes: 0, problems: 0 },
+      archived: false, action: 'erase', records: { attendances: 0, followups: 0, payments: 0, answeredAnamneses: 0, clinicalNotes: 0, problems: 0, attachments: 0 },
       pending: [], openBalanceCents: 0, anamnesisLinks: 0,
     });
 
@@ -163,7 +164,7 @@ integration('arquivar paciente com PostgreSQL', () => {
       { type: 'operation', id: operation!.id, label: 'followup' },
     ];
     expect(await ok(main.headers(), 'GET', `/api/patients/${id}/removal`)).toMatchObject({
-      action: 'archive', records: { attendances: 1, followups: 2, payments: 1, answeredAnamneses: 0, clinicalNotes: 0, problems: 0 }, openBalanceCents: 11_000, pending,
+      action: 'archive', records: { attendances: 1, followups: 2, payments: 1, answeredAnamneses: 0, clinicalNotes: 0, problems: 0, attachments: 0 }, openBalanceCents: 11_000, pending,
     });
     expect(await archive(main.headers(), id)).toMatchObject({ status: 409, body: { code: 'PATIENT_HAS_PENDING', pending } });
 
@@ -195,6 +196,18 @@ integration('arquivar paciente com PostgreSQL', () => {
 
     expect(await ok(headers, 'GET', `/api/patients/${noted}/removal`)).toMatchObject({ action: 'archive', records: { clinicalNotes: 1, problems: 0 } });
     expect(await ok(headers, 'GET', `/api/patients/${listed}/removal`)).toMatchObject({ action: 'archive', records: { clinicalNotes: 0, problems: 1 } });
+  });
+
+  it('anexo, mesmo excluído, impede apagar', async () => {
+    const adminId = (await ok(main.headers(), 'GET', '/api/auth/me')).user.id as string;
+    const id = await newPatient(main, 'Alda Anexo');
+    const sealed = { ciphertext: 'x', nonce: 'x', version: 1 };
+    await db().insert(patientAttachments).values({
+      id: crypto.randomUUID(), tenantId: main.tenantId, patientId: id, category: 'exam', objectKey: crypto.randomUUID(), contentType: 'application/pdf', contentSize: 1, contentHash: 'a'.repeat(64),
+      titleCiphertext: sealed.ciphertext, titleNonce: sealed.nonce, titleKeyVersion: sealed.version, uploadedByUserId: adminId,
+      deletedAt: new Date(), deletedByUserId: adminId, deleteReasonCiphertext: sealed.ciphertext, deleteReasonNonce: sealed.nonce, deleteReasonKeyVersion: sealed.version,
+    });
+    expect(await ok(main.headers(), 'GET', `/api/patients/${id}/removal`)).toMatchObject({ action: 'archive', records: { attachments: 1, attendances: 0 } });
   });
 
   it('o arquivado sai das operações correntes, e o recebido e o produzido ficam', async () => {
@@ -288,8 +301,8 @@ integration('arquivar paciente com PostgreSQL', () => {
 
     for (const link of [token, old.token]) {
       expect((await call({}, 'GET', `/public/anamnesis/${link}`)).status).toBe(404);
-      expect((await call({ 'content-type': 'application/json' }, 'PUT', `/public/anamnesis/${link}/draft`, { draft: { a: 1 } })).status).toBe(404);
-      expect((await call({ 'content-type': 'application/json' }, 'POST', `/public/anamnesis/${link}/submit`, { answers: { a: 1 } })).status).toBe(409);
+      expect((await call({ 'content-type': 'application/json' }, 'PUT', `/public/anamnesis/${link}/draft`, { draft: { a: 1 }, consent: true, consentVersion: LEGAL_VERSION })).status).toBe(404);
+      expect((await call({ 'content-type': 'application/json' }, 'POST', `/public/anamnesis/${link}/submit`, { answers: { a: 1 }, consent: true, consentVersion: LEGAL_VERSION })).status).toBe(409);
     }
     const [stored] = await db().select().from(appliedAnamneses).where(eq(appliedAnamneses.id, appliedId));
     expect(stored).toMatchObject({ requestTokenHash: null, requestExpiresAt: null, submittedAt: null });

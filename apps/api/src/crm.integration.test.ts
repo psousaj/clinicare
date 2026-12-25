@@ -1,7 +1,8 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
-  clinicAuditLog, closeDatabase, crmOpportunities, crmOpportunityEvents, getDatabase, migrateDatabase, patients, procedures,
+  clinicAuditLog, closeDatabase, crmOpportunities, crmOpportunityEvents, getDatabase, migrateDatabase, patients, procedures, publicConsents,
 } from '@clinicare/db';
 import { app } from './app';
 import { createSiteOpportunity, OPPORTUNITY_STAGES } from './crm';
@@ -91,7 +92,7 @@ integration('CRM em Kanban com PostgreSQL', () => {
   });
 
   afterAll(async () => {
-    for (const table of [crmOpportunityEvents, crmOpportunities, procedures, patients]) {
+    for (const table of [publicConsents, crmOpportunityEvents, crmOpportunities, procedures, patients]) {
       await getDatabase().delete(table).where(inArray(table.tenantId, tenantIds));
     }
     await cleanupIntegrationClinics(tenantIds);
@@ -446,8 +447,8 @@ integration('CRM em Kanban com PostgreSQL', () => {
     const theirs = await newProcedure(other.tenantId, 'De outra clínica');
     await newPatient(own, 'Já Cadastrada', { phone: '85911110000' });
 
-    expect(await createSiteOpportunity(own.tenantId, { name: 'Do Site', phone: '(85) 91111-0000', procedureId, message: 'Quero saber o preço' })).toBeUndefined();
-    expect(await createSiteOpportunity(own.tenantId, { name: 'Outra Pessoa', phone: '85911119999', procedureId: theirs })).toBeUndefined();
+    expect(await createSiteOpportunity(own.tenantId, { name: 'Do Site', phone: '(85) 91111-0000', procedureId, message: 'Quero saber o preço' }, LEGAL_VERSION)).toBeUndefined();
+    expect(await createSiteOpportunity(own.tenantId, { name: 'Outra Pessoa', phone: '85911119999', procedureId: theirs }, LEGAL_VERSION)).toBeUndefined();
     const cards = (await column(headers, 'new')).opportunities;
     expect(cards.map((card: any) => [card.name, card.origin, card.procedureId, card.patientId])).toEqual([
       ['Do Site', 'site', procedureId, null], ['Outra Pessoa', 'site', null, null],
@@ -460,7 +461,7 @@ integration('CRM em Kanban com PostgreSQL', () => {
     expect(JSON.stringify(audit!.detail)).not.toContain('91111');
 
     for (const body of [{ name: 'Sem Telefone' }, { phone: '85911110000' }, { name: 'X', phone: '85911110000' }, { name: 'Longa', phone: '85911110000', message: 'x'.repeat(2001) }]) {
-      await expect(createSiteOpportunity(own.tenantId, body)).rejects.toMatchObject({ status: 400 });
+      await expect(createSiteOpportunity(own.tenantId, body, LEGAL_VERSION)).rejects.toMatchObject({ status: 400 });
     }
   });
 

@@ -179,6 +179,10 @@ _Avoid_: marcação, pino, dose (quando significar o ponto inteiro)
 Texto livre do profissional sobre o paciente, com data e, se houver, o atendimento. Não é editada: **retificar** cria outra que aponta para a anterior, que continua visível e marcada, e **anular** exige motivo; só o autor ou o administrador faz isso. Junto dela ficam os **problemas** do paciente: problema, alergia, medicamento e observação, criados e resolvidos sem edição. É dado clínico: a recepção não vê, nem as alergias. Gravar depende do plano; o que já foi registrado continua legível e exportável (ADR 0022).
 _Avoid_: anotação (quando significar a observação do cadastro), observação do atendimento, prontuário (quando significar só a evolução)
 
+**Anexo**:
+Arquivo do paciente (exame, documento, receita ou outro), em PDF, JPEG, PNG ou WebP de até 20 MB, com título, data do documento e, se houver, o atendimento. O conteúdo é conferido no envio: o que não for o tipo declarado é recusado e apagado. Não é editado: **excluir** exige motivo, mantém o registro e apaga o arquivo. É dado clínico: a recepção não vê. Enviar e excluir dependem do plano; o que já foi guardado continua legível, baixável e exportável.
+_Avoid_: foto da sessão (quando significar o arquivo do paciente), documento aplicado (quando significar um arquivo enviado)
+
 **Sessão**:
 Tempo em que o paciente está com o profissional, correspondente a um agendamento; nela podem ser realizados vários atendimentos (procedimentos) até o limite de minutos do horário.
 _Avoid_: consulta, atendimento (quando significar o tempo com o paciente)
@@ -471,6 +475,20 @@ _Avoid_: landing page, portal (o portal do paciente é outra coisa), rascunho pu
 **Endereço do site**:
 A parte própria da clínica em `/c/…`, única entre todas as clínicas. Depois de ter ido ao ar, continua da clínica mesmo se ela o trocar: o antigo deixa de abrir a página e nunca passa para outra.
 _Avoid_: domínio, subdomínio, link permanente
+
+## Privacidade e consentimento
+
+**Controladora e operadora**:
+A clínica é a controladora dos dados dos pacientes e interessados: decide o que registrar e para quê. A Clínicare é a operadora, que trata esses dados em nome dela. Nos textos que o paciente lê, a clínica se identifica pelo próprio cadastro (nome e, quando preenchidos, CNPJ, endereço e telefone). Os dados da Clínicare são provisórios e rotulados até serem informados (ADR 0023).
+_Avoid_: dona dos dados, fornecedora (quando significar o papel na LGPD)
+
+**Consentimento**:
+Registro de que a caixa foi marcada num formulário público: contexto, versão do texto apresentado e hora, ligado a um único registro (oportunidade, anamnese aplicada ou agendamento), sem IP. Sem ele o envio e o rascunho são recusados. O formulário respondido dentro da clínica não o pede. É diferente do termo de consentimento, que é um contrato assinado.
+_Avoid_: aceite dos termos (quando for o consentimento do paciente), termo de consentimento
+
+**Versão do texto**:
+A data que identifica a redação vigente da Política de Privacidade, dos Termos de Uso e das frases de consentimento, definida no código. Versão que não foi publicada é recusada.
+_Avoid_: versão do sistema, versão do contrato
 
 ## Documentos e coleta
 

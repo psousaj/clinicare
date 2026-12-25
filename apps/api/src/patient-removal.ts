@@ -7,7 +7,7 @@
  */
 import { and, asc, count, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
-  appliedAnamneses, appointments, attendances, clinicalNotes, followupContracts, followups, getDatabase, patientPendingOperations,
+  appliedAnamneses, appointments, attendances, clinicalNotes, followupContracts, followups, getDatabase, patientAttachments, patientPendingOperations,
   patientProblems, patients, payments,
 } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
@@ -69,7 +69,7 @@ async function openBalanceOf(tx: Transaction, tenantId: string, patientId: strin
 
 /**
  * O que impede apagar: qualquer registro clínico ou financeiro, mesmo cancelado, anulado, resolvido ou excluído.
- * O anexo entra aqui quando existir (bloco 6).
+ * Consentimento (`public_consents`) não conta: apagar o remove, antes do registro que ele referencia.
  */
 async function recordsOf(tx: Transaction, tenantId: string, patientId: string) {
   const [attended] = await tx.select({ total: count() }).from(attendances)
@@ -85,9 +85,11 @@ async function recordsOf(tx: Transaction, tenantId: string, patientId: string) {
     .where(and(eq(clinicalNotes.tenantId, tenantId), eq(clinicalNotes.patientId, patientId)));
   const [listed] = await tx.select({ total: count() }).from(patientProblems)
     .where(and(eq(patientProblems.tenantId, tenantId), eq(patientProblems.patientId, patientId)));
+  const [attached] = await tx.select({ total: count() }).from(patientAttachments)
+    .where(and(eq(patientAttachments.tenantId, tenantId), eq(patientAttachments.patientId, patientId)));
   return {
     attendances: attended!.total, followups: followed!.total, payments: paid!.total, answeredAnamneses: answered!.total,
-    clinicalNotes: noted!.total, problems: listed!.total,
+    clinicalNotes: noted!.total, problems: listed!.total, attachments: attached!.total,
   };
 }
 

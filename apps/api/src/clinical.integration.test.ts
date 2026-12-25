@@ -1,7 +1,8 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from './app';
-import { appliedAnamneses, appliedDocuments, appliedAnamnesisNotes, appliedDocumentRevisions, anamneses, anamnesisVersions, clinicSubscriptions, closeDatabase, combos, comboItems, contracts, contractVersions, documentCleanupJobs, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase, patients, procedures, tenants, pdfUploadIntents } from '@clinicare/db';
+import { appliedAnamneses, appliedDocuments, appliedAnamnesisNotes, appliedDocumentRevisions, anamneses, anamnesisVersions, clinicSubscriptions, closeDatabase, combos, comboItems, contracts, contractVersions, documentCleanupJobs, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase, patients, procedures, tenants, pdfUploadIntents, publicConsents } from '@clinicare/db';
 
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, integrationHeaders, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 import { storage } from './storage';
@@ -16,7 +17,7 @@ const post = (tenant: string, path: string, body: unknown) => request(tenant, pa
 integration('clinical relational workflows', () => {
   beforeAll(async () => {
     assertSafeIntegrationDatabase(); await migrateDatabase(); clinic = await provisionIntegrationClinic(app, 'clinical'); otherClinic = await provisionIntegrationClinic(app, 'clinical-other'); tenantId = clinic.tenantId; otherTenantId = otherClinic.tenantId; await getDatabase().insert(clinicSubscriptions).values({ tenantId, planId: 'standard', status: 'active', startedAt: new Date() }); });
-  afterAll(async () => { const db = getDatabase(); await db.delete(clinicSubscriptions).where(eq(clinicSubscriptions.tenantId, tenantId)); await db.delete(documentCleanupJobs).where(eq(documentCleanupJobs.tenantId, tenantId)); await db.delete(documentCleanupJobs).where(eq(documentCleanupJobs.tenantId, otherTenantId)); await db.delete(pdfUploadIntents).where(eq(pdfUploadIntents.tenantId, tenantId)); await db.delete(appliedDocuments).where(eq(appliedDocuments.tenantId, tenantId)); await db.delete(pdfUploadIntents).where(eq(pdfUploadIntents.tenantId, otherTenantId)); await db.delete(appliedDocuments).where(eq(appliedDocuments.tenantId, otherTenantId)); await db.execute(sql`alter table applied_anamnesis_notes disable trigger applied_anamnesis_notes_append_only`); await db.execute(sql`delete from applied_anamnesis_notes where tenant_id = ${tenantId}`); await db.execute(sql`alter table applied_anamnesis_notes enable trigger applied_anamnesis_notes_append_only`); await db.delete(appliedAnamneses).where(eq(appliedAnamneses.tenantId, tenantId)); await db.delete(followupContracts).where(eq(followupContracts.tenantId, tenantId)); await db.delete(contractVersions).where(eq(contractVersions.tenantId, tenantId)); await db.delete(contracts).where(eq(contracts.tenantId, tenantId)); await db.delete(followupSnapshots).where(eq(followupSnapshots.tenantId, tenantId)); await db.delete(followupItems).where(eq(followupItems.tenantId, tenantId)); await db.delete(followups).where(eq(followups.tenantId, tenantId)); await db.delete(anamnesisVersions).where(eq(anamnesisVersions.tenantId, tenantId)); await db.delete(anamneses).where(eq(anamneses.tenantId, tenantId)); await db.delete(comboItems).where(eq(comboItems.tenantId, tenantId)); await db.delete(combos).where(eq(combos.tenantId, tenantId)); await db.delete(procedures).where(eq(procedures.tenantId, tenantId)); await db.delete(patients).where(eq(patients.tenantId, tenantId)); await cleanupIntegrationClinics([tenantId, otherTenantId]); await closeDatabase(); });
+  afterAll(async () => { const db = getDatabase(); await db.delete(publicConsents).where(eq(publicConsents.tenantId, tenantId)); await db.delete(clinicSubscriptions).where(eq(clinicSubscriptions.tenantId, tenantId)); await db.delete(documentCleanupJobs).where(eq(documentCleanupJobs.tenantId, tenantId)); await db.delete(documentCleanupJobs).where(eq(documentCleanupJobs.tenantId, otherTenantId)); await db.delete(pdfUploadIntents).where(eq(pdfUploadIntents.tenantId, tenantId)); await db.delete(appliedDocuments).where(eq(appliedDocuments.tenantId, tenantId)); await db.delete(pdfUploadIntents).where(eq(pdfUploadIntents.tenantId, otherTenantId)); await db.delete(appliedDocuments).where(eq(appliedDocuments.tenantId, otherTenantId)); await db.execute(sql`alter table applied_anamnesis_notes disable trigger applied_anamnesis_notes_append_only`); await db.execute(sql`delete from applied_anamnesis_notes where tenant_id = ${tenantId}`); await db.execute(sql`alter table applied_anamnesis_notes enable trigger applied_anamnesis_notes_append_only`); await db.delete(appliedAnamneses).where(eq(appliedAnamneses.tenantId, tenantId)); await db.delete(followupContracts).where(eq(followupContracts.tenantId, tenantId)); await db.delete(contractVersions).where(eq(contractVersions.tenantId, tenantId)); await db.delete(contracts).where(eq(contracts.tenantId, tenantId)); await db.delete(followupSnapshots).where(eq(followupSnapshots.tenantId, tenantId)); await db.delete(followupItems).where(eq(followupItems.tenantId, tenantId)); await db.delete(followups).where(eq(followups.tenantId, tenantId)); await db.delete(anamnesisVersions).where(eq(anamnesisVersions.tenantId, tenantId)); await db.delete(anamneses).where(eq(anamneses.tenantId, tenantId)); await db.delete(comboItems).where(eq(comboItems.tenantId, tenantId)); await db.delete(combos).where(eq(combos.tenantId, tenantId)); await db.delete(procedures).where(eq(procedures.tenantId, tenantId)); await db.delete(patients).where(eq(patients.tenantId, tenantId)); await cleanupIntegrationClinics([tenantId, otherTenantId]); await closeDatabase(); });
 
   async function fixture() {
     const db = getDatabase(), patientId = crypto.randomUUID(), procedureId = crypto.randomUUID(), comboId = crypto.randomUUID(), anamnesisId = crypto.randomUUID(), versionId = crypto.randomUUID();
@@ -34,8 +35,8 @@ integration('clinical relational workflows', () => {
   }
   it('encrypts answers, clears draft, snapshots validity, and only accepts one concurrent submission', async () => {
     const f = await fixture(); const link = await (await post(tenantId, '/api/anamnesis-requests', { patientAnamnesisId: f.appliedId })).json() as any; const token = link.url.split('/').at(-1);
-    expect((await request(tenantId, `/public/anamnesis/${token}/draft`, { method: 'PUT', body: JSON.stringify({ draft: { a: 1 } }) })).status).toBe(200);
-    const responses = await Promise.all([post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 2 } }), post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 3 } })]);
+    expect((await request(tenantId, `/public/anamnesis/${token}/draft`, { method: 'PUT', body: JSON.stringify({ draft: { a: 1 }, consent: true, consentVersion: LEGAL_VERSION }) })).status).toBe(200);
+    const responses = await Promise.all([post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 2 }, consent: true, consentVersion: LEGAL_VERSION }), post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 3 }, consent: true, consentVersion: LEGAL_VERSION })]);
     expect(responses.filter((response) => response.status === 201)).toHaveLength(1); expect(responses.filter((response) => response.status === 409)).toHaveLength(1);
     const row = (await getDatabase().select().from(appliedAnamneses).where(eq(appliedAnamneses.id, f.appliedId)))[0]!; expect(row.answersCiphertext).toBeTruthy(); expect(row.draftCiphertext).toBeNull(); expect(row.validityMonths).toBe(3); expect(row.validUntil!.getMonth()).toBe((row.submittedAt!.getMonth() + 3) % 12);
     expect((await request(tenantId, `/api/patient-anamneses/${f.appliedId}`)).json()).resolves.toMatchObject({ answers: { a: expect.any(Number) }, title: 'Título original' });
@@ -48,8 +49,8 @@ integration('clinical relational workflows', () => {
     const token = link.url.split('/').at(-1);
     expect((await post(tenantId, `/api/followups/${f.followupId}/cancel`, { reason: 'Solicitado pelo paciente' })).status).toBe(200);
     expect((await request(tenantId, `/public/anamnesis/${token}`)).status).toBe(404);
-    expect((await request(tenantId, `/public/anamnesis/${token}/draft`, { method: 'PUT', body: JSON.stringify({ draft: { a: 1 } }) })).status).toBe(404);
-    expect((await post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 2 } })).status).toBe(409);
+    expect((await request(tenantId, `/public/anamnesis/${token}/draft`, { method: 'PUT', body: JSON.stringify({ draft: { a: 1 }, consent: true, consentVersion: LEGAL_VERSION }) })).status).toBe(404);
+    expect((await post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 2 }, consent: true, consentVersion: LEGAL_VERSION })).status).toBe(409);
     expect((await post(tenantId, '/api/anamnesis-requests', { patientAnamnesisId: f.appliedId })).status).toBe(409);
     expect((await post(tenantId, `/api/patient-anamneses/${f.appliedId}/answers`, { answers: { a: 3 } })).status).toBe(409);
     const history = await (await request(tenantId, `/api/patient-anamneses/${f.appliedId}`)).json() as any;
@@ -61,7 +62,7 @@ integration('clinical relational workflows', () => {
     const f = await fixture();
     const link = await (await post(tenantId, '/api/anamnesis-requests', { patientAnamnesisId: f.appliedId })).json() as any;
     const token = link.url.split('/').at(-1);
-    expect((await post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 1 } })).status).toBe(201);
+    expect((await post(tenantId, `/public/anamnesis/${token}/submit`, { answers: { a: 1 }, consent: true, consentVersion: LEGAL_VERSION })).status).toBe(201);
     expect((await post(tenantId, `/api/anamnesis-responses/${f.appliedId}/notes`, { content: 'nota prévia' })).status).toBe(201);
     expect((await post(tenantId, `/api/followups/${f.followupId}/cancel`, { reason: 'Solicitado pelo paciente' })).status).toBe(200);
     expect(((await (await request(tenantId, `/api/patient-anamneses/${f.appliedId}`)).json()) as any).answers).toMatchObject({ a: 1 });
@@ -85,7 +86,7 @@ integration('clinical relational workflows', () => {
     const usedResponse = await app.request(`/public/anamnesis/${submittedToken}/submit`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ answers: { patientResponse: true } }),
+      body: JSON.stringify({ answers: { patientResponse: true }, consent: true, consentVersion: LEGAL_VERSION }),
     });
     expect(usedResponse.status).toBe(201);
 
@@ -104,12 +105,12 @@ integration('clinical relational workflows', () => {
       expect((await app.request(`/public/anamnesis/${validToken}/draft`, {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ draft: { patientResponse: true } }),
+        body: JSON.stringify({ draft: { patientResponse: true }, consent: true, consentVersion: LEGAL_VERSION }),
       })).status).toBe(404);
       expect((await app.request(`/public/anamnesis/${validToken}/submit`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ answers: { patientResponse: true } }),
+        body: JSON.stringify({ answers: { patientResponse: true }, consent: true, consentVersion: LEGAL_VERSION }),
       })).status).toBe(409);
     } finally {
       await db.update(tenants).set({ active: true }).where(eq(tenants.id, tenantId));
@@ -121,7 +122,7 @@ integration('clinical relational workflows', () => {
     expect((await app.request(`/public/anamnesis/${validToken}/submit`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ answers: { patientResponse: true } }),
+      body: JSON.stringify({ answers: { patientResponse: true }, consent: true, consentVersion: LEGAL_VERSION }),
     })).status).toBe(201);
     expect((await publicRead(validToken)).status).toBe(404);
     expect((await publicRead(expiredToken)).status).toBe(404);

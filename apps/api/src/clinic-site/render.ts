@@ -4,6 +4,7 @@
  * Segurança: todo valor passa por `html`, que escapa o que não foi montado por ele mesmo; endereços saem só das
  * funções de link, a partir de partes validadas; o CSS recebe apenas números calculados e cores da lista fechada.
  */
+import { consentText, LEGAL_VERSION, PRIVACY_NOTICE, privacyPath } from '@clinicare/config/legal';
 import { createHash } from 'node:crypto';
 import { normalizeWhatsappPhone, whatsappUrl } from '@clinicare/config/whatsapp';
 import { siteCss } from './styles';
@@ -253,8 +254,9 @@ ${form.status === 'error' && html`<div class="aviso" role="alert"><p>${errors.fo
 ${services.length > 0 && html`<div class="campo"><label for="c-service">Procedimento (opcional)</label>${error('service')}<select id="c-service" name="service"${described('service')}><option value="">Ainda não sei</option>${services.map((service) => html`<option value="${service.id}"${service.id === values.service && html` selected`}>${clean(service.name)}</option>`)}</select></div>`}
 <div class="campo"><label for="c-message">Mensagem (opcional)</label><p class="dica" id="d-message">Não escreva dados de saúde aqui. Eles ficam para a conversa com a clínica.</p>${error('message')}<textarea id="c-message" name="message" rows="4" maxlength="${CLINIC_SITE_FORM_LIMITS.message}"${described('message', true)}>
 ${values.message}</textarea></div>
+<input type="hidden" name="consentVersion" value="${LEGAL_VERSION}">
 <div class="robo" aria-hidden="true"><label for="c-site">Não preencha</label><input id="c-site" name="${CLINIC_SITE_HONEYPOT}" type="text" tabindex="-1" autocomplete="off"></div>
-<div class="campo aceite">${error('consent')}<label for="c-consent"><input id="c-consent" name="consent" type="checkbox" value="1" required${values.consent && html` checked`}${described('consent')}><span>Autorizo ${name} a guardar os dados deste formulário e a usá-los para falar comigo sobre este interesse. Posso pedir que sejam apagados.</span></label></div>
+<div class="campo aceite">${error('consent')}<label for="c-consent"><input id="c-consent" name="consent" type="checkbox" value="1" required${values.consent && html` checked`}${described('consent')}><span>${consentText('site', name)} ${PRIVACY_NOTICE.before}<a href="${privacyPath(wellFormed(slug))}" target="_blank" rel="noopener">${PRIVACY_NOTICE.label}</a>${PRIVACY_NOTICE.after}</span></label></div>
 <button class="botao${primary ? null : html` secundario`}" type="${preview ? 'button' : 'submit'}">Enviar contato</button>
 ${preview && html`<p class="dica">Na pré-visualização, o formulário não envia.</p>`}
 </form></div>`;

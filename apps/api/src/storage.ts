@@ -14,9 +14,10 @@ export const uploadUrl = async (key: string, contentType: string) => {
   if (!storage || !bucket) throw new Error('R2 is not configured.');
   return getSignedUrl(storage, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), { expiresIn: 300 });
 };
-export const downloadUrl = async (key: string) => {
+/** `contentType` e `contentDisposition` valem na resposta do storage, por cima do que foi gravado com o objeto. */
+export const downloadUrl = async (key: string, { expiresIn = 3600, contentType, contentDisposition }: { expiresIn?: number; contentType?: string; contentDisposition?: string } = {}) => {
   if (!storage || !bucket) return null;
-  return getSignedUrl(storage, new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: 3600 });
+  return getSignedUrl(storage, new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentType: contentType, ResponseContentDisposition: contentDisposition }), { expiresIn });
 };
 export const uploadUrlForPdf = async (key: string) => {
   if (!storage || !bucket) throw new Error('R2 is not configured.');

@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'bun:test';
+import {
+  clinicIdentificationText, consentText, isLegalVersion, LEGAL_COMPANY, LEGAL_VERSION, LEGAL_VERSIONS, legalPendencies,
+  PRIVACY_POLICY, privacyPath, privacyPolicy, TERMS_OF_USE,
+} from './legal';
+
+const textOf = (document: typeof PRIVACY_POLICY) => [
+  document.title, document.introduction,
+  ...document.sections.flatMap((section) => [section.heading, ...(section.paragraphs ?? []), ...(section.items ?? [])]),
+].join('\n');
+
+describe('textos legais', () => {
+  // Preencheu um dado ou o jurídico aprovou? Tire a linha daqui.
+  it('lista o que ainda é provisório', () => {
+    expect(legalPendencies()).toEqual([
+      'razão social',
+      'CNPJ',
+      'e-mail do contato de privacidade',
+      'cidade do foro',
+      'provedor e país da hospedagem da aplicação e do banco de dados',
+      'revisão jurídica dos textos',
+    ]);
+  });
+
+  // Portão do fechamento da versão: `bun run legal:check`.
+  it.skipIf(!process.env.REQUIRE_LEGAL_COMPLETE)('não tem pendência para publicar', () => {
+    expect(legalPendencies()).toEqual([]);
+  });
+
+  it('todo dado provisório sai rotulado nos textos, e nenhum CNPJ de exemplo passa por real', () => {
+    const text = `${textOf(PRIVACY_POLICY)}\n${textOf(TERMS_OF_USE)}`;
+    for (const value of Object.values(LEGAL_COMPANY)) expect(value).toEndWith('[PROVISÓRIO]');
+    expect(text.match(/\[PROVISÓRIO\]/g)!.length).toBe(Object.values(LEGAL_COMPANY).reduce((total, value) => total + text.split(value).length - 1, 0));
+    expect(LEGAL_COMPANY.cnpj).toStartWith('00.000.000/0000-00 ');
+  });
+
+  it('identifica a clínica controladora só com o que o cadastro tem', () => {
+    const complete = { name: 'Clínica Bela', cnpj: '11222333000181', address: 'Rua das Flores, 120', phone: '88999990000' };
+    expect(clinicIdentificationText(complete)).toBe('Clínica Bela, CNPJ 11.222.333/0001-81, endereço: Rua das Flores, 120, telefone (88) 99999-0000');
+    expect(clinicIdentificationText({ name: 'Clínica Bela' })).toBe('Clínica Bela');
+    expect(textOf(privacyPolicy(complete))).toContain('é a clínica que atende você: Clínica Bela, CNPJ 11.222.333/0001-81');
+    const bare = textOf(privacyPolicy({ name: 'Clínica Bela' }));
+    expect(bare).toContain('é a clínica que atende você: Clínica Bela.');
+    expect(bare).not.toContain('CNPJ 11');
+    expect(bare).not.toContain('undefined');
+    expect(privacyPath('estudio-aurora')).toBe('/privacidade?clinica=estudio-aurora');
+    expect(privacyPath()).toBe('/privacidade');
+  });
+
+  it('só reconhece versão publicada, e os documentos levam a vigente', () => {
+    expect(LEGAL_VERSIONS).toContain(LEGAL_VERSION as (typeof LEGAL_VERSIONS)[number]);
+    expect([PRIVACY_POLICY.version, TERMS_OF_USE.version]).toEqual([LEGAL_VERSION, LEGAL_VERSION]);
+    expect(isLegalVersion(LEGAL_VERSION)).toBe(true);
+    for (const value of ['2000-01-01', '', undefined, null, 1, true]) expect(isLegalVersion(value)).toBe(false);
+  });
+
+  it('cada consentimento nomeia a clínica', () => {
+    for (const context of ['site', 'anamnesis', 'appointment_confirmation', 'quote'] as const) {
+      expect(consentText(context, 'Clínica Bela')).toContain('Autorizo Clínica Bela a ');
+      expect(consentText(context, '  ')).toContain('Autorizo a clínica a ');
+    }
+    expect(consentText('anamnesis', 'Bela')).toContain('saúde');
+  });
+});

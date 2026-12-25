@@ -56,6 +56,13 @@ describe('MiniStack S3-compatible integration', () => {
       expect(downloadResponse.ok).toBe(true);
       const signedDownload = new Uint8Array(await downloadResponse.arrayBuffer());
       expect(createHash('sha256').update(signedDownload).digest('hex')).toBe(signedHash);
+
+      // Prazo curto e cabeçalhos da resposta escolhidos na assinatura, como no download de anexos.
+      const shortUrl = await storageApi.downloadUrl(key, { expiresIn: 300, contentType: 'application/pdf', contentDisposition: 'inline; filename="exame.pdf"' });
+      expect(new URL(shortUrl!).searchParams.get('X-Amz-Expires')).toBe('300');
+      const overridden = await fetch(shortUrl!);
+      expect(overridden.headers.get('content-type')).toBe('application/pdf');
+      expect(overridden.headers.get('content-disposition')).toBe('inline; filename="exame.pdf"');
     } finally {
       await storageApi.deleteObject(key);
       objectKeys.splice(objectKeys.indexOf(key), 1);

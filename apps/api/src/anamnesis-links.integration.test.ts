@@ -1,3 +1,4 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
 import { app } from './app';
@@ -5,7 +6,7 @@ import {
   anamneses, anamnesisProcedures, anamnesisVersions, procedureVersions, appliedAnamneses, buildPatientAad, clinicSubscriptions, closeDatabase, comboAnamneses, comboItems, combos, contractVersions, contracts,
   encryptValue, eventAnamneses, eventContracts, eventItems, events, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase,
   patients, planVersionAnamneses, planVersionContracts, planVersionItems, planVersions, plans, payments, procedures, signatureEvents, signatureParticipants,
-  signatureProcesses, signatureRevisions, signatureTokens,
+  signatureProcesses, signatureRevisions, signatureTokens, publicConsents,
 } from '@clinicare/db';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 
@@ -25,7 +26,7 @@ integration('offer-owned anamnesis links with PostgreSQL', () => {
   afterAll(async () => {
     const db = getDatabase();
     await db.delete(clinicSubscriptions).where(inArray(clinicSubscriptions.tenantId, tenantIds));
-    for (const table of [signatureEvents, signatureRevisions, signatureTokens, signatureParticipants, payments, appliedAnamneses, signatureProcesses, followupContracts, followupSnapshots, followupItems, followups, planVersionAnamneses, eventAnamneses, comboAnamneses, planVersionContracts, planVersionItems, planVersions, plans, eventContracts, eventItems, events, comboItems, combos, anamnesisProcedures, anamnesisVersions, anamneses, contractVersions, contracts, procedureVersions, procedures, patients]) await db.delete(table).where(inArray((table as any).tenantId, tenantIds));
+    for (const table of [signatureEvents, signatureRevisions, signatureTokens, signatureParticipants, payments, publicConsents, appliedAnamneses, signatureProcesses, followupContracts, followupSnapshots, followupItems, followups, planVersionAnamneses, eventAnamneses, comboAnamneses, planVersionContracts, planVersionItems, planVersions, plans, eventContracts, eventItems, events, comboItems, combos, anamnesisProcedures, anamnesisVersions, anamneses, contractVersions, contracts, procedureVersions, procedures, patients]) await db.delete(table).where(inArray((table as any).tenantId, tenantIds));
     await cleanupIntegrationClinics(tenantIds);
     await closeDatabase();
   });
@@ -114,8 +115,8 @@ integration('offer-owned anamnesis links with PostgreSQL', () => {
     expect(link.status).toBe(201);
     const token = ((await link.json()) as { url: string }).url.split('/').at(-1)!;
     await getDatabase().update(clinicSubscriptions).set({ status: 'paused' }).where(eq(clinicSubscriptions.tenantId, a!));
-    expect((await app.request(`/public/anamnesis/${token}/draft`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draft: { answer: 'blocked' } }) })).status).toBe(403);
-    expect((await app.request(`/public/anamnesis/${token}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers: { answer: 'blocked' } }) })).status).toBe(403);
+    expect((await app.request(`/public/anamnesis/${token}/draft`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ draft: { answer: 'blocked' }, consent: true, consentVersion: LEGAL_VERSION }) })).status).toBe(403);
+    expect((await app.request(`/public/anamnesis/${token}/submit`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ answers: { answer: 'blocked' }, consent: true, consentVersion: LEGAL_VERSION }) })).status).toBe(403);
     expect((await app.request(`/public/anamnesis/${token}`)).status).toBe(403);
     await getDatabase().update(clinicSubscriptions).set({ status: 'active' }).where(eq(clinicSubscriptions.tenantId, a!));
   });

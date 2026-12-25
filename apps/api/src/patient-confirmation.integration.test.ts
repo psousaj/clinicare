@@ -1,10 +1,11 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { DEFAULT_MESSAGE_TEMPLATES } from '@clinicare/config/whatsapp';
 import {
   appointmentConfirmations, appointmentItems, appointments, attendances, clinicSubscriptions, closeDatabase, followupItems, followups, getDatabase,
-  migrateDatabase, patients, procedures, tenants, userTenantMemberships,
+  migrateDatabase, patients, procedures, tenants, userTenantMemberships, publicConsents,
 } from '@clinicare/db';
 import { app } from './app';
 import { confirmationDay, confirmPresence, createConfirmationLink, listTomorrowConfirmations, readConfirmation, revokeAppointmentConfirmation } from './appointment-confirmations';
@@ -61,7 +62,7 @@ async function newToken(admin: IntegrationClinic, appointmentId: string) {
   expect(created).toMatchObject({ status: 201, cache: 'no-store' });
   return created.body.url.match(/\/confirmar\/([A-Za-z0-9_-]{43})$/)![1] as string;
 }
-const confirm = (token: string) => call(null, 'POST', `${publicPath(token)}/confirm`);
+const confirm = (token: string) => call(null, 'POST', `${publicPath(token)}/confirm`, { consent: true, consentVersion: LEGAL_VERSION });
 const rows = (appointmentId: string) => getDatabase().select().from(appointmentConfirmations).where(eq(appointmentConfirmations.appointmentId, appointmentId));
 const listed = async (admin: IntegrationClinic, appointmentId: string) =>
   (await call(admin.headers(), 'GET', `/api/appointments?from=${new Date(Date.now() - 86_400_000 * 2).toISOString()}&to=${new Date(Date.now() + 86_400_000 * 10).toISOString()}`))
@@ -94,7 +95,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
 
   afterAll(async () => {
     if (previousTimeZone === undefined) delete process.env.CLINIC_TIME_ZONE; else process.env.CLINIC_TIME_ZONE = previousTimeZone;
-    for (const table of [appointmentConfirmations, attendances, appointmentItems, appointments, followupItems, followups, procedures, patients]) {
+    for (const table of [publicConsents, appointmentConfirmations, attendances, appointmentItems, appointments, followupItems, followups, procedures, patients]) {
       await getDatabase().delete(table).where(inArray(table.tenantId, tenantIds));
     }
     await cleanupIntegrationClinics(tenantIds);
@@ -180,7 +181,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
     expect(await listedIds(admin, friday())).toEqual([saturday.id]);
     await refused(admin, monday.id, friday());
     expect(await readConfirmation(token, friday())).toMatchObject({ date: '2031-05-12', confirmed: false });
-    expect(await confirmPresence(token, friday())).toMatchObject({ confirmed: true });
+    expect(await confirmPresence(token, LEGAL_VERSION, friday())).toMatchObject({ confirmed: true });
 
     // Cancelados, faltas, realizados, excluídos e pacientes desativados não seguram o dia.
     for (const change of [{ status: 'cancelled' }, { status: 'no_show', noShowReason: 'não veio' }, { status: 'confirmed' }, { deletedAt: new Date() }]) {
@@ -279,6 +280,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
     expect(seen.body).toEqual({
       clinicName: expect.any(String), logoUrl: null, patientFirstName: 'Marieta', confirmed: false,
       startsAt: at(tomorrow(), '14:30').toISOString(), date: tomorrow(), time: '14:30', timeZone: 'America/Sao_Paulo',
+      privacyPath: `/privacidade?clinica=${main.tenantId}`,
     });
     await app.request(publicPath(token), { method: 'HEAD', headers: { 'x-forwarded-for': nextIp() } });
     expect((await call(null, 'GET', `${publicPath(token)}/confirm`)).status).toBe(404);
@@ -358,7 +360,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
     let pending: Promise<unknown> | undefined;
     await getDatabase().transaction(async (tx) => {
       await tx.execute(sql`select id from appointments where id = ${target.id} for update`);
-      pending = confirmPresence(token).then(() => 'confirmou', (error: { code?: string }) => error.code);
+      pending = confirmPresence(token, LEGAL_VERSION).then(() => 'confirmou', (error: { code?: string }) => error.code);
       // Só prossegue com a confirmação parada na trava (consultado fora da transação, que congela as estatísticas).
       let blocked = false;
       for (const deadline = Date.now() + 4_000; !blocked && Date.now() < deadline;) {

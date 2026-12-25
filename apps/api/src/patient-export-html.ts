@@ -50,7 +50,7 @@ function label(key: string) {
 const TABLES = new Set(['pontosDeAplicação', 'totaisDeAplicação']);
 
 /** Só os caminhos que a exportação gera viram link. */
-const FILE_PATH = /^(fotos|contratos)\/[a-z0-9-]+\.[a-z0-9]+$/;
+const FILE_PATH = /^(fotos|contratos|anexos)\/[a-z0-9-]+\.[a-z0-9]+$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 const CIVIL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 

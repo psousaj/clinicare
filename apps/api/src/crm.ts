@@ -9,6 +9,7 @@ import {
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
 import { invalidInput } from './finance-input';
+import { recordConsent } from './consents';
 import { createPatient, findPatientsByContact, isUuid, validatePatientInput, type PatientInput, notOfArchivedPatient } from './patients';
 import { memberNames } from './professionals';
 
@@ -298,13 +299,14 @@ export async function createOpportunity(actor: ClinicSession, body: unknown) {
  * resposta é a mesma, seja ou não o telefone de um paciente. Recurso do plano, consentimento e limite de envios são
  * de quem chama. Procedimento desconhecido ou desativado é ignorado, para não perder o contato.
  */
-export async function createSiteOpportunity(tenantId: string, body: { name?: unknown; phone?: unknown; procedureId?: unknown; message?: unknown }): Promise<void> {
+export async function createSiteOpportunity(tenantId: string, body: { name?: unknown; phone?: unknown; procedureId?: unknown; message?: unknown }, consentVersion: string): Promise<void> {
   const phone = optionalPhone(body.phone);
   if (!phone) throw invalidInput('Telefone inválido.', 'CRM_PHONE_INVALID');
   const input = { name: requireName(body.name), phone, notes: optionalText(body.message, 'Mensagem', LIMITS.notes) };
   await getDatabase().transaction(async (tx) => {
     const procedureId = await findActiveProcedure(tx, tenantId, body.procedureId);
-    await insertOpportunity(tx, tenantId, null, { ...input, procedureId, interest: null, valueCents: null, origin: 'site', stage: 'new', patientId: null });
+    const opportunityId = await insertOpportunity(tx, tenantId, null, { ...input, procedureId, interest: null, valueCents: null, origin: 'site', stage: 'new', patientId: null });
+    await recordConsent(tx, tenantId, consentVersion, { opportunityId });
   });
 }
 

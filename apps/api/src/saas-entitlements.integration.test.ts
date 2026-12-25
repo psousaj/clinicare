@@ -1,7 +1,8 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, expect, it } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { appliedAnamneses, appliedDocumentRevisions, appliedDocuments, anamnesisProcedures, anamnesisVersions, anamneses, appointmentItems, appointments, attendancePhotos, attendances, clinicSubscriptions, closeDatabase, comboItems, combos, contractVersions, contracts, documentCleanupJobs, eventContracts, eventItems, events, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase, patients, payments, planVersionContracts, planVersionItems, planVersions, plans, procedureVersions, procedures, signatureEvents, signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants, signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens } from '@clinicare/db';
+import { appliedAnamneses, appliedDocumentRevisions, appliedDocuments, anamnesisProcedures, anamnesisVersions, anamneses, appointmentItems, appointments, attendancePhotos, attendances, clinicSubscriptions, closeDatabase, comboItems, combos, contractVersions, contracts, documentCleanupJobs, eventContracts, eventItems, events, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase, patients, payments, planVersionContracts, planVersionItems, planVersions, plans, procedureVersions, procedures, signatureEvents, signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants, signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, publicConsents } from '@clinicare/db';
 import { app } from './app';
 import { deleteAppliedDocument } from './clinical';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
@@ -31,7 +32,7 @@ integration('SaaS offer capabilities through API with PostgreSQL', () => {
       await deleteAppliedDocument(tenantId, documentId);
     }
     await db.delete(documentCleanupJobs).where(eq(documentCleanupJobs.tenantId, standard.tenantId));
-    for (const table of [appliedAnamneses, signatureEvents, signatureEvidence, signatureRevisions, signaturePreviewCandidates, signatureExternalReceipts, signatureExternalAttempts, signatureOperations, signatureTokens, signatureParticipants, signatureProcesses, appliedDocumentRevisions, appliedDocuments, attendancePhotos, attendances, appointmentItems, appointments, payments, followupSnapshots, followupItems, followupContracts, followups, eventContracts, eventItems, events, planVersionContracts, planVersionItems, planVersions, plans, contractVersions, contracts, comboItems, combos, anamnesisProcedures, anamnesisVersions, anamneses, procedureVersions, procedures, patients]) {
+    for (const table of [publicConsents, appliedAnamneses, signatureEvents, signatureEvidence, signatureRevisions, signaturePreviewCandidates, signatureExternalReceipts, signatureExternalAttempts, signatureOperations, signatureTokens, signatureParticipants, signatureProcesses, appliedDocumentRevisions, appliedDocuments, attendancePhotos, attendances, appointmentItems, appointments, payments, followupSnapshots, followupItems, followupContracts, followups, eventContracts, eventItems, events, planVersionContracts, planVersionItems, planVersions, plans, contractVersions, contracts, comboItems, combos, anamnesisProcedures, anamnesisVersions, anamneses, procedureVersions, procedures, patients]) {
       for (const tenantId of tenantIds) await db.delete(table).where(eq((table as any).tenantId, tenantId));
     }
     await cleanupIntegrationClinics(tenantIds);
@@ -644,7 +645,7 @@ integration('SaaS offer capabilities through API with PostgreSQL', () => {
     expect(downgradedHistory.events.filter((event) => event.type === 'attendance').every((event) => !Object.hasOwn(event.details ?? {}, 'schemaSnapshot'))).toBe(true);
     expect((await app.request(`/public/anamnesis/${refreshedToken}`)).status).toBe(403);
     expect((await app.request(`/public/anamnesis/${refreshedToken}/draft`, {
-      method: 'PUT', body: JSON.stringify({ draft: { allergy: 'alteração bloqueada' } }),
+      method: 'PUT', body: JSON.stringify({ draft: { allergy: 'alteração bloqueada' }, consent: true, consentVersion: LEGAL_VERSION }),
     })).status).toBe(403);
     expect((await app.request(`/api/anamnesis-requests/${standardApplied.id}/refresh`, {
       method: 'PUT', headers: standard.headers(),

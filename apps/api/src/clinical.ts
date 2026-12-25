@@ -7,6 +7,8 @@ import {
 } from '@clinicare/db';
 import { copyVerifiedPdfObject, deleteObject, downloadUrl, verifyPdfObject } from './storage';
 import { anamnesisValidUntil } from './anamnesis-validity';
+import { recordConsent } from './consents';
+import { privacyPath } from '@clinicare/config/legal';
 import { requireActiveContractOwner, requireActiveOwner, requireActivePatient } from './patients';
 
 const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
@@ -108,23 +110,25 @@ export async function readPublicAnamnesis(token: string) {
     .orderBy(sql`${userTenantMemberships.role} <> 'admin'`, userTenantMemberships.createdAt, userTenantMemberships.userId)
     .limit(1))[0];
   const professionalRegistration = professional?.registrationType && professional.registrationNumber ? `${professional.registrationType} ${professional.registrationNumber}${professional.registrationState ? `/${professional.registrationState}` : ''}` : null;
-  return publicShape(row, { clinicName: tenant?.name ?? 'Clínica', professionalName: professional?.name ?? null, professionalRegistration }, form?.description ?? null);
+  const shape = publicShape(row, { clinicName: tenant?.name ?? 'Clínica', professionalName: professional?.name ?? null, professionalRegistration }, form?.description ?? null);
+  return { ...shape, privacyPath: privacyPath(row.tenantId) };
 }
 export async function readAppliedAnamnesis(tenantId: string, appliedId: string) {
   const row = (await getDatabase().select().from(appliedAnamneses).where(and(eq(appliedAnamneses.tenantId, tenantId), eq(appliedAnamneses.id, appliedId))))[0];
   return row ? appliedShape(row) : null;
 }
-export async function saveAnamnesisDraft(token: string, draft: unknown) {
+export async function saveAnamnesisDraft(token: string, draft: unknown, consentVersion: string) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
     const row = await lockedByToken(tx, token);
     if (!row || row.submittedAt) return false;
     if (row.followupId && await followupCancelled(tx, row.tenantId, row.followupId)) return false;
     await tx.update(appliedAnamneses).set(protect(row.tenantId, 'applied_anamneses', row.id, 'draft', draft)).where(and(eq(appliedAnamneses.tenantId, row.tenantId), eq(appliedAnamneses.id, row.id), isNull(appliedAnamneses.submittedAt)));
+    await recordConsent(tx, row.tenantId, consentVersion, { appliedAnamnesisId: row.id });
     return true;
   });
 }
-export async function submitPublicAnamnesis(token: string, answers: unknown) {
+export async function submitPublicAnamnesis(token: string, answers: unknown, consentVersion: string) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
     const candidate = await lockedByToken(tx, token);
@@ -135,7 +139,9 @@ export async function submitPublicAnamnesis(token: string, answers: unknown) {
     if (!row) return null;
     const submittedAt = new Date();
     const [updated] = await tx.update(appliedAnamneses).set({ ...protect(row.tenantId, 'applied_anamneses', row.id, 'answers', answers), ...clearDraft, submittedAt, validUntil: anamnesisValidUntil(submittedAt, row.validityMonths), requestExpiresAt: submittedAt }).where(and(eq(appliedAnamneses.tenantId, row.tenantId), eq(appliedAnamneses.id, row.id), isNull(appliedAnamneses.submittedAt))).returning();
-    return updated ? { submitted: true, validUntil: updated.validUntil } : null;
+    if (!updated) return null;
+    await recordConsent(tx, row.tenantId, consentVersion, { appliedAnamnesisId: row.id });
+    return { submitted: true, validUntil: updated.validUntil };
   });
 }
 export async function answerAppliedAnamnesis(tenantId: string, appliedId: string, answers: unknown) { return Boolean(await submitApplied(tenantId, appliedId, answers)); }

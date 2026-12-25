@@ -11,10 +11,13 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Recepção e caixa do dia (todos os planos), na API: fila de hoje com a chegada do paciente e o saldo de quem vai pagar, e o caixa do dia por forma de pagamento. A recepção vê no caixa só o que registrou; o administrador vê tudo, também por pessoa.
 - Cartão de débito como forma de pagamento, sempre em uma parcela. Todo pagamento novo guarda quem registrou e quem excluiu.
 - Evolução clínica (planos Standard e Pró), na API: texto que não se edita, com retificação e anulação visíveis, e a lista de problemas, alergias, medicamentos e observações do paciente. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê nada. Sem o recurso, o que já foi escrito continua legível.
+- Anexos e exames do paciente (planos Standard e Pró), na API: exame, documento, receita ou outro em PDF, JPEG, PNG ou WebP de até 20 MB, enviado direto ao storage e conferido pelo conteúdo, com download por link de 5 minutos e exclusão com motivo. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê. Sem o recurso, o que já foi guardado continua legível.
+- Política de privacidade e termos de uso em `packages/config` (textos provisórios, pendentes de revisão jurídica e dos dados da empresa), e consentimento registrado nos formulários públicos, sem IP, incluído na exportação dos dados do paciente. Rota pública com a identificação da clínica para a política.
 
 ### Alterado
 - Paciente arquivado sai da agenda, do radar, do CRM, do painel do dia, das assinaturas pendentes, dos inscritos em eventos e do “a receber”; o que foi recebido e produzido continua no relatório e no repasse. **Os pacientes que já estavam desativados seguem a mesma regra**, então o “a receber” diminui pelo saldo deles.
 - Paciente arquivado não aceita nenhuma escrita, inclusive pagamento e cobrança por Pix, e seus links de anamnese deixam de valer.
+- **A anamnese por link e a confirmação de presença exigem o consentimento** (`consent` e `consentVersion`): sem ele respondem 400, e nenhum rascunho é gravado. O formulário do site passa a mostrar o link para a Política de Privacidade. A anamnese por link ganhou limite por IP.
 - Remarcar um agendamento limpa a chegada registrada, e marcar falta de quem chegou exige desfazer a chegada antes.
 
 ### Removido

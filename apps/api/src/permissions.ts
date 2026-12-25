@@ -126,6 +126,13 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/patients/:id/problems': 'clinical',
   'POST /api/patient-problems/:id/resolve': 'clinical',
 
+  // Anexos e exames. Só enviar exige também `patient.attachments` no plano.
+  'GET /api/patients/:id/attachments': 'clinical',
+  'POST /api/patients/:id/attachments/presign': 'clinical',
+  'POST /api/patients/:id/attachments': 'clinical',
+  'GET /api/patient-attachments/:id/file': 'clinical',
+  'DELETE /api/patient-attachments/:id': 'clinical',
+
   // Catálogo
   'GET /api/procedures': 'catalog.read',
   'POST /api/procedures': 'catalog.write',

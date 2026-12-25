@@ -12,6 +12,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { routePath } from 'hono/route';
 import { and, asc, eq } from 'drizzle-orm';
 import { clinicSitePhotos, clinicSites, clinicSiteServices, getDatabase, procedures, tenants } from '@clinicare/db';
+import { isLegalVersion } from '@clinicare/config/legal';
 import { normalizeWhatsappPhone } from '@clinicare/config/whatsapp';
 import { createByteCache } from './byte-cache';
 import { civilDateOf, civilTimeOf } from './civil-date';
@@ -50,7 +51,7 @@ const cachedImage = createByteCache(SITE_IMAGE_CACHE_BYTES, (key) => downloadObj
 
 // --- Respostas --------------------------------------------------------------------------------------------------
 
-type Status = 200 | 403 | 404 | 413 | 415 | 422 | 429 | 500 | 503;
+type Status = 200 | 400 | 403 | 404 | 413 | 415 | 422 | 429 | 500 | 503;
 
 const headers = (csp: string) => ({
   'content-type': 'text/html; charset=utf-8',
@@ -154,7 +155,7 @@ function fromOtherSite(c: Context) {
   return !!origin && origin !== siteOrigin();
 }
 
-async function readValues(c: Context): Promise<Values & { honeypot: string }> {
+async function readValues(c: Context): Promise<Values & { honeypot: string; consentVersion: string }> {
   const body = new URLSearchParams(await c.req.text());
   return {
     name: oneLine(body.get('name') ?? ''),
@@ -162,6 +163,7 @@ async function readValues(c: Context): Promise<Values & { honeypot: string }> {
     service: body.get('service') ?? '',
     message: textBlock(body.get('message') ?? ''),
     consent: !!body.get('consent'),
+    consentVersion: body.get('consentVersion') ?? '',
     honeypot: body.get(CLINIC_SITE_HONEYPOT) ?? '',
   };
 }
@@ -176,7 +178,7 @@ function formErrors({ name, phone, message, consent }: Values) {
   return errors;
 }
 
-/** A data do consentimento fica na própria oportunidade, junto da mensagem. */
+/** Além do registro em `public_consents`, a data aparece para a equipe na oportunidade, junto da mensagem. */
 function withConsent(message: string, now: Date) {
   const date = civilDateOf(now).split('-').reverse().join('/');
   return [message, `Autorizou o contato pelo formulário do site em ${date} às ${civilTimeOf(now)}.`].filter(Boolean).join('\n\n');
@@ -190,14 +192,20 @@ async function receiveInterest(c: Context) {
   // Sem o CRM a página não tem formulário: volta a ela, sem gravar e sem dizer que enviou.
   if (!(await hasEntitlement(tenantId, 'crm.pipeline'))) return c.redirect(`/c/${slug}#contato`, 303);
 
-  const { honeypot, ...values } = await readValues(c);
+  const { honeypot, consentVersion, ...values } = await readValues(c);
   const view = await publicView(found);
   const refused = (status: Status, errors: NonNullable<ClinicSiteForm['errors']>) => sitePage(c, view, { status: 'error', errors, values }, status);
   const sent = () => c.redirect(`/c/${slug}?enviado=1#contato`, 303);
   // Robô: recebe o mesmo que uma pessoa e nada é gravado.
   if (honeypot) return sent();
   const errors = formErrors(values);
-  if (Object.keys(errors).length) return refused(422, errors);
+  // Texto de outra versão (página aberta antes de uma mudança, ou campo adulterado): a caixa volta desmarcada.
+  if (values.consent && !isLegalVersion(consentVersion)) {
+    errors.consent = 'A Política de Privacidade mudou. Leia e marque novamente.';
+    values.consent = false;
+  }
+  // Sem consentimento válido é 400; o resto do preenchimento, 422.
+  if (Object.keys(errors).length) return refused(errors.consent ? 400 : 422, errors);
   const clinicWait = hitClinic(tenantId);
   if (clinicWait !== null) {
     c.header('retry-after', String(clinicWait));
@@ -210,7 +218,7 @@ async function receiveInterest(c: Context) {
       phone: normalizeWhatsappPhone(values.phone)!.slice(2),
       procedureId: view.services.some((service) => service.id === values.service) ? values.service : undefined,
       message: withConsent(values.message, new Date()),
-    });
+    }, consentVersion);
   } catch (error) {
     logFailure(c, error);
     return refused(503, { form: 'Não foi possível enviar agora. Tente novamente em instantes.' });

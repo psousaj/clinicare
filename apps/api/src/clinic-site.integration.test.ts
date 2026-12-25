@@ -1,10 +1,11 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   clinicAuditLog, clinicEntitlements, clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions,
-  closeDatabase, crmOpportunities, crmOpportunityEvents, getDatabase, migrateDatabase, patients, platformAdmins, procedures, tenants,
+  closeDatabase, crmOpportunities, crmOpportunityEvents, getDatabase, migrateDatabase, patients, platformAdmins, procedures, tenants, publicConsents,
 } from '@clinicare/db';
 import { app } from './app';
 import { SITE_FORM_RATE, SITE_READ_RATE } from './clinic-site-public';
@@ -81,7 +82,7 @@ async function liveClinic(label: string, overrides: Record<string, unknown> = {}
 
 const getPage = (slug: string, query = '', extra: Headers_ = {}) => call(null, 'GET', `/c/${slug}${query}`, undefined, { 'x-forwarded-for': randomIp(), ...extra });
 
-const FORM = { name: 'Marina Alves', phone: '(88) 98888-7777', message: 'Tenho horário às terças.', consent: '1' };
+const FORM = { name: 'Marina Alves', phone: '(88) 98888-7777', message: 'Tenho horário às terças.', consent: '1', consentVersion: LEGAL_VERSION };
 const submit = (slug: string, fields: Record<string, string> = FORM, extra: Headers_ = {}) => call(null, 'POST', `/c/${slug}`, new URLSearchParams(fields).toString(), {
   'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': randomIp(), ...extra,
 });
@@ -124,7 +125,7 @@ integration('site da clínica com PostgreSQL e storage', () => {
     const db = getDatabase();
     if (tenantIds.length) {
       await db.delete(clinicEntitlements).where(inArray(clinicEntitlements.tenantId, tenantIds));
-      for (const table of [crmOpportunityEvents, crmOpportunities, clinicSiteServices, procedures, patients]) {
+      for (const table of [publicConsents, crmOpportunityEvents, crmOpportunities, clinicSiteServices, procedures, patients]) {
         await db.delete(table).where(inArray(table.tenantId, tenantIds));
       }
       await cleanupIntegrationClinics(tenantIds);
@@ -524,7 +525,7 @@ integration('site da clínica com PostgreSQL e storage', () => {
   it('erros por campo mantêm o que foi digitado; sem consentimento não grava', async () => {
     const owner = await liveClinic('errors');
     const empty = await submit(owner.slug, { name: 'A', phone: '123', message: 'x'.repeat(501) });
-    expect(empty.status).toBe(422);
+    expect(empty.status).toBe(400);
     expect(empty.headers.get('cache-control')).toBe('no-store');
     expect(empty.headers.get('content-security-policy')).toContain("form-action 'self'");
     for (const id of ['e-name', 'e-phone', 'e-message', 'e-consent']) expect(empty.text).toContain(`id="${id}"`);
@@ -532,9 +533,14 @@ integration('site da clínica com PostgreSQL e storage', () => {
     expect(empty.text).toContain('value="A"');
 
     const noConsent = await submit(owner.slug, { name: FORM.name, phone: FORM.phone, message: FORM.message });
-    expect([noConsent.status, noConsent.text.includes('id="e-consent"'), noConsent.text.includes('id="e-phone"')]).toEqual([422, true, false]);
+    expect([noConsent.status, noConsent.text.includes('id="e-consent"'), noConsent.text.includes('id="e-phone"')]).toEqual([400, true, false]);
     expect(noConsent.text).toContain(`value="${FORM.name}"`);
     expect(noConsent.text).toContain(`${FORM.message}</textarea>`);
+    // Com o consentimento, o erro que resta é de preenchimento.
+    expect((await submit(owner.slug, { ...FORM, phone: '123' })).status).toBe(422);
+    // Versão de texto que não foi publicada: a caixa volta desmarcada.
+    const stale = await submit(owner.slug, { ...FORM, consentVersion: '2000-01-01' });
+    expect([stale.status, stale.text.includes('id="e-consent"'), /name="consent"[^>]*checked/.test(stale.text)]).toEqual([400, true, false]);
     expect(await opportunities(owner.tenantId)).toEqual([]);
   });
 
