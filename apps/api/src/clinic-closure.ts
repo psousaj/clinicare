@@ -3,7 +3,7 @@
  * derivado das datas em `clinic_closures`. Só a CLI `manage` chama estas funções: não há rota.
  */
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { clinicClosures, getDatabase, patients, platformAdmins, tenants } from '@clinicare/db';
+import { clinicClosures, crmOpportunities, getDatabase, patients, platformAdmins, tenants } from '@clinicare/db';
 import { deactivateTenant, reactivateTenant } from './admin-commands';
 
 /** A data de apagar é gravada no encerramento: mudar este número não muda o que já foi combinado. */
@@ -19,8 +19,8 @@ export class ClosureError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const notFound = () => new ClosureError('TENANT_NOT_FOUND', 'Clínica não encontrada.');
-const notClosed = () => new ClosureError('CLOSURE_REQUIRED', 'A clínica não está encerrada. Use `manage tenant close` antes.');
+export const notFound = () => new ClosureError('TENANT_NOT_FOUND', 'Clínica não encontrada.');
+export const notClosed = () => new ClosureError('CLOSURE_REQUIRED', 'A clínica não está encerrada. Use `manage tenant close` antes.');
 const erasing = () => new ClosureError('ERASE_STARTED', 'O apagamento desta clínica já começou e não pode ser desfeito.');
 
 const required = (value: string, option: string) => {
@@ -54,11 +54,21 @@ export function closureState(closure: Closure | undefined): ClosureState {
   return closure.exportedAt ? 'exportada' : 'encerrada';
 }
 
-/** O que ainda impede apagar. Sem nenhum paciente, não há cópia a entregar; a carência vale do mesmo jeito. */
-export function closureBlockers(closure: Closure, patientCount: number, now = new Date()): ClosureBlocker[] {
+/** O que a clínica tem de pessoas: pacientes (inclusive arquivados) e oportunidades (inclusive excluídas). */
+export async function clinicPeople(executor: Pick<Database, 'select'>, tenantId: string) {
+  const [patient] = await executor.select({ total: sql<number>`count(*)::int` }).from(patients).where(eq(patients.tenantId, tenantId));
+  const [opportunity] = await executor.select({ total: sql<number>`count(*)::int` }).from(crmOpportunities).where(eq(crmOpportunities.tenantId, tenantId));
+  return { patients: patient!.total, opportunities: opportunity!.total };
+}
+
+/**
+ * O que ainda impede apagar. Sem paciente nem oportunidade no funil, não há cópia a entregar; a carência vale do mesmo
+ * jeito.
+ */
+export function closureBlockers(closure: Closure, people: { patients: number; opportunities: number }, now = new Date()): ClosureBlocker[] {
   const blockers: ClosureBlocker[] = [];
   if (now < closure.eraseAfter) blockers.push('GRACE_PERIOD');
-  if (patientCount > 0) {
+  if (people.patients > 0 || people.opportunities > 0) {
     if (!closure.exportedAt) blockers.push('EXPORT_REQUIRED');
     if (!closure.deliveredAt) blockers.push('DELIVERY_REQUIRED');
   }
@@ -66,11 +76,14 @@ export function closureBlockers(closure: Closure, patientCount: number, now = ne
   return blockers;
 }
 
-/** Trava a clínica e devolve o que há em aberto: toda mudança de estado passa por aqui, uma de cada vez. */
-async function lockClosure(tx: Transaction, tenantId: string) {
-  const [clinic] = await tx.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId)).for('update');
-  const closure = await openClosure(tx, tenantId);
-  return { clinic, closure };
+/**
+ * Trava a clínica e o encerramento em aberto: toda mudança de estado passa por aqui, uma de cada vez. A linha do
+ * encerramento também é travada porque a exportação a grava sem travar a clínica.
+ */
+export async function lockClosure(tx: Transaction, tenantId: string) {
+  const [clinic] = await tx.select({ name: tenants.name, active: tenants.active }).from(tenants).where(eq(tenants.id, tenantId)).for('update');
+  const [closure] = await tx.select().from(clinicClosures).where(and(eq(clinicClosures.tenantId, tenantId), isNull(clinicClosures.reopenedAt))).for('update');
+  return { clinic, closure: closure as Closure | undefined };
 }
 
 export async function closeClinic(input: { tenantId: string; request: string; operator: string }, now = new Date()) {
@@ -102,7 +115,7 @@ export async function reopenClinic(input: { tenantId: string; operator: string }
   });
 }
 
-/** A clínica confirmou que recebeu o pacote. Sem isso, nada é apagado. */
+/** A clínica confirmou que recebeu o pacote. Sem isso nada é apagado, salvo em clínica sem paciente nem oportunidade no funil. */
 export async function recordDelivery(input: { tenantId: string; reference: string; operator: string }) {
   assertTenantId(input.tenantId);
   const deliveryReference = required(input.reference, 'reference');
@@ -126,9 +139,9 @@ export async function closureStatus(tenantId: string, now = new Date()) {
     const [clinic] = await tx.select({ name: tenants.name, active: tenants.active }).from(tenants).where(eq(tenants.id, tenantId));
     const closure = await openClosure(tx, tenantId);
     if (!clinic && !closure) throw notFound();
-    const [{ total }] = await tx.select({ total: sql<number>`count(*)::int` }).from(patients).where(eq(patients.tenantId, tenantId)) as [{ total: number }];
+    const people = await clinicPeople(tx, tenantId);
     const state = closureState(closure);
-    const base = { tenantId, clinicName: clinic?.name ?? closure!.clinicName, state, active: clinic?.active ?? false, patients: total };
+    const base = { tenantId, clinicName: clinic?.name ?? closure!.clinicName, state, active: clinic?.active ?? false, ...people };
     if (!closure) return base;
     return {
       ...base,
@@ -137,7 +150,7 @@ export async function closureStatus(tenantId: string, now = new Date()) {
       exportedAt: closure.exportedAt, exportManifestHash: closure.exportManifestHash, exportCounts: closure.exportCounts, missingFiles: closure.exportMissingFiles,
       deliveredAt: closure.deliveredAt, deliveryReference: closure.deliveryReference,
       eraseStartedAt: closure.eraseStartedAt, erasedAt: closure.erasedAt, erasedCounts: closure.erasedCounts,
-      pending: state === 'apagada' ? [] : closureBlockers(closure, total, now),
+      pending: state === 'apagada' ? [] : closureBlockers(closure, people, now),
     };
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
 }

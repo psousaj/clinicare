@@ -24,6 +24,23 @@ export const ownsObjectKey = (owner: ObjectOwner, key: unknown): key is string =
   return typeof key === 'string' && key.startsWith(prefix) && UUID.test(key.slice(prefix.length));
 };
 
+/** A limpeza de órfãos (ADR 0027) só leva o que tem mais que isto: um envio existe antes da linha que o cita. */
+export const ORPHAN_MIN_AGE_MS = 24 * 3_600_000;
+/** Uma hora antes, para um salvamento em andamento (ou um relógio adiantado no storage) não cruzar o corte acima. */
+const SAVE_MAX_AGE_MS = ORPHAN_MIN_AGE_MS - 3_600_000;
+export const RESEND_UPLOAD_MESSAGE = 'O arquivo enviado não está mais disponível para salvar. Envie de novo.';
+
+/** O objeto de um envio em duas etapas ainda pode virar registro? Não, se sumiu ou se a limpeza já pode levá-lo. */
+export async function isRecentUpload(key: string) {
+  try {
+    const { LastModified } = await headObject(key);
+    return !!LastModified && Date.now() - LastModified.getTime() < SAVE_MAX_AGE_MS;
+  } catch (error) {
+    if ((error as { name?: string }).name === 'NotFound') return false;
+    throw error;
+  }
+}
+
 /** Todos os objetos do bucket (ou do prefixo), uma página de cada vez. */
 export async function* listObjects(prefix?: string) {
   if (!storage || !bucket) throw new Error('R2 is not configured.');

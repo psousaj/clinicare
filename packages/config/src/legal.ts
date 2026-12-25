@@ -25,6 +25,8 @@ export const LEGAL_COMPANY = {
   privacyEmail: provisional('privacidade@exemplo.invalid'),
   forumCity: provisional('Cidade de Exemplo/UF'),
   hosting: provisional('provedor e país de exemplo'),
+  /** Em quanto tempo a cópia de segurança que ainda tem os dados de uma clínica apagada deixa de existir. */
+  backupRetention: provisional('30 dias'),
 };
 
 const COMPANY_FIELDS: Record<keyof typeof LEGAL_COMPANY, string> = {
@@ -33,6 +35,7 @@ const COMPANY_FIELDS: Record<keyof typeof LEGAL_COMPANY, string> = {
   privacyEmail: 'e-mail do contato de privacidade',
   forumCity: 'cidade do foro',
   hosting: 'provedor e país da hospedagem da aplicação e do banco de dados',
+  backupRetention: 'prazo de eliminação das cópias de segurança',
 };
 
 /** Vira `true` quando a revisão jurídica aprovar os textos. */
@@ -59,6 +62,9 @@ export const clinicIdentificationText = (clinic: ClinicIdentification) => [
   clinic.address && `endereço: ${clinic.address}`,
   clinic.phone && `telefone ${phoneText(clinic.phone)}`,
 ].filter(Boolean).join(', ');
+
+/** A regra de saída de uma clínica (ADR 0027), igual na política e nos termos. */
+const CLINIC_EXIT = `Quando uma clínica deixa o serviço, o acesso, o site e os links são desativados. Entregamos a ela uma cópia dos dados e, depois de pelo menos 60 dias e da confirmação do recebimento, apagamos os dados e os arquivos do sistema. Clínica sem pacientes nem contatos cadastrados pode ser apagada depois dos 60 dias sem essa cópia e essa confirmação. Cópias de segurança são eliminadas em até ${LEGAL_COMPANY.backupRetention}. Guardamos apenas o registro do encerramento, sem dados de pacientes, e o endereço do site que a clínica publicou, que fica reservado e não volta a ser usado.`;
 
 export const LEGAL_PATHS = { privacy: '/privacidade', terms: '/termos' } as const;
 
@@ -145,9 +151,9 @@ export const privacyPolicy = (clinic?: ClinicIdentification): LegalDocument => (
     {
       heading: 'Por quanto tempo os dados são guardados',
       paragraphs: [
-        'Dados clínicos, financeiros, contratuais e de atendimento não são apagados automaticamente por prazo: ficam guardados enquanto a clínica usar o serviço e pelo tempo que a lei ou a defesa de direitos exigir.',
+        'Dados clínicos, financeiros, contratuais e de atendimento não são apagados automaticamente por prazo: ficam guardados enquanto a clínica usar o serviço.',
         'A clínica pode arquivar o cadastro de um paciente, que sai das operações do dia a dia e mantém o histórico.',
-        'Quando uma clínica deixa o serviço, o destino dos dados segue o pedido dela e as obrigações legais.',
+        `${CLINIC_EXIT} A guarda do prontuário pelo prazo legal cabe à clínica.`,
       ],
     },
     {
@@ -257,7 +263,10 @@ export const TERMS_OF_USE: LegalDocument = {
       heading: 'Suspensão e encerramento',
       paragraphs: [
         'A clínica pode deixar de usar o serviço quando quiser. O acesso pode ser suspenso em caso de descumprimento destes termos ou de falta de pagamento.',
-        'Enquanto tiver acesso, a clínica pode exportar os dados de cada paciente pelo sistema. Depois do encerramento, o tratamento dos dados segue a Política de Privacidade.',
+        'Enquanto tiver acesso, a clínica pode exportar os dados de cada paciente pelo sistema.',
+        `${CLINIC_EXIT} Fora essa exceção, sem a confirmação do recebimento nada é apagado: os dados seguem bloqueados e guardados.`,
+        'Enquanto o apagamento não começar, e ele não começa antes dos 60 dias, a clínica pode pedir para voltar, com os dados como estavam.',
+        'Cabe à clínica guardar a cópia recebida e cumprir o prazo legal de guarda do prontuário.',
       ],
     },
     {
@@ -279,7 +288,7 @@ export type ConsentContext = 'site' | 'anamnesis' | 'appointment_confirmation' |
 
 const CONSENT_TEXTS: Record<ConsentContext, (clinic: string) => string> = {
   site: (clinic) => `Autorizo ${clinic} a guardar os dados deste formulário e a usá-los para falar comigo sobre este interesse. Posso pedir que sejam apagados.`,
-  anamnesis: (clinic) => `Autorizo ${clinic} a coletar e usar minhas respostas, inclusive informações sobre a minha saúde, para avaliar e realizar o meu atendimento.`,
+  anamnesis: (clinic) => `Autorizo ${clinic} a coletar e usar minhas respostas, inclusive o que eu preencher antes de enviar e as informações sobre a minha saúde, para avaliar e realizar o meu atendimento.`,
   appointment_confirmation: (clinic) => `Autorizo ${clinic} a registrar a confirmação da minha presença neste horário.`,
   quote: (clinic) => `Autorizo ${clinic} a registrar o aceite deste orçamento e a usar os meus dados para o atendimento.`,
 };

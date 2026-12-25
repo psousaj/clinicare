@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'bun:test';
+import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,11 +14,12 @@ import { app } from './app';
 import { closeClinic, closureStatus, CLOSURE_GRACE_DAYS, recordDelivery, reopenClinic } from './clinic-closure';
 import { assertClassified, CLINIC_TABLES, eraseOrder, objectKeysOf, readClinicSchema, unclassifiedTables } from './clinic-data-map';
 import { exportClinic } from './clinic-export';
-import { newClinic, newPatient, removeSeededClinics, seedClinicLevel, seedFull, sha, signedIn, storedSecrets } from './clinic-fixtures';
+import { closedClinic, newClinic, newPatient, removeSeededClinics, seedClinicLevel, seedFull, seedLegacyDocuments, sha, signedIn, storedSecrets } from './clinic-fixtures';
 import { checkSiteSlug } from './clinic-site-editor';
 import { assertSafeIntegrationDatabase, integration } from './integration-support';
 import { runManage } from './manage';
 import { exportPatient } from './patient-export';
+import * as patientExportModule from './patient-export';
 import * as storageModule from './storage';
 
 const ATTACK_NAME = `../../etc/passwd <img src=x onerror=alert(1)>`;
@@ -37,6 +38,8 @@ let level: Awaited<ReturnType<typeof seedClinicLevel>>;
 let operator: string;
 let inactiveOperator: string;
 let workdir: string;
+/** Clínicas criadas por um teste só, limpas junto no fim. */
+const extraTenants: string[] = [];
 const adminIds: string[] = [];
 
 const code = (value: string) => expect.objectContaining({ code: value });
@@ -119,7 +122,7 @@ integration('encerramento de clínica', () => {
   }, 120_000);
 
   afterAll(async () => {
-    const ids = [clinic?.tenantId, neighbor?.tenantId].filter((id): id is string => !!id);
+    const ids = [clinic?.tenantId, neighbor?.tenantId, ...extraTenants].filter((id): id is string => !!id);
     await removeSeededClinics(ids);
     const db = getDatabase();
     for (const id of adminIds) await db.delete(platformAdmins).where(eq(platformAdmins.id, id));
@@ -207,7 +210,7 @@ integration('encerramento de clínica', () => {
     await expect(reopenClinic({ tenantId: clinic.tenantId, operator })).rejects.toMatchObject({ code: 'CLOSURE_REQUIRED' });
     await expect(recordDelivery({ tenantId: clinic.tenantId, reference: 'x', operator })).rejects.toMatchObject({ code: 'CLOSURE_REQUIRED' });
     await expect(exportClinic({ tenantId: clinic.tenantId, out: newOut(), operator })).rejects.toMatchObject({ code: 'CLOSURE_REQUIRED' });
-    expect(await closureStatus(clinic.tenantId)).toEqual({ tenantId: clinic.tenantId, clinicName: clinic.name, state: 'ativa', active: true, patients: 2 });
+    expect(await closureStatus(clinic.tenantId)).toEqual({ tenantId: clinic.tenantId, clinicName: clinic.name, state: 'ativa', active: true, patients: 2, opportunities: 4 });
     expect(await closureRows(clinic.tenantId)).toEqual([]);
   });
 
@@ -397,6 +400,53 @@ integration('encerramento de clínica', () => {
     }
     const [after] = (await closureRows(clinic.tenantId)).filter((row) => !row.reopenedAt);
     expect(after).toEqual(before!);
+  }, 60_000);
+
+  it('leva no pacote todos os documentos de um contrato com linhas legadas', async () => {
+    const own = await closedClinic('legado-no-pacote', { id: adminIds[0]!, email: operator }, { export: false });
+    extraTenants.push(own.tenantId);
+    const legacy = await seedLegacyDocuments(own.tenantId, own.seeded.ids.cancelledContract, 'pacote');
+    const out = newOut();
+    expect(await exportClinic({ tenantId: own.tenantId, out, operator })).toMatchObject({ missingFiles: 0 });
+    const hashes = [...await filesUnder(out)].filter(([path]) => /^pacientes\/[^/]+\/contratos\//.test(path)).map(([, bytes]) => sha(bytes));
+    for (const hash of legacy.hashes) expect(hashes).toContain(hash);
+  }, 60_000);
+
+  it('não exporta clínica desbloqueada, nem a que é desbloqueada no meio', async () => {
+    const own = await closedClinic('ativa-na-exportacao', { id: adminIds[0]!, email: operator }, { export: false });
+    extraTenants.push(own.tenantId);
+    const activate = (active: boolean) => getDatabase().update(tenants).set({ active }).where(eq(tenants.id, own.tenantId));
+    await activate(true);
+    const refused = newOut();
+    await expect(exportClinic({ tenantId: own.tenantId, out: refused, operator })).rejects.toMatchObject({ code: 'CLINIC_ACTIVE' });
+    await expect(readdir(refused)).rejects.toMatchObject({ code: 'ENOENT' });
+
+    await activate(false);
+    const real = storageModule.downloadObjectBytes;
+    const spy = spyOn(storageModule, 'downloadObjectBytes').mockImplementation(async (...args) => {
+      await activate(true);
+      return real(...args);
+    });
+    try {
+      await expect(exportClinic({ tenantId: own.tenantId, out: newOut(), operator })).rejects.toMatchObject({ code: 'CLINIC_ACTIVE' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await closureStatus(own.tenantId)).toMatchObject({ state: 'encerrada', exportedAt: null });
+  }, 60_000);
+
+  it('interrompe quando um paciente some no meio, sem manifesto nem registro', async () => {
+    const own = await closedClinic('some-paciente', { id: adminIds[0]!, email: operator }, { export: false });
+    extraTenants.push(own.tenantId);
+    const spy = spyOn(patientExportModule, 'readPatientExport').mockImplementation(async () => null);
+    const out = newOut();
+    try {
+      await expect(exportClinic({ tenantId: own.tenantId, out, operator })).rejects.toMatchObject({ code: 'EXPORT_CHANGED' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await filesUnder(out)).has('manifest.json')).toBe(false);
+    expect(await closureStatus(own.tenantId)).toMatchObject({ state: 'encerrada', exportedAt: null });
   }, 60_000);
 
   it('não se reabre depois que o apagamento começou', async () => {

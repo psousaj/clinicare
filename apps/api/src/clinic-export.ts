@@ -12,7 +12,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedDocumentRevisions, appliedDocuments, applicationProducts, authUsers, buildProtectedAad,
   clinicAuditLog, clinicClosures, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSitePhotos,
@@ -21,7 +21,7 @@ import {
   planVersionItems, planVersions, plans, procedures, procedureVersions, professionalCommissions, professionals, saasFeatures, saasPlanRequests, saasPlans,
   saasSubscriptionEvents, scheduleBlocks, tenants, userTenantMemberships,
 } from '@clinicare/db';
-import { assertTenantId, ClosureError, openClosure, operatorId } from './clinic-closure';
+import { assertTenantId, ClosureError, lockClosure, openClosure, operatorId } from './clinic-closure';
 import { civilDateOf, clinicTimeZone } from './civil-date';
 import { logger } from './logger';
 import {
@@ -375,11 +375,14 @@ export async function exportClinic(input: { tenantId: string; out: string; opera
   const out = resolve(input.out);
   const database = getDatabase();
   const adminId = await operatorId(database, input.operator);
-  const [clinic] = await database.select({ name: tenants.name }).from(tenants).where(eq(tenants.id, tenantId));
+  const [clinic] = await database.select({ name: tenants.name, active: tenants.active }).from(tenants).where(eq(tenants.id, tenantId));
   const closure = await openClosure(database, tenantId);
   if (closure?.eraseStartedAt) throw new ClosureError('ERASE_STARTED', 'O apagamento desta clínica já começou.');
   if (!clinic) throw new ClosureError('TENANT_NOT_FOUND', 'Clínica não encontrada.');
   if (!closure) throw new ClosureError('CLOSURE_REQUIRED', 'A clínica não está encerrada. Use `manage tenant close` antes.');
+  // Desbloqueada, a clínica pode gravar depois da cópia.
+  const unblocked = () => new ClosureError('CLINIC_ACTIVE', 'A clínica está desbloqueada: a cópia não vale como entrega. Bloqueie, exporte e entregue de novo.');
+  if (clinic.active) throw unblocked();
   await prepareDirectory(out);
 
   const pack = createPackage(out);
@@ -395,7 +398,7 @@ export async function exportClinic(input: { tenantId: string; out: string; opera
       if ((error as { code?: string }).code === 'PATIENT_EXPORT_UNREADABLE_DATA') throw unreadable();
       throw error;
     });
-    if (!snapshot) continue;
+    if (!snapshot) throw new ClosureError('EXPORT_CHANGED', 'Um paciente deixou de existir durante a exportação. A pasta ficou incompleta: exporte de novo numa pasta vazia.');
     for await (const entry of patientExportEntries(tenantId, snapshot, {
       maxFileBytes: CLINIC_EXPORT_MAX_FILE_BYTES,
       onMissing: (file) => missing.push({ description: `${patient.folder}: ${file.description}`, record: `${file.kind}:${file.recordId}` }),
@@ -436,6 +439,7 @@ export async function exportClinic(input: { tenantId: string; out: string; opera
       observações: [
         'Datas e horas do arquivo dados.json estão no padrão ISO 8601, em UTC. Valores em dinheiro aparecem em centavos e formatados.',
         'Os dados de cada paciente estão na pasta dele, em pacientes/.',
+        'Dos documentos aplicados vão como arquivo o original e a versão assinada mais recente. Revisões intermediárias, documentos devolvidos pelo GOV.BR que não foram aceitos, prévias e imagens de assinatura avulsas não vão como arquivo: deles constam só os registros.',
       ],
     },
     ...data,
@@ -464,10 +468,14 @@ export async function exportClinic(input: { tenantId: string; out: string; opera
   const manifestHash = createHash('sha256').update(manifest).digest('hex');
 
   // Uma nova exportação pede uma nova confirmação de entrega: a anterior era de outro pacote.
-  const [recorded] = await database.update(clinicClosures).set({
-    exportedAt: new Date(), exportedByAdminId: adminId, exportManifestHash: manifestHash, exportCounts: counts, exportMissingFiles: missing.map((file) => file.record),
-    deliveredAt: null, deliveryReference: null, deliveredByAdminId: null,
-  }).where(and(eq(clinicClosures.id, closure.id), isNull(clinicClosures.reopenedAt), isNull(clinicClosures.eraseStartedAt))).returning({ id: clinicClosures.id });
-  if (!recorded) throw new ClosureError('CLOSURE_REQUIRED', 'A clínica foi reaberta durante a exportação: esta pasta não vale como entrega.');
+  await database.transaction(async (tx) => {
+    const current = await lockClosure(tx, tenantId);
+    if (current.closure?.id !== closure.id || current.closure.eraseStartedAt) throw new ClosureError('CLOSURE_REQUIRED', 'A clínica foi reaberta ou o apagamento começou durante a exportação: esta pasta não vale como entrega.');
+    if (current.clinic?.active) throw unblocked();
+    await tx.update(clinicClosures).set({
+      exportedAt: new Date(), exportedByAdminId: adminId, exportManifestHash: manifestHash, exportCounts: counts, exportMissingFiles: missing.map((file) => file.record),
+      deliveredAt: null, deliveryReference: null, deliveredByAdminId: null,
+    }).where(eq(clinicClosures.id, closure.id));
+  });
   return { tenantId, clinicName: clinic.name, state: 'exportada' as const, out, manifestHash, ...counts };
 }

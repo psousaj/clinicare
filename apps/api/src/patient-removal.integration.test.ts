@@ -383,6 +383,8 @@ integration('arquivar paciente com PostgreSQL', () => {
     await ok(headers, 'POST', `/api/patient-anamneses/${answered.appliedId}/answers`, { answers: { a: 1 } });
     const upload = await ok(headers, 'POST', '/api/uploads/presign', { attendanceId, contentType: 'image/png', size: 10 });
     expect(ownsObjectKey({ tenantId: own.tenantId }, upload.objectKey)).toBe(true);
+    // Como a tela: a foto só é salva depois de o arquivo estar no storage.
+    expect((await fetch(upload.uploadUrl, { method: 'PUT', headers: { 'content-type': 'image/png' }, body: 'imagem png' })).ok).toBe(true);
     const photo = { objectKey: upload.objectKey, uploadToken: upload.uploadToken, phase: 'before' };
     const photoId = (await ok(headers, 'POST', `/api/attendances/${attendanceId}/photos`, photo)).id;
     const cancelledAppointment = await appointmentAt(own.tenantId, id, new Date(Date.now() + 86_400_000), 'cancelled');

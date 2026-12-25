@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'bun:test';
+import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import PizZip from 'pizzip';
@@ -7,6 +7,7 @@ import { app } from './app';
 import { defaultContextConfiguration } from './contract-materialization';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 import { deleteObject, downloadObjectBytes, verifyObject, newObjectKey, ownsObjectKey, uploadObjectBytesForDocument } from './storage';
+import * as storageModule from './storage';
 import { deleteAppliedDocument } from './clinical';
 
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -219,6 +220,22 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
     const reopened = await (await app.request(`/api/contracts/${model.id}/draft/editor`, { headers: standardHeaders })).json() as { documentKey: string; documentUrl: string };
     expect(reopened.documentKey).toBe(ownerless);
     expect(sha256(new Uint8Array(await (await fetch(reopened.documentUrl)).arrayBuffer()))).toBe(replacementHash);
+
+    // Um envio parado há mais de um dia já pode ter sido levado pela limpeza de órfãos: não vira rascunho. O que o
+    // rascunho já usa, por mais antigo, pode ser salvo de novo.
+    const stale = newObjectKey({ tenantId: clinic.tenantId });
+    await uploadObjectBytesForDocument(stale, replacement);
+    const realHead = storageModule.headObject;
+    const aged = spyOn(storageModule, 'headObject').mockImplementation(async (key) => ({ ...(await realHead(key)), LastModified: new Date(Date.now() - 25 * 3_600_000) }));
+    try {
+      const refused = await saveDraft(stale);
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).toContain('Envie de novo');
+      expect((await saveDraft(ownerless)).status).toBe(200);
+    } finally {
+      aged.mockRestore();
+      await deleteObject(stale);
+    }
 
     expect((await app.request(`/api/followup-contracts/${appliedId}/generate`, { method: 'POST', headers: standardHeaders, body: '{}' })).status).toBe(403);
     expect((await app.request(`/api/followup-contracts/${appliedId}/retry`, { method: 'POST', headers: standardHeaders, body: '{}' })).status).toBe(403);

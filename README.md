@@ -74,7 +74,7 @@ Se outra conexão segurar uma tabela, a migration espera no máximo 3 s por trav
 ## Atualizar da 2.0 para a 2.1
 
 1. **Pare a 2.0 e faça o backup**, como nos passos 1 e 2 acima. Quem vem da 1.x pode subir direto a 2.1, seguindo todos os passos acima.
-2. **Troque os dados provisórios da empresa** em `packages/config/src/legal.ts` (razão social, CNPJ, contato de privacidade, foro e hospedagem) e passe os textos por revisão jurídica. `bun run --cwd packages/config legal:check` falha enquanto algo estiver pendente.
+2. **Troque os dados provisórios da empresa** em `packages/config/src/legal.ts` (razão social, CNPJ, contato de privacidade, foro, hospedagem e prazo de eliminação das cópias de segurança) e passe os textos por revisão jurídica. `bun run --cwd packages/config legal:check` falha enquanto algo estiver pendente.
 3. **Suba a imagem da 2.1**, que leva API e web juntos: os formulários públicos passam a exigir o consentimento que só as telas novas enviam. Uma aba aberta com a versão antiga precisa ser recarregada.
 4. **Confira o envio de um anexo** na ficha de um paciente de teste. O navegador envia direto ao storage, então o bucket precisa aceitar `PUT` da origem do app (CORS).
 

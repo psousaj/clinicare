@@ -7,7 +7,7 @@ import {
   appointments, attendances, authUsers, clinicAuditLog, closeDatabase, getDatabase, migrateDatabase, patients, signatureRevisions,
   userTenantMemberships,
 } from '@clinicare/db';
-import { ATTACK, newClinic, pdf, newPatient, removeSeededClinics, seedFull, sha, signedIn, storedSecrets, type SeededIds } from './clinic-fixtures';
+import { ATTACK, newClinic, pdf, newPatient, removeSeededClinics, seedFull, seedLegacyDocuments, sha, signedIn, storedSecrets, type SeededIds } from './clinic-fixtures';
 import { app } from './app';
 import type { ClinicSession } from './auth-routes';
 import { png } from './image-fixtures';
@@ -297,6 +297,23 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.text('resumo.html')).toContain('Nenhum registro.');
     expect((await auditOf(clinic.tenantId, emptyId))[0]!.detail).toMatchObject({ arquivos: 0 });
   });
+
+  it('leva todos os documentos de um contrato com linhas legadas, e o PDF renderizado que for outro arquivo', async () => {
+    const patient = await newPatient(clinic.tenantId, 'Paciente Com Legado');
+    const data = await seedFull(clinic.tenantId, patient, professionalId, 'legado');
+    const legacy = await seedLegacyDocuments(clinic.tenantId, data.ids.cancelledContract, 'zip');
+    const zip = await download(clinic.actor, patient);
+    const contracts = zip.names.filter((name) => name.startsWith('contratos/'));
+    // Original e assinado do primeiro contrato, e os três do legado.
+    expect(contracts).toHaveLength(5);
+    const inZip = contracts.map((name) => sha(zip.file(name)));
+    for (const hash of legacy.hashes) expect(inZip).toContain(hash);
+    const [, entry] = zip.data().contratos;
+    const listed = [entry.arquivoOriginal, ...entry.outrosArquivos.map((item: any) => item.arquivo)];
+    expect(listed.map((name: string) => sha(zip.file(name))).sort()).toEqual([...legacy.hashes].sort());
+    for (const name of listed) expect(zip.text('resumo.html')).toContain(`href="${name}"`);
+    await getDatabase().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, patient));
+  }, 60_000);
 
   it('avisa o que não pôde ser lido ou não confere, sem derrubar o ZIP', async () => {
     const db = getDatabase();

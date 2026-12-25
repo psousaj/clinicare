@@ -8,7 +8,7 @@ import {
   validatePlaceholderConfiguration,
   validateDocxPlaceholders,
 } from './contract-materialization';
-import { copyVerifiedObject, downloadObjectBytes, downloadUrl, uploadUrlForDocument, verifyObject, newObjectKey, ownsObjectKey } from './storage';
+import { copyVerifiedObject, downloadObjectBytes, downloadUrl, uploadUrlForDocument, verifyObject, newObjectKey, ownsObjectKey, isRecentUpload, RESEND_UPLOAD_MESSAGE } from './storage';
 import { generateFollowupContract, replaceUnsignedAppliedContract } from './contract-generation';
 
 const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
@@ -48,6 +48,7 @@ export async function saveContractDraft(tenantId: string, contractId: string, in
   // A chave vem do navegador: só a gerada para esta clínica, ou a que o rascunho já usa (inclusive a antiga, sem dono).
   const current = input.objectKey === contract.draftDocxObjectKey && contract.draftDocxObjectKey !== null;
   if (!current && !ownsObjectKey({ tenantId }, input.objectKey)) throw invalid('Objeto DOCX inválido.');
+  if (!current && !await isRecentUpload(input.objectKey)) throw invalid(RESEND_UPLOAD_MESSAGE);
   if (!await verifyObject(input.objectKey, metadata.contentHash, metadata.size, DOCX_CONTENT_TYPE)) throw invalid('O DOCX enviado não corresponde aos metadados declarados.');
   const bytes = await downloadObjectBytes(input.objectKey);
   if (contexts) validateDocxPlaceholders(bytes, contexts.contexts, contexts.allowedPlaceholders, contexts.requiredPlaceholders);

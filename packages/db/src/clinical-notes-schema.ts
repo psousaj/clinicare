@@ -29,6 +29,7 @@ export const clinicalNotes = pgTable('clinical_notes', {
   foreignKey({ columns: [t.voidedByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'clinical_notes_voider_fk' }),
   check('clinical_notes_replaces_other', sql`${t.replacesId} is null or ${t.replacesId} <> ${t.id}`),
   check('clinical_notes_void_valid', sql`(${t.voidedAt} is null and ${t.voidedByUserId} is null and ${t.voidReasonCiphertext} is null and ${t.voidReasonNonce} is null and ${t.voidReasonKeyVersion} is null) or (${t.voidedAt} is not null and ${t.voidedByUserId} is not null and ${t.voidReasonCiphertext} is not null and ${t.voidReasonNonce} is not null and ${t.voidReasonKeyVersion} is not null)`),
+  index('clinical_notes_attendance_fk_idx').on(t.tenantId, t.attendanceId).where(sql`${t.attendanceId} is not null`),
 ]);
 
 export const patientProblems = pgTable('patient_problems', {

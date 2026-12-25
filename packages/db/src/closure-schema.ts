@@ -18,7 +18,7 @@ export const clinicClosures = pgTable('clinic_closures', {
   deliveredAt: at('delivered_at'), deliveryReference: text('delivery_reference'), deliveredByAdminId: admin('delivered_by_admin_id'),
   reopenedAt: at('reopened_at'), reopenedByAdminId: admin('reopened_by_admin_id'),
   eraseStartedAt: at('erase_started_at'), erasedByAdminId: admin('erased_by_admin_id'), erasedAt: at('erased_at'),
-  erasedCounts: jsonb('erased_counts').$type<Record<string, number>>(),
+  erasedCounts: jsonb('erased_counts').$type<{ rows: Record<string, number>; users: number; objects: number; missingFilesAccepted: number }>(),
 }, (t) => [
   uniqueIndex('clinic_closures_open_unique').on(t.tenantId).where(sql`${t.reopenedAt} is null`),
   check('clinic_closures_delivery_after_export', sql`${t.deliveredAt} is null or ${t.exportedAt} is not null`),

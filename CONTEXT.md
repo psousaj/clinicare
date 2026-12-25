@@ -469,8 +469,12 @@ Cópia dos dados de um paciente, gerada pelo administrador para atender o direit
 _Avoid_: backup, relatório do paciente, exportação da clínica
 
 **Encerramento de clínica**:
-Saída de uma clínica do serviço, registrada pela operação da plataforma a partir do pedido dela. A clínica fica bloqueada (acesso, site e links) e pode ser reaberta; há uma carência de 60 dias, e nada é apagado sem que ela confirme o recebimento da cópia dos dados. O registro do encerramento sobrevive à clínica e não tem dado de paciente. O apagamento ainda não existe (ADR 0027).
+Saída de uma clínica do serviço, registrada pela operação da plataforma a partir do pedido dela. A clínica fica bloqueada (acesso, site e links) e pode ser reaberta; há uma carência de 60 dias, e nada é apagado sem que ela confirme o recebimento da cópia dos dados, salvo quando não há paciente nem oportunidade no funil. O registro do encerramento sobrevive à clínica e não tem dado de paciente (ADR 0027).
 _Avoid_: bloqueio (que é reversível e não tem carência), cancelamento de plano, exclusão de conta
+
+**Apagamento de clínica**:
+Último passo do encerramento, sem volta: apaga os arquivos e as linhas da clínica e as contas que só existiam para ela. Só a operação da plataforma faz, num terminal, depois da carência e da confirmação de recebimento. Sobram o registro do encerramento, sem dado de paciente, e o endereço que o site dela publicou, reservado e sem dono.
+_Avoid_: exclusão de conta, desativação
 
 **Exportação da clínica**:
 Pacote entregue à clínica que encerra: uma pasta que abre sem internet, com a pasta de cada paciente, igual à exportação do paciente, o que é só da clínica (catálogo, equipe, financeiro, site, funil sem paciente, assinatura) e um manifesto com o SHA-256 de cada arquivo. Não leva segredos do sistema. Sai sem cifra: quem opera cifra antes de entregar.
@@ -669,7 +673,7 @@ Comando/script usado pelo administrador da plataforma para provisionar tenant e 
 Clínica que pode ser acessada pelo seu administrador e operar os fluxos correntes do sistema. Todo tenant é criado ativo no provisionamento.
 
 **Tenant desativado**:
-Clínica temporariamente bloqueada pelo administrador da plataforma. O administrador da clínica não consegue acessar ou iniciar operações no painel enquanto o tenant estiver desativado, mas todos os dados e históricos são preservados. A desativação invalida somente as sessões administrativas de autenticação e bloqueia os links públicos do paciente; não cancela, remove nem invalida agendamentos, atendimentos, execuções de procedimentos ou demais históricos clínicos e operacionais. O tenant pode ser reativado posteriormente; desativar não apaga a clínica nem seus dados. Ao reativar, links de paciente que ainda estiverem dentro da validade podem voltar a funcionar. No MVP, tenants e contas não são excluídos; o ciclo de vida disponível é somente desativar e reativar.
+Clínica temporariamente bloqueada pelo administrador da plataforma. O administrador da clínica não consegue acessar ou iniciar operações no painel enquanto o tenant estiver desativado, mas todos os dados e históricos são preservados. A desativação invalida somente as sessões administrativas de autenticação e bloqueia os links públicos do paciente; não cancela, remove nem invalida agendamentos, atendimentos, execuções de procedimentos ou demais históricos clínicos e operacionais. O tenant pode ser reativado posteriormente; desativar não apaga a clínica nem seus dados. Ao reativar, links de paciente que ainda estiverem dentro da validade podem voltar a funcionar. Desativar não é encerrar: só o **Encerramento de clínica** leva ao apagamento dela e das contas que só existem para ela.
 
 **Sessão administrativa**:
 Sessão autenticada do administrador mantida no banco de dados pelo Better Auth, e não apenas em um token stateless. Cada sessão dura 24 horas; ao expirar, o administrador precisa autenticar-se novamente. O sistema permite sessões em mais de um dispositivo, e logout encerra somente a sessão atual. Troca de senha, redefinição administrativa de senha e desativação do tenant invalidam todas as sessões administrativas aplicáveis imediatamente. A sessão não concede acesso a outro tenant e seu estado deve ser verificado nas requisições protegidas.

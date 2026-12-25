@@ -5,6 +5,9 @@
 import { expect } from 'bun:test';
 import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import {
   anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
@@ -18,11 +21,14 @@ import {
   contractVersionPdfUploadIntents, documentCleanupJobs, eventAnamneses, eventContracts, eventItems, events, followupSnapshots, pdfUploadIntents,
   planVersionAnamneses, planVersionContracts, planVersionItems, planVersions, plans, platformAdminAuditLog, procedureVersions, professionalCommissions,
   professionals, quotes, saasFeatures, saasPlanRequests, saasSubscriptionEvents, scheduleBlocks, signatureStorageCleanupJobs, tenants,
+  authUsers, platformAdmins, userTenantMemberships,
 } from '@clinicare/db';
 import { provisionClinic } from './admin-commands';
 import { app } from './app';
 import type { ClinicSession } from './auth-routes';
-import { CLINIC_TABLES } from './clinic-data-map';
+import { CLOSURE_GRACE_DAYS, closeClinic, recordDelivery } from './clinic-closure';
+import { CLINIC_TABLES, objectKeysOf, readClinicSchema } from './clinic-data-map';
+import { exportClinic } from './clinic-export';
 import { encryptMaterializationContext } from './contract-materialization';
 import { jpeg, png, webp } from './image-fixtures';
 import { cleanupIntegrationClinics, confirmIntegrationUser } from './integration-support';
@@ -385,4 +391,94 @@ export async function seedClinicLevel(tenantId: string, professionalId: string, 
   await db.insert(signatureStorageCleanupJobs).values({ tenantId, participantId: ids.participant, objectKey: randomUUID(), reason: 'teste' });
 
   return { ...local, logo, sitePhoto, draft, source, rendered, logoKey, sitePhotoKey, draftKey, sourceKey, renderedKey, queued, address };
+}
+
+/**
+ * Uma clínica semeada em todas as tabelas, encerrada há mais que a carência, exportada e com a entrega confirmada: a
+ * um passo de ser apagada.
+ */
+export async function closedClinic(tag: string, operator: { id: string; email: string }, { export: exported = true, deliver = true, closedDaysAgo = CLOSURE_GRACE_DAYS + 1 } = {}) {
+  const clinic = await newClinic(tag);
+  const professionalId = randomUUID();
+  await getDatabase().insert(authUsers).values({ id: professionalId, name: `Profissional ${tag}`, email: `integration-profissional-${professionalId}@example.test`, emailVerified: true });
+  await getDatabase().insert(userTenantMemberships).values({ userId: professionalId, tenantId: clinic.tenantId, role: 'professional' });
+  const patientId = await newPatient(clinic.tenantId, `Titular ${tag}`, { email: `titular-${professionalId}@example.test`, phone: '5585988887777' });
+  const seeded = await seedFull(clinic.tenantId, patientId, professionalId, tag);
+  const level = await seedClinicLevel(clinic.tenantId, professionalId, operator.id, seeded, tag);
+  const closedAt = new Date(Date.now() - closedDaysAgo * 86_400_000);
+  await closeClinic({ tenantId: clinic.tenantId, request: `pedido ${tag}`, operator: operator.email }, closedAt);
+  if (exported) {
+    const out = await mkdtemp(join(tmpdir(), 'clinicare-apagar-'));
+    try {
+      await exportClinic({ tenantId: clinic.tenantId, out, operator: operator.email });
+    } finally {
+      await rm(out, { recursive: true, force: true });
+    }
+    if (deliver) await recordDelivery({ tenantId: clinic.tenantId, reference: `protocolo ${tag}`, operator: operator.email });
+  }
+  return { ...clinic, professionalId, patientId, seeded, level };
+}
+
+export async function newOperator() {
+  const email = `integration-operador-${randomUUID()}@example.test`;
+  const [row] = await getDatabase().insert(platformAdmins).values({ name: 'Operador', email, passwordHash: 'sem-login', active: true }).returning({ id: platformAdmins.id });
+  return { id: row!.id, email };
+}
+
+/** Conteúdo de cada objeto, ou `ausente`: serve para comparar o storage objeto a objeto. */
+export async function objectDigests(keys: Iterable<string>) {
+  const result: Record<string, string> = {};
+  for (const key of [...keys].sort()) {
+    result[key] = await storageModule.downloadObjectBytes(key).then(sha, (error: Error) => {
+      if (error.name !== 'NoSuchKey') throw error;
+      return 'ausente';
+    });
+  }
+  return result;
+}
+
+export async function keysUnder(prefix?: string) {
+  const keys: string[] = [];
+  for await (const object of storageModule.listObjects(prefix)) keys.push(object.key);
+  return keys.sort();
+}
+
+/**
+ * Tudo da clínica, linha por linha e objeto por objeto: as tabelas do mapa, o cadastro dela, as contas de quem é da
+ * equipe e os arquivos citados por essas linhas ou guardados sob o prefixo dela.
+ */
+export async function clinicSnapshot(tenantId: string) {
+  const db = getDatabase();
+  const rowsOf = async (query: ReturnType<typeof sql>) => ((await db.execute(query)).rows as Array<{ row: string }>).map((item) => item.row);
+  const rows: Record<string, string[]> = {
+    tenants: await rowsOf(sql`select t::text as row from tenants t where id = ${tenantId}`),
+  };
+  for (const table of Object.keys(CLINIC_TABLES)) rows[table] = await rowsOf(sql`select t::text as row from ${sql.identifier(table)} t where tenant_id = ${tenantId} order by 1`);
+  const members = sql`select user_id from user_tenant_memberships where tenant_id = ${tenantId}`;
+  rows.user = await rowsOf(sql`select t::text as row from "user" t where id in (${members}) order by 1`);
+  rows.account = await rowsOf(sql`select t::text as row from account t where user_id in (${members}) order by 1`);
+  const userIds = ((await db.execute(members)).rows as Array<{ user_id: string }>).map((row) => row.user_id);
+  const schema = await readClinicSchema();
+  const keys = new Set([...(await objectKeysOf(db, tenantId, schema, userIds)), ...(await keysUnder(`${tenantId}_`))]);
+  return { rows, objects: await objectDigests(keys) };
+}
+
+/**
+ * Põe no contrato duas linhas de `applied_documents` anteriores à 0011 (`legacy_unsupported`, que podem repetir o
+ * contrato) e um PDF renderizado que é um terceiro objeto.
+ */
+export async function seedLegacyDocuments(tenantId: string, followupContractId: string, tag: string) {
+  const contents = [pdf(`legado um ${tag}`), pdf(`legado dois ${tag}`), pdf(`renderizado ${tag}`)];
+  const keys = [await store(contents[0]!, 'application/pdf'), await store(contents[1]!, 'application/pdf'), await store(contents[2]!, 'application/pdf')];
+  await getDatabase().transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.constructing_applied_document', 'on', true)`);
+    await tx.insert(appliedDocuments).values([
+      // A forma mais antiga: só as colunas de antes da 0011.
+      { tenantId, followupContractId, legacyUnsupported: true, objectKey: keys[0]!, contentHash: sha(contents[0]!), contentType: 'application/pdf', createdAt: new Date('2026-01-01T12:00:00Z') },
+      { tenantId, followupContractId, legacyUnsupported: true, originalObjectKey: keys[1]!, originalHash: sha(contents[1]!), originalSize: contents[1]!.byteLength, createdAt: new Date('2026-01-02T12:00:00Z') },
+    ]);
+    await tx.update(followupContracts).set({ renderedPdfObjectKey: keys[2]!, renderedPdfHash: sha(contents[2]!), renderedPdfSize: contents[2]!.byteLength, renderedPdfContentType: 'application/pdf' })
+      .where(eq(followupContracts.id, followupContractId));
+  });
+  return { keys, hashes: contents.map((content) => sha(content)) };
 }

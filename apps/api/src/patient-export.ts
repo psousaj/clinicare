@@ -645,20 +645,46 @@ async function contractRecords(ctx: Context) {
       arquivoAssinado: null,
       assinaturaDoPaciente: signatures.get(row.id) ?? null,
     };
-    const document = documents.find((item) => item.followupContractId === row.id);
-    const head = document && revisions.find((item) => item.id === document.currentRevisionId);
-    const original = document?.originalObjectKey
-      ? { objectKey: document.originalObjectKey, expected: { hash: document.originalHash, size: document.originalSize } }
-      : document?.objectKey
-        ? { objectKey: document.objectKey, expected: { hash: document.contentHash, size: null } }
-        : row.renderedPdfObjectKey
-          ? { objectKey: row.renderedPdfObjectKey, expected: { hash: row.renderedPdfHash, size: row.renderedPdfSize } }
-          : null;
+    // Um contrato anterior à 0011 pode ter mais de um documento (`legacy_unsupported`): todos vão.
+    const [document, ...others] = documents.filter((item) => item.followupContractId === row.id);
+    const originalOf = (item: any) => item?.originalObjectKey
+      ? { objectKey: item.originalObjectKey, expected: { hash: item.originalHash, size: item.originalSize } }
+      : item?.objectKey
+        ? { objectKey: item.objectKey, expected: { hash: item.contentHash, size: null } }
+        : null;
+    const signedOf = (item: any) => {
+      const head = item && revisions.find((revision) => revision.id === item.currentRevisionId);
+      return head && head.origin !== 'initial' ? { objectKey: head.objectKey, expected: { hash: head.contentHash, size: head.contentSize } } : null;
+    };
+    const rendered = row.renderedPdfObjectKey ? { objectKey: row.renderedPdfObjectKey, expected: { hash: row.renderedPdfHash, size: row.renderedPdfSize } } : null;
+    const original = originalOf(document) ?? rendered;
+    const signed = signedOf(document);
     const stem = `${civilDateOf(row.createdAt)}-${slug(row.titleSnapshot)}`;
-    const file = (field: string, suffix: string, source: { objectKey: string; expected: PlannedFile['expected'] }, what: string) =>
-      ctx.addFile({ kind: 'contrato', recordId: row.id, ...source, target: entry, field, folder: 'contratos', stem, suffix, description: `Contrato "${row.titleSnapshot}" de ${brDate(row.createdAt)} (${what})` });
-    if (original) file('arquivoOriginal', 'original', original, 'original');
-    if (head && head.origin !== 'initial') file('arquivoAssinado', 'assinado', { objectKey: head.objectKey, expected: { hash: head.contentHash, size: head.contentSize } }, 'versão assinada mais recente');
+    type Source = { objectKey: string; expected: PlannedFile['expected'] };
+    const file = (target: Record<string, unknown>, field: string, suffix: string, source: Source, what: string) =>
+      ctx.addFile({ kind: 'contrato', recordId: row.id, ...source, target, field, folder: 'contratos', stem, suffix, description: `Contrato "${row.titleSnapshot}" de ${brDate(row.createdAt)} (${what})` });
+    if (original) file(entry, 'arquivoOriginal', 'original', original, 'original');
+    if (signed) file(entry, 'arquivoAssinado', 'assinado', signed, 'versão assinada mais recente');
+
+    // O que mais o contrato guarda em outro objeto, sem repetir o que tem o mesmo conteúdo.
+    const taken = new Set<string>();
+    const take = ({ objectKey, expected }: Source) => { taken.add(objectKey); if (expected?.hash) taken.add(expected.hash.toLowerCase()); };
+    for (const source of [original, signed]) if (source) take(source);
+    const extras: Array<Record<string, unknown>> = [];
+    const extra = (descrição: string, source: Source | null) => {
+      if (!source || taken.has(source.objectKey) || taken.has(source.expected?.hash?.toLowerCase() ?? '')) return;
+      take(source);
+      const item = { descrição, arquivo: null };
+      extras.push(item);
+      file(item, 'arquivo', 'outro', source, descrição);
+    };
+    for (const item of [document, ...others].filter(Boolean)) {
+      extra('outro documento do contrato', originalOf(item));
+      extra('outra cópia do documento', item.objectKey ? { objectKey: item.objectKey, expected: { hash: item.contentHash, size: null } } : null);
+      extra('versão assinada de outro documento', signedOf(item));
+    }
+    extra('PDF gerado do contrato', rendered);
+    if (extras.length) entry.outrosArquivos = extras;
     return entry;
   });
 }

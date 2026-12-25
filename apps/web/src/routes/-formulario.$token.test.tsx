@@ -19,7 +19,7 @@ const open = (routes: Routes = {}) => {
   renderAt('/formulario/tok');
   return { ...session, user: userEvent.setup(), sent: () => session.calls.filter((call) => call.method !== 'GET') };
 };
-const consent = () => screen.findByRole('checkbox', { name: /^Autorizo Clínica Essenza a coletar e usar minhas respostas, inclusive informações sobre a minha saúde/ });
+const consent = () => screen.findByRole('checkbox', { name: /^Autorizo Clínica Essenza a coletar e usar minhas respostas, inclusive o que eu preencher antes de enviar e as informações sobre a minha saúde/ });
 const question = () => screen.queryByLabelText(/alergias/i);
 const save = () => screen.getByRole('button', { name: 'Salvar rascunho' });
 

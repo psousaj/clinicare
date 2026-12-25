@@ -4,7 +4,7 @@ import {
   buildProtectedAad, decryptValue, encryptValue, getDatabase,
   followupItems, followups, procedures, appointments, appointmentItems, attendances, attendancePhotos,
 } from '@clinicare/db';
-import { downloadUrl, uploadUrl, newObjectKey } from './storage';
+import { downloadUrl, uploadUrl, newObjectKey, isRecentUpload, RESEND_UPLOAD_MESSAGE } from './storage';
 import { civilDateOf } from './civil-date';
 import { notOfArchivedPatient, requireActiveOwner, requireActivePatient } from './patients';
 import { memberNames, requireAttendingMember } from './professionals';
@@ -495,6 +495,8 @@ export async function addAttendancePhoto(tenantId: string, attendanceId: string,
   const expected = photoUploadToken(tenantId, attendanceId, input.objectKey, typeof input.contentHash === 'string' ? input.contentHash : '');
   const provided = Buffer.from(input.uploadToken), wanted = Buffer.from(expected);
   if (provided.length !== wanted.length || !timingSafeEqual(provided, wanted)) throw notFound('Upload de foto não autorizado.');
+  // O token não vence: sem isto, um envio antigo podia ser salvo enquanto a limpeza de órfãos o apagava.
+  if (!await isRecentUpload(input.objectKey)) throw invalid(RESEND_UPLOAD_MESSAGE);
   const id = randomUUID();
   return getDatabase().transaction(async (tx) => {
     await requireActiveOwner(tx, tenantId, attendances, attendanceId);

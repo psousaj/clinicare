@@ -18,6 +18,7 @@ describe('textos legais', () => {
       'e-mail do contato de privacidade',
       'cidade do foro',
       'provedor e país da hospedagem da aplicação e do banco de dados',
+      'prazo de eliminação das cópias de segurança',
       'revisão jurídica dos textos',
     ]);
   });
@@ -59,11 +60,28 @@ describe('textos legais', () => {
     expect(textOf(PRIVACY_POLICY)).not.toContain('Google');
   });
 
+  it('a saída de uma clínica tem a mesma regra na política e nos termos (ADR 0027)', () => {
+    for (const document of [PRIVACY_POLICY, TERMS_OF_USE]) {
+      const text = textOf(document);
+      expect(text).toContain('depois de pelo menos 60 dias e da confirmação do recebimento, apagamos os dados e os arquivos');
+      expect(text).toContain(`Cópias de segurança são eliminadas em até ${LEGAL_COMPANY.backupRetention}.`);
+      expect(text).toContain('Clínica sem pacientes nem contatos cadastrados pode ser apagada depois dos 60 dias sem essa cópia e essa confirmação.');
+      expect(text).toContain('Guardamos apenas o registro do encerramento, sem dados de pacientes, e o endereço do site que a clínica publicou, que fica reservado e não volta a ser usado.');
+      expect(text).toContain('prontuário');
+    }
+    expect(textOf(TERMS_OF_USE)).toContain('pode pedir para voltar');
+    expect(textOf(TERMS_OF_USE)).toContain('guardar a cópia recebida');
+    // Nada promete guardar os dados depois da saída.
+    expect(textOf(PRIVACY_POLICY)).not.toContain('pelo tempo que a lei');
+  });
+
   it('cada consentimento nomeia a clínica', () => {
     for (const context of ['site', 'anamnesis', 'appointment_confirmation', 'quote'] as const) {
       expect(consentText(context, 'Clínica Bela')).toContain('Autorizo Clínica Bela a ');
       expect(consentText(context, '  ')).toContain('Autorizo a clínica a ');
     }
     expect(consentText('anamnesis', 'Bela')).toContain('saúde');
+    // O rascunho é salvo antes do envio: o consentimento tem de alcançá-lo.
+    expect(consentText('anamnesis', 'Bela')).toContain('inclusive o que eu preencher antes de enviar');
   });
 });
