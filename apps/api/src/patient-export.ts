@@ -570,6 +570,7 @@ async function paymentRecords(ctx: Context) {
   return rows.map((row) => ({
     número: numberOf(row.id),
     acompanhamento: ctx.followupNumber(row.followupId),
+    agendamento: ctx.appointmentNumber(row.appointmentId),
     recebidoEm: iso(row.receivedAt),
     valor: money(row.amountCents),
     forma: translate({ cash: 'dinheiro', pix: 'Pix', credit_card: 'cartão de crédito', debit_card: 'cartão de débito' }, row.method),

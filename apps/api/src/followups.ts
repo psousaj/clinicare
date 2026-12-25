@@ -5,6 +5,7 @@ import { receivableParts } from './installment-store';
 import { settle } from './installments';
 import { paymentResponse } from './payments';
 import { findProfessionalProfile } from './professionals';
+import { comboOutOfValidity } from './quote-rules';
 import { reservingStatuses } from './scheduling';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, comboAnamneses, combos, comboItems, eventAnamneses, eventContracts, eventItems, events, planVersionAnamneses,
@@ -23,6 +24,7 @@ const latest = <T extends { version: number }>(rows: T[]) => rows.sort((a, b) =>
 const terminal = (status: string) => status === 'completed' || status === 'cancelled';
 const validSha256 = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
 const validRenderedPdf = (version: any) => Boolean(version?.renderedPdfObjectKey && version.renderedPdfContentType === 'application/pdf' && validSha256(version.renderedPdfHash) && Number.isSafeInteger(version.renderedPdfSize) && version.renderedPdfSize > 0);
+const comboExpired = (message: string) => Object.assign(new Error(message), { status: 409, code: 'COMBO_OUT_OF_VALIDITY' });
 const validCivilDate = (value: unknown): value is string => value == null || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime()) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value);
 
 /** Cortes da resposta conforme as permissões de quem chama: clínico, documentos e pagamentos. */
@@ -76,11 +78,11 @@ async function resolveEvent(tenantId: string, eventId: string, executor: any): P
   const procedureIds = [...new Set([...standaloneIds, ...comboItemRows.map((row: any) => row.procedureId)])];
   const procedureRows = procedureIds.length ? await executor.select().from(procedures).where(and(eq(procedures.tenantId, tenantId), inArray(procedures.id, procedureIds))) : [];
   const procedureOf = (id: string) => procedureRows.find((row: any) => row.id === id);
-  const now = new Date();
+  const today = civilDateOf(new Date());
   for (const id of comboIds) {
     const combo = comboRows.find((row: any) => row.id === id);
     if (!combo || !combo.active) throw invalid('Combo do evento indisponível.');
-    if ((combo.validFrom && combo.validFrom > now) || (combo.validUntil && combo.validUntil < now)) throw invalid('Combo do evento fora da vigência.');
+    if (comboOutOfValidity(combo, today)) throw comboExpired('Combo do evento fora da vigência.');
     const rows = comboItemRows.filter((row: any) => row.comboId === id);
     if (!rows.length || rows.some((row: any) => !procedureOf(row.procedureId)?.active)) throw invalid('Combo do evento sem procedimentos disponíveis.');
   }
@@ -163,6 +165,8 @@ export async function createFollowup(tenantId: string, patientId: string, offerT
   return db.transaction(async (tx) => {
     const patient = await requireActivePatient(tx, tenantId, patientId);
     const offer = await resolveOffer(tenantId, offerType, offerId, tx);
+    // Só a abertura direta: o orçamento aceito vale o que foi congelado. O combo do evento é conferido ao resolver o evento.
+    if (offerType === 'combo' && comboOutOfValidity(offer.snapshot.payload as { validFrom: Date | null; validUntil: Date | null }, civilDateOf(new Date()))) throw comboExpired('Este combo está fora da vigência.');
     const { followupId, signatureTokens: initialTokens } = await materializeFollowup(tx, tenantId, patient, offer, { ...options, offerType, offerId });
     const result = await getFollowup(tenantId, followupId, tx, options.view ?? closedView);
     return result ? { ...result, signatureTokens: initialTokens } : result;

@@ -77,6 +77,11 @@ export function catalogDay(instant: Date) {
   return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : civilDateOf(instant);
 }
 
+/** Combo fora da vigência no dia civil `today`: ainda não começou ou já terminou. O dia do fim ainda vale. */
+export function comboOutOfValidity({ validFrom, validUntil }: { validFrom?: Date | null; validUntil?: Date | null }, today: string) {
+  return (!!validFrom && catalogDay(validFrom) > today) || (!!validUntil && catalogDay(validUntil) < today);
+}
+
 export function requireValidUntil(value: unknown, today: string) {
   const date = civil(value, 'Validade');
   if (date < today) throw quoteInvalid('A validade não pode estar no passado.');

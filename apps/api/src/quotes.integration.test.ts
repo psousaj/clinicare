@@ -457,7 +457,7 @@ integration('Orçamento online com PostgreSQL', () => {
     }
   }, 60_000);
 
-  it('combo fora da vigência não é orçado nem enviado, e a criação direta não muda', async () => {
+  it('combo fora da vigência não é orçado, enviado nem aberto direto; o orçamento aceito continua abrindo', async () => {
     const patient = await newPatient(main, 'Vigência Alves Costa');
     const combo = await ok(main.headers(), 'POST', '/api/combos', { name: 'Combo de época', priceCents: 9_000, items: [{ procedureId: laser, sessions: 1 }] });
     const offer = { kind: 'combo', comboId: combo.id };
@@ -471,10 +471,21 @@ integration('Orçamento online com PostgreSQL', () => {
       expect(await call(reception.headers, 'POST', '/api/quotes', draft({ patientId: patient, offer }))).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID' } });
       expect(await call(reception.headers, 'PUT', `/api/quotes/${quote.id}`, draft({ offer }))).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID' } });
       expect(await call(reception.headers, 'POST', `/api/quotes/${quote.id}/send`)).toMatchObject({ status: 409, body: { code: 'QUOTE_OFFER_UNAVAILABLE' } });
+      expect(await call(main.headers(), 'POST', '/api/followups', { patientId: patient, offerType: 'combo', offerId: combo.id }))
+        .toMatchObject({ status: 409, body: { code: 'COMBO_OUT_OF_VALIDITY', error: 'Este combo está fora da vigência.' } });
     }
-    expect((await call(main.headers(), 'POST', '/api/followups', { patientId: patient, offerType: 'combo', offerId: combo.id })).status).toBe(201);
+    expect(await db().select().from(followups).where(eq(followups.patientId, patient))).toEqual([]);
+    // Só o dia conta: o que começa e termina hoje ainda abre.
+    await window(TODAY, TODAY);
+    const direct = await newPatient(main, 'Direto Alves Costa');
+    expect((await call(main.headers(), 'POST', '/api/followups', { patientId: direct, offerType: 'combo', offerId: combo.id })).status).toBe(201);
     await window(day(-1), day(1));
-    expect((await send(quote.id)).quote.status).toBe('sent');
+    const { token } = await send(quote.id);
+    expect((await quoteRow(quote.id)).status).toBe('sent');
+    // Aceito vale o congelado: o combo vencer depois não impede abrir.
+    await window(day(-10), day(-1));
+    expect((await accept(token)).status).toBe(200);
+    expect((await ok(reception.headers, 'POST', `/api/quotes/${quote.id}/open`, {}, 200)).followupId).toBeTruthy();
   });
 
   it('o aceite exige a versão vigente, porque é o texto vigente que fica gravado', async () => {

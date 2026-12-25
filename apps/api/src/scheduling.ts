@@ -10,6 +10,7 @@ import { notOfArchivedPatient, requireActiveOwner, requireActivePatient } from '
 import { memberNames, requireAttendingMember } from './professionals';
 import { patientConfirmations, revokeAppointmentConfirmation } from './appointment-confirmations';
 import { lockSchedule, resolveFitIn } from './schedule-blocks';
+import { paymentsByAppointment } from './payments';
 
 const invalid = (message: string) => Object.assign(new Error(message), { status: 400 });
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
@@ -46,8 +47,8 @@ function unprotect(row: any, tenantId: string, table: string, id: string, column
 }
 
 // `notes` é dado clínico: quem não tem a permissão recebe a resposta sem o campo (nem chega a ser decifrado).
-function appointmentResponse(row: any, items: any[], extras: { names: Map<string, string>; confirmed: Map<string, Date> }, includeNotes = true) {
-  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, fitIn: row.fitIn, arrivedAt: row.arrivedAt, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
+function appointmentResponse(row: any, items: any[], extras: { names: Map<string, string>; confirmed: Map<string, Date>; payments?: Map<string, unknown[]> }, includeNotes = true) {
+  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, fitIn: row.fitIn, arrivedAt: row.arrivedAt, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), ...(extras.payments?.has(row.id) ? { payments: extras.payments.get(row.id) } : {}), items: items.map(idShape) };
 }
 /** Acompanhamentos que são só o registro de cobrança de um avulso (ADR 0018). */
 async function standaloneCharges(executor: any, tenantId: string, followupIds: Array<string | null>): Promise<Set<string>> {
@@ -102,7 +103,7 @@ async function reservationCount(tx: any, tenantId: string, itemId: string, exclu
   return Number(rows[0]?.total ?? 0);
 }
 
-export async function listAppointments(tenantId: string, from: Date, to: Date, includeNotes = true) {
+export async function listAppointments(tenantId: string, from: Date, to: Date, includeNotes = true, includePayments = false) {
   if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from) throw invalid('Período de agendamentos inválido.');
   const rows = await getDatabase().select().from(appointments).where(and(
     eq(appointments.tenantId, tenantId), sql`${appointments.startsAt} >= ${from}`, sql`${appointments.startsAt} < ${to}`,
@@ -110,7 +111,9 @@ export async function listAppointments(tenantId: string, from: Date, to: Date, i
     notOfArchivedPatient(tenantId, appointments.patientId),
   )).orderBy(asc(appointments.startsAt));
   const items = rows.length ? await getDatabase().select().from(appointmentItems).where(and(eq(appointmentItems.tenantId, tenantId), inArray(appointmentItems.appointmentId, rows.map((row) => row.id)))) : [];
-  const extras = await appointmentExtras(getDatabase(), tenantId, rows);
+  // Só o agendamento em aberto leva os pagamentos: é nele que a tela precisa saber o que já entrou.
+  const open = rows.filter((row) => (reservingStatuses as readonly string[]).includes(row.status)).map((row) => row.id);
+  const extras = { ...await appointmentExtras(getDatabase(), tenantId, rows), ...(includePayments ? { payments: await paymentsByAppointment(tenantId, open) } : {}) };
   return rows.map((row) => appointmentResponse(row, items.filter((item) => item.appointmentId === row.id), extras, includeNotes));
 }
 

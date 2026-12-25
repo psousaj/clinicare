@@ -527,11 +527,12 @@ export const app = new Hono()
   })
   .post('/api/payments', async (c) => {
     const body = await c.req.json().catch(() => null);
-    if (!isRecord(body) || !isUuid(body.followupId) || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0 || !PAYMENT_METHODS.includes(body.method)) return fail(c, 'Pagamento inválido.');
+    if (!isRecord(body) || !isUuid(body.followupId) || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0 || !PAYMENT_METHODS.includes(body.method)
+      || (body.appointmentId != null && !isUuid(body.appointmentId))) return fail(c, 'Pagamento inválido.');
     try {
       const tenantId = await catalogTenant(c.req, authTenant(c));
       await requireOfferMutationCapability(tenantId, body.followupId);
-      return c.json(await createPayment(tenantId, { followupId: body.followupId, amountCents: body.amountCents, method: body.method, installments: body.installments, notes: body.notes, receivedAt: body.receivedAt, idempotencyKey: body.idempotencyKey ?? c.req.header('idempotency-key') }, clinicSession(c).userId), 201);
+      return c.json(await createPayment(tenantId, { followupId: body.followupId, amountCents: body.amountCents, method: body.method, installments: body.installments, notes: body.notes, receivedAt: body.receivedAt, idempotencyKey: body.idempotencyKey ?? c.req.header('idempotency-key'), appointmentId: body.appointmentId }, clinicSession(c).userId), 201);
     } catch (error) { return handleError(c, error); }
   })
   .delete('/api/payments/:id', async (c) => {
@@ -552,7 +553,7 @@ export const app = new Hono()
     } catch (error) { return handleError(c, error); }
   })
   .get('/api/appointments', async (c) => {
-    try { const tenantId = await catalogTenant(c.req, authTenant(c)); const from = c.req.query('from') ? new Date(c.req.query('from')!) : new Date(Date.now() - 7 * 86400000), to = c.req.query('to') ? new Date(c.req.query('to')!) : expiry(14); return c.json(await listAppointments(tenantId, from, to, canSee(c, 'clinical'))); } catch (error) { return handleError(c, error); }
+    try { const tenantId = await catalogTenant(c.req, authTenant(c)); const from = c.req.query('from') ? new Date(c.req.query('from')!) : new Date(Date.now() - 7 * 86400000), to = c.req.query('to') ? new Date(c.req.query('to')!) : expiry(14); return c.json(await listAppointments(tenantId, from, to, canSee(c, 'clinical'), canSee(c, 'payments'))); } catch (error) { return handleError(c, error); }
   })
   .post('/api/appointments', async (c) => {
     try {

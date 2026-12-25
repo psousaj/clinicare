@@ -1,5 +1,7 @@
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
+  appointmentItems,
+  appointments,
   buildProtectedAad,
   decryptValue,
   encryptValue,
@@ -26,6 +28,7 @@ export function paymentResponse(row: any) {
     id: row.id,
     _id: row.id,
     followupId: row.followupId,
+    appointmentId: row.appointmentId,
     amountCents: row.amountCents,
     method: row.method,
     installments: row.installments,
@@ -62,6 +65,8 @@ export type PaymentInput = {
   notes?: string | null;
   idempotencyKey?: string | null;
   receivedAt?: string | Date;
+  /** Agendamento em cuja confirmação o dinheiro entrou. */
+  appointmentId?: string | null;
 };
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
@@ -88,6 +93,31 @@ export async function assertPaymentAllowed(tx: Transaction, tenantId: string, fo
   if (amountCents > balance) throw conflict('O pagamento excede o saldo disponível.');
 }
 
+/** O agendamento é da clínica, do paciente do acompanhamento pago, e tem um procedimento dele. */
+async function assertAppointmentOfFollowup(tx: Transaction, tenantId: string, appointmentId: string, followupId: string) {
+  const appointment = (await tx.select({ patientId: appointments.patientId }).from(appointments)
+    .where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId)))).at(0);
+  if (!appointment) throw notFound('Agendamento não encontrado.');
+  const linked = (await tx.select({ id: appointmentItems.id }).from(appointmentItems)
+    .innerJoin(followups, and(eq(followups.tenantId, appointmentItems.tenantId), eq(followups.id, appointmentItems.followupId)))
+    .where(and(eq(appointmentItems.tenantId, tenantId), eq(appointmentItems.appointmentId, appointmentId), eq(followups.id, followupId), eq(followups.patientId, appointment.patientId)))
+    .limit(1)).at(0);
+  if (!linked) throw Object.assign(invalid('Este agendamento não tem procedimento deste acompanhamento.'), { code: 'PAYMENT_APPOINTMENT_MISMATCH' });
+}
+
+/** Os pagamentos ainda válidos de cada agendamento, numa consulta só e sem as observações. */
+export async function paymentsByAppointment(tenantId: string, appointmentIds: string[]) {
+  const rows = appointmentIds.length ? await getDatabase().select({
+    appointmentId: payments.appointmentId, id: payments.id, followupId: payments.followupId,
+    amountCents: payments.amountCents, method: payments.method, receivedAt: payments.receivedAt,
+  }).from(payments)
+    .where(and(eq(payments.tenantId, tenantId), inArray(payments.appointmentId, appointmentIds), isNull(payments.deletedAt)))
+    .orderBy(asc(payments.receivedAt), asc(payments.createdAt)) : [];
+  const grouped = new Map(appointmentIds.map((id) => [id, [] as Array<Omit<(typeof rows)[number], 'appointmentId'>>]));
+  for (const { appointmentId, ...payment } of rows) grouped.get(appointmentId!)!.push(payment);
+  return grouped;
+}
+
 /**
  * Records a payment while holding the followup row lock. The balance is read
  * only after that lock, so concurrent requests cannot both spend the same
@@ -101,6 +131,7 @@ export async function createPayment(tenantId: string, input: PaymentInput, actor
   if (input.method === 'debit_card' && installments !== 1) throw invalid('Pagamento no débito é sempre em 1 parcela.');
   const key = input.idempotencyKey?.trim() || null;
   if (key && key.length > 200) throw invalid('Chave de idempotência inválida.');
+  const appointmentId = input.appointmentId?.toLowerCase() ?? null;
 
   const record = async (tx: Transaction) => {
     // Arquivado não recebe: o saldo dele saiu do "a receber". O paciente é travado antes do acompanhamento.
@@ -111,13 +142,16 @@ export async function createPayment(tenantId: string, input: PaymentInput, actor
     if (key) {
       const existing = (await tx.select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.idempotencyKey, key))).orderBy(desc(payments.createdAt)))[0];
       if (existing) {
-        if (existing.followupId !== input.followupId || existing.amountCents !== input.amountCents || existing.method !== input.method || existing.installments !== installments) {
+        if (existing.followupId !== input.followupId || existing.amountCents !== input.amountCents || existing.method !== input.method || existing.installments !== installments || existing.appointmentId !== appointmentId) {
           throw conflict('A chave de idempotência já foi usada para outro pagamento.');
         }
         return paymentResponse(existing);
       }
     }
 
+    if (appointmentId) await assertAppointmentOfFollowup(tx, tenantId, appointmentId, input.followupId);
+    // Um segundo pagamento para o mesmo agendamento não é recusado: entrada e complemento são legítimos, e o
+    // saldo já limita o total. A tela mostra o que entrou por GET /api/appointments.
     await assertPaymentAllowed(tx, tenantId, followup, input.amountCents);
 
     const id = crypto.randomUUID();
@@ -125,7 +159,7 @@ export async function createPayment(tenantId: string, input: PaymentInput, actor
     if (!Number.isFinite(receivedAt.getTime())) throw invalid('Data do pagamento inválida.');
     const [created] = await tx.insert(payments).values({
       id, tenantId, followupId: input.followupId, amountCents: input.amountCents, method: input.method,
-      installments, receivedAt, idempotencyKey: key, recordedByUserId: actorUserId, ...protectedNotes(tenantId, id, input.notes),
+      installments, receivedAt, idempotencyKey: key, recordedByUserId: actorUserId, appointmentId, ...protectedNotes(tenantId, id, input.notes),
     }).returning();
     return paymentResponse(created);
   };

@@ -149,9 +149,15 @@ integration('PostgreSQL event followups', () => {
     await getDatabase().update(combos).set({ active: false }).where(eq(combos.id, comboOff.combo));
     expect((await enroll(await newPatient(), comboOff)).status).toBe(400);
 
+    // Vigência do combo por dia civil, como no orçamento: o fim é o dia inteiro.
+    const day = (offset: number) => new Date(`${clinicDate(offset)}T00:00:00.000Z`);
     const expired = await fixture();
-    await getDatabase().update(combos).set({ validUntil: new Date(Date.now() - 86400000) }).where(eq(combos.id, expired.combo));
-    expect((await enroll(await newPatient(), expired)).status).toBe(400);
+    await getDatabase().update(combos).set({ validUntil: day(-1) }).where(eq(combos.id, expired.combo));
+    const refused = await enroll(await newPatient(), expired);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'COMBO_OUT_OF_VALIDITY', error: 'Combo do evento fora da vigência.' });
+    await getDatabase().update(combos).set({ validUntil: day(0) }).where(eq(combos.id, expired.combo));
+    expect((await enroll(await newPatient(), expired)).status).toBe(201);
 
     const unpublished = await fixture({ withPublishedContract: false });
     const response = await enroll(await newPatient(), unpublished);

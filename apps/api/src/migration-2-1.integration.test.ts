@@ -176,15 +176,28 @@ integration('migrations da 2.1 sobre um banco da 2.0 em uso', () => {
     const applied = async () => Number((await query('select count(*) from clinicare.__drizzle_migrations')).rows[0].count);
     expect(await applied()).toBe(LAST_OF_2_0 + 1);
     await migrateDatabase();
-    expect(await applied()).toBeGreaterThanOrEqual(62);
+    expect(await applied()).toBeGreaterThanOrEqual(63);
     for (const table of TABLES) {
       expect(before[table]!.rows.length).toBeGreaterThan(0);
       expect({ table, rows: await rowsOf(table, before[table]!.columns) }).toEqual({ table, rows: before[table]!.rows as string[] });
     }
     // O que a 2.1 acrescenta começa neutro.
-    const fresh = await query('select (select count(*) from clinicare.followup_installments) as installments, (select count(*) from clinicare.quotes) as quotes, (select count(*) from clinicare.appointments where fit_in) as fit_ins');
-    expect(fresh.rows[0]).toEqual({ installments: '0', quotes: '0', fit_ins: '0' });
+    const fresh = await query('select (select count(*) from clinicare.followup_installments) as installments, (select count(*) from clinicare.quotes) as quotes, (select count(*) from clinicare.appointments where fit_in) as fit_ins, (select count(*) from clinicare.payments where appointment_id is not null) as linked_payments');
+    expect(fresh.rows[0]).toEqual({ installments: '0', quotes: '0', fit_ins: '0', linked_payments: '0' });
   }, 120_000);
+
+  it('o pagamento antigo não muda de vínculo, e o novo só liga a agendamento da própria clínica', async () => {
+    const appointmentId = (await query("select id from clinicare.appointments where tenant_id = $1 and status = 'planned' and deleted_at is null", [tenantId])).rows[0].id as string;
+    await expect(query('update clinicare.payments set appointment_id = $1 where tenant_id = $2', [appointmentId, tenantId])).rejects.toMatchObject({ code: '55000' });
+
+    const otherTenant = id(), otherPatient = id(), foreign = id();
+    await insert('tenants', { id: otherTenant, name: 'Outra clínica' });
+    await insert('patients', { id: otherPatient, tenant_id: otherTenant, full_name: 'Paciente de fora' });
+    await insert('appointments', { id: foreign, tenant_id: otherTenant, patient_id: otherPatient, starts_at: past(1), ends_at: new Date() });
+    const linked = (appointment: string) => insert('payments', { id: id(), tenant_id: tenantId, followup_id: followup.cancelled, amount_cents: 100, method: 'pix', appointment_id: appointment });
+    await expect(linked(foreign)).rejects.toMatchObject({ code: '23503' });
+    await linked(appointmentId);
+  });
 
   it('um saldo antigo aparece sem vencimento, e não como atraso', async () => {
     const session = { tenantId, userId, permissions: permissionsFor('admin') } as never;

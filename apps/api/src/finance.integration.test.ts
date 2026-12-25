@@ -279,7 +279,7 @@ integration('financeiro e repasse com PostgreSQL', () => {
     const desk = await addIntegrationMember(app, own.tenantId, 'reception');
     const list = await ok(desk.headers, 'GET', `/api/followups/${followup.id}/payments`);
     for (const item of list) {
-      expect(Object.keys(item).sort()).toEqual(['_id', 'amountCents', 'createdAt', 'deletedAt', 'deletionReason', 'followupId', 'id', 'installments', 'method', 'notes', 'receivedAt']);
+      expect(Object.keys(item).sort()).toEqual(['_id', 'amountCents', 'appointmentId', 'createdAt', 'deletedAt', 'deletionReason', 'followupId', 'id', 'installments', 'method', 'notes', 'receivedAt']);
     }
   });
 

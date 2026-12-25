@@ -339,7 +339,7 @@ Procedimento avulso ou combo incluído em um plano. O procedimento avulso tem qu
 _Avoid_: componente, produto do plano
 
 **Combo promocional**:
-Combo comercial disponível durante um período de validade e com preço promocional diferente dos preços individuais ou do combo padrão. A validade controla até quando o combo pode ser aplicado; depois de aplicado, o paciente pode concluir as sessões mesmo após o fim da validade.
+Combo comercial disponível durante um período de validade e com preço promocional diferente dos preços individuais ou do combo padrão. A validade vale por dia civil da clínica, com o dia do fim inteiro, e controla quando o combo pode ser aplicado: fora dela não é orçado, enviado nem contratado, nem dentro de um evento. Depois de aplicado, o paciente pode concluir as sessões mesmo após o fim da validade, e o orçamento já enviado segue valendo com o que foi congelado.
 _Avoid_: campanha (quando o conjunto de procedimentos e seu preço forem o foco)
 
 **Evento**:
@@ -392,6 +392,10 @@ _Avoid_: check-in, confirmação de presença (que é o paciente avisando antes 
 **Caixa do dia**:
 Soma do que foi recebido em um dia civil da clínica, por forma de pagamento, sem os excluídos. Quem só recebe pagamentos vê o que registrou; o financeiro vê o de todos, por pessoa. Não tem abertura, fechamento nem sangria (ADR 0019).
 _Avoid_: fechamento de caixa
+
+**Pagamento da confirmação**:
+Pagamento registrado ao confirmar um atendimento, ligado ao agendamento para se saber o que já entrou enquanto ele está em aberto. Conta no saldo, no caixa e no recibo como qualquer outro; o vínculo não muda depois de gravado, e o excluído deixa de contar (ADR 0026).
+_Avoid_: sinal, pré-pagamento
 
 **Parcela**:
 Valor com data de vencimento no cronograma combinado para um acompanhamento ou atendimento avulso. Só o cronograma é gravado: os pagamentos quitam da mais antiga para a mais nova, e a situação (quitada, atrasada, a vencer) é calculada na leitura. O saldo que o cronograma não cobre fica sem vencimento (ADR 0021).

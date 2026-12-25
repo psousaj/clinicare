@@ -141,7 +141,7 @@ async function seedFull(tenantId: string, patientId: string, professionalId: str
   const noteId = randomUUID();
   await db.insert(appliedAnamnesisNotes).values({ id: noteId, tenantId, appliedAnamnesisId: ids.submitted, ...protect(tenantId, 'applied_anamnesis_notes', noteId, 'content', `Observação da clínica ${tag}`) });
   await db.insert(payments).values([
-    { id: ids.payment, tenantId, followupId: ids.followup, amountCents: 15000, method: 'pix', receivedAt: at('2026-03-10T18:00:00Z'), idempotencyKey: `idempotency-${tag}-${randomUUID()}`, ...protect(tenantId, 'payments', ids.payment, 'notes', `Comprovante ${tag}`) },
+    { id: ids.payment, tenantId, followupId: ids.followup, amountCents: 15000, method: 'pix', appointmentId: ids.appointment, receivedAt: at('2026-03-10T18:00:00Z'), idempotencyKey: `idempotency-${tag}-${randomUUID()}`, ...protect(tenantId, 'payments', ids.payment, 'notes', `Comprovante ${tag}`) },
     { id: ids.deletedPayment, tenantId, followupId: ids.followup, amountCents: 500, method: 'cash', receivedAt: at('2026-03-11T18:00:00Z'), deletedAt: at('2026-03-12T18:00:00Z'), deletionReason: `Lançado em dobro ${tag}` },
   ]);
   // Vencimentos com o valor do acompanhamento: a primeira parcela já está quitada pelo que foi pago.
@@ -422,8 +422,8 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     ]);
     expect(data.acompanhamentos[1].vencimentos).toEqual([]);
     expect(data.acompanhamentos[1]).toMatchObject({ situação: 'cancelado', motivoDoCancelamento: 'Desistência titular' });
-    expect(data.pagamentos[0]).toMatchObject({ número: 1, forma: 'Pix', valor: { centavos: 15000, formatado: 'R$ 150,00' }, observações: 'Comprovante titular', situação: 'registrado' });
-    expect(data.pagamentos[1]).toMatchObject({ situação: 'excluído', motivoDaExclusão: 'Lançado em dobro titular', ajustes: [{ tipo: 'estorno', pagamentoRelacionado: 1 }] });
+    expect(data.pagamentos[0]).toMatchObject({ número: 1, agendamento: 1, forma: 'Pix', valor: { centavos: 15000, formatado: 'R$ 150,00' }, observações: 'Comprovante titular', situação: 'registrado' });
+    expect(data.pagamentos[1]).toMatchObject({ agendamento: null, situação: 'excluído', motivoDaExclusão: 'Lançado em dobro titular', ajustes: [{ tipo: 'estorno', pagamentoRelacionado: 1 }] });
 
     const [contract, replaced] = data.contratos;
     expect(contract).toMatchObject({ título: 'Termo de Consentimento titular', situação: 'assinado', texto: 'Texto do contrato titular', arquivoOriginal: `${term}-1-original.pdf`, arquivoAssinado: `${term}-1-assinado.pdf`, dadosDoPacienteNoDocumento: { nome: 'Nome no contrato titular', cpf: '52998224725', dataDeAplicação: '10/03/2026' } });

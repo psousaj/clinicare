@@ -22,7 +22,7 @@ import { isUuid, requireActivePatient } from './patients';
 import { createPayment, PAYMENT_METHODS, type PaymentMethod } from './payments';
 import { findProfessionalProfile, memberNames, requireAttendingMember } from './professionals';
 import { isExpired } from './quote-reads';
-import { catalogDay, followupSchedule, quoteAmounts, quoteInvalid, requireOffer, requireValidUntil, type OfferInput, type PaymentPlan } from './quote-rules';
+import { comboOutOfValidity, followupSchedule, quoteAmounts, quoteInvalid, requireOffer, requireValidUntil, type OfferInput, type PaymentPlan } from './quote-rules';
 import { itemShares } from './session-values';
 
 type Database = ReturnType<typeof getDatabase>;
@@ -112,9 +112,7 @@ async function resolveCatalog(tx: Transaction, tenantId: string, input: OfferInp
   if (input.kind !== 'procedures') {
     const offer = await resolveOffer(tenantId, input.kind, input.offerId, tx);
     if (input.kind === 'combo') {
-      // Só o orçamento confere a vigência; criar o acompanhamento direto segue como era.
-      const { validFrom, validUntil } = offer.snapshot.payload as { validFrom: Date | null; validUntil: Date | null };
-      if ((validFrom && catalogDay(validFrom) > today) || (validUntil && catalogDay(validUntil) < today)) throw quoteInvalid('Este combo está fora da vigência.');
+      if (comboOutOfValidity(offer.snapshot.payload as { validFrom: Date | null; validUntil: Date | null }, today)) throw quoteInvalid('Este combo está fora da vigência.');
     }
     const version = (offer.snapshot.payload as { version?: { validityDays?: number | null } }).version;
     return {

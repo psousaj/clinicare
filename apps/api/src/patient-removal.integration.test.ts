@@ -508,6 +508,8 @@ integration('arquivar paciente com PostgreSQL', () => {
     const { blocking, covered, erased } = PATIENT_TABLES;
     // Tabela nova ligada ao paciente: classifique em `PATIENT_TABLES` e, se for apagada junto, em que ordem.
     expect(tables).toEqual([...blocking, ...covered, ...erased].sort());
+    // O pagamento aponta para o agendamento, que o apagar remove: quem impede é o próprio pagamento.
+    expect(edges).toContainEqual({ child: 'payments', parent: 'appointments', onDelete: 'a' });
     // Cascatas que já existiam, as duas debaixo do que impede apagar (e a das observações ainda tem o gatilho de só
     // acrescentar). O apagar não conta com nenhuma: uma nova precisa ser vista aqui.
     expect(edges.filter((edge) => edge.onDelete !== 'a').map((edge) => `${edge.child}>${edge.parent}`).sort())
