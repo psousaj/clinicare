@@ -336,6 +336,43 @@ integration('Orçamento online com PostgreSQL', () => {
     }
   }, 60_000);
 
+  it('cancelar dizendo a situação vista não derruba um aceite que chegou antes', async () => {
+    const expecting = (quoteId: string, expectedStatus: unknown) => call(reception.headers, 'POST', `/api/quotes/${quoteId}/cancel`, { expectedStatus });
+    const changed = { status: 409, body: { code: 'QUOTE_STATUS_CHANGED', error: 'O orçamento mudou de situação. Confira antes de cancelar.' } };
+    for (let round = 0; round < 6; round++) {
+      const patient = await newPatient(main, `Lia Disputa ${round}`);
+      const quote = await create(patient);
+      const { token } = await send(quote.id);
+      // Alterna quem sai na frente.
+      const requests = [() => accept(token), () => expecting(quote.id, 'sent')];
+      if (round % 2) requests.reverse();
+      const results = await Promise.all(requests.map((request) => request()));
+      const [response, cancelled] = round % 2 ? results.reverse() : results;
+      const row = await quoteRow(quote.id);
+      if (row.status === 'accepted') {
+        expect(cancelled).toMatchObject(changed);
+        expect(response!.status).toBe(200);
+      } else {
+        expect([row.status, row.acceptedAt, cancelled!.status, response!.status]).toEqual(['cancelled', null, 200, 404]);
+      }
+    }
+
+    const patient = await newPatient(main, 'Lia Depois Lima');
+    const draftQuote = await create(patient);
+    for (const value of ['opened', 'cancelled', 'x', null]) {
+      expect(await expecting(draftQuote.id, value)).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID' } });
+    }
+    expect(await expecting(draftQuote.id, 'sent')).toMatchObject(changed);
+    const sale = await accepted(patient);
+    for (const seen of ['draft', 'sent']) expect(await expecting(sale.id, seen)).toMatchObject(changed);
+    expect((await quoteRow(sale.id)).status).toBe('accepted');
+    expect(await auditsOf(sale.id, 'quote.cancel')).toEqual([]);
+    expect(await expecting(sale.id, 'accepted')).toMatchObject({ status: 200, body: { status: 'cancelled' } });
+    // Já cancelado continua inofensivo, qualquer que seja a situação vista.
+    expect((await expecting(sale.id, 'sent')).status).toBe(200);
+    expect(await auditsOf(sale.id, 'quote.cancel')).toHaveLength(1);
+  }, 60_000);
+
   it('abre o acompanhamento uma vez só, com o preço negociado, as parcelas e a entrada', async () => {
     const card = await ok(reception.headers, 'POST', '/api/crm/opportunities', { name: 'Bruna Sem Cadastro', phone: '85988880000', origin: 'instagram' });
     const quote = await ok(reception.headers, 'POST', '/api/quotes', draft({ opportunityId: card.id, discountCents: 1_001, depositCents: 4_000, installments: { count: 3, firstDueOn: day(15) } }));

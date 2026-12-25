@@ -365,13 +365,23 @@ export async function sendQuote(actor: ClinicSession, quoteId: string, now = new
   });
 }
 
-/** Repetir é inofensivo. Aberto, o que se cancela é o acompanhamento. */
-export async function cancelQuote(actor: ClinicSession, quoteId: string, now = new Date()) {
+const CANCELLABLE = ['draft', 'sent', 'accepted'];
+
+/**
+ * Repetir é inofensivo. Aberto, o que se cancela é o acompanhamento. `expectedStatus` é a situação que a pessoa via:
+ * se mudou, nada é cancelado (o aceite pode ter chegado nesse meio tempo).
+ */
+export async function cancelQuote(actor: ClinicSession, quoteId: string, body?: unknown, now = new Date()) {
   const { tenantId, userId } = actor;
+  const { expectedStatus } = body === null || body === undefined ? {} : asRecord(body);
+  if (expectedStatus !== undefined && !CANCELLABLE.includes(expectedStatus as string)) throw quoteInvalid('Situação esperada inválida.');
   await requireEntitlement(tenantId, 'sales.quotes');
   return getDatabase().transaction(async (tx) => {
     const { quote, patient } = await lockQuote(tx, tenantId, quoteId);
     assertActive(patient);
+    if (expectedStatus !== undefined && quote.status !== 'cancelled' && quote.status !== expectedStatus) {
+      throw conflict('O orçamento mudou de situação. Confira antes de cancelar.', 'QUOTE_STATUS_CHANGED');
+    }
     if (quote.status === 'opened') throw conflict('Este orçamento já virou acompanhamento. Cancele o acompanhamento.', 'QUOTE_ALREADY_OPENED');
     if (quote.status !== 'cancelled') {
       await tx.update(quotes).set({ status: 'cancelled', cancelledAt: now, updatedAt: now }).where(eq(quotes.id, quote.id));

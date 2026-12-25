@@ -17,7 +17,7 @@ O funil tinha a etapa orçamento, mas nenhum orçamento: o valor era uma estimat
 
 **O aceite** pede nome completo e o consentimento da versão vigente, e grava cifrados o nome digitado, o IP, o navegador e o texto aceito. É idempotente, leva a oportunidade para ganha, sem ator, e não registra dinheiro: o Pix da entrada é estático e só aparece depois dele.
 
-**Toda mudança trava na mesma ordem:** quadro do CRM, paciente, oportunidade, orçamento e acompanhamento. Aceite, cancelamento, reenvio e abertura não se cruzam.
+**Toda mudança trava na mesma ordem:** quadro do CRM, paciente, oportunidade, orçamento e acompanhamento. Aceite, cancelamento, reenvio e abertura não se cruzam. Cancelar aceita `expectedStatus`, a situação que a pessoa via: se mudou, recusa (`QUOTE_STATUS_CHANGED`) em vez de desfazer um aceite que ela não viu.
 
 **Abrir o acompanhamento** é uma transação só: acompanhamento com o preço negociado, cronograma (a entrada, devida no dia do aceite, e as parcelas) e, se informado, o pagamento da entrada. Repetir devolve o mesmo. Itens, preços de tabela e versão do plano são os do orçamento; contratos e anamneses seguem as regras de quando se abre, com o perfil do profissional responsável. Combo e plano viram acompanhamento do próprio tipo; lista de procedimentos vira o tipo `quote`.
 
