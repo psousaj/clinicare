@@ -11,7 +11,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const denied: Record<ClinicRole, RegExp[]> = {
   admin: [],
   professional: [/ \/api\/team/, / \/api\/payments/, /\/removal$/],
-  reception: [/^GET \/api\/patients\/[^/]+\/(history|relationship|export|removal|clinical-notes|problems)$/, / \/api\/attendances/, / \/api\/signature-/, /anamnes/, /followup-contracts/, / \/api\/team/],
+  reception: [/^GET \/api\/patients\/[^/]+\/(history|relationship|export|removal|clinical-notes|problems|attachments)$/, /patient-attachments/, / \/api\/attendances/, / \/api\/signature-/, /anamnes/, /followup-contracts/, / \/api\/team/],
 };
 const patient = { id: 'p1', fullName: 'Marina Alves', phone: '(88) 99999-0000', email: 'marina@example.com', birthDate: '1990-01-01', cpf: '12345678901', createdAt: '2026-09-29T10:00:00Z' };
 const items = [{ id: 'i1', procedureId: 'pr1', procedureName: 'Peeling', sessionsTotal: 3, sessionsPerformed: 1 }];
@@ -34,13 +34,13 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 describe('abas da ficha por papel', () => {
   it.each([
-    ['admin', ['Resumo', 'Atendimentos', 'Prontuário', 'Acompanhamentos', 'Financeiro', 'Cadastro']],
-    ['professional', ['Resumo', 'Atendimentos', 'Prontuário', 'Acompanhamentos', 'Cadastro']],
+    ['admin', ['Resumo', 'Atendimentos', 'Prontuário', 'Anexos', 'Acompanhamentos', 'Financeiro', 'Cadastro']],
+    ['professional', ['Resumo', 'Atendimentos', 'Prontuário', 'Anexos', 'Acompanhamentos', 'Cadastro']],
     ['reception', ['Resumo', 'Acompanhamentos', 'Financeiro', 'Cadastro']],
   ] as const)('%s vê só as suas e abre cada uma sem nenhuma consulta recusada', async (role, expected) => {
     const { user, refused, called, router } = open(role);
     expect(await tabs()).toEqual(expected);
-    const heading: Record<string, string> = { Resumo: 'Agendamentos em aberto', Atendimentos: 'Atendimentos realizados', Prontuário: 'Evolução', Acompanhamentos: 'Acompanhamentos', Financeiro: 'Combos, planos e eventos', Cadastro: 'Dados cadastrais' };
+    const heading: Record<string, string> = { Resumo: 'Agendamentos em aberto', Atendimentos: 'Atendimentos realizados', Prontuário: 'Evolução', Anexos: 'Anexos', Acompanhamentos: 'Acompanhamentos', Financeiro: 'Combos, planos e eventos', Cadastro: 'Dados cadastrais' };
     for (const name of expected) {
       await user.click(screen.getByRole('tab', { name }));
       expect(await within(screen.getByRole('tabpanel', { name })).findByRole('heading', { name: heading[name]!, level: 2 })).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('abas da ficha por papel', () => {
   });
 
   it.each([
-    ['admin', '?aba=nao-existe'], ['admin', '?aba=123'], ['admin', '?aba='], ['reception', '?aba=prontuario'], ['professional', '?aba=financeiro'], ['reception', '?aba=atendimentos'],
+    ['admin', '?aba=nao-existe'], ['admin', '?aba=123'], ['admin', '?aba='], ['reception', '?aba=prontuario'], ['reception', '?aba=anexos'], ['professional', '?aba=financeiro'], ['reception', '?aba=atendimentos'],
   ] as const)('%s em %s cai em Resumo, sem montar a aba pedida', async (role, search) => {
     const { refused } = open(role, search);
     expect(await screen.findByRole('heading', { name: 'Agendamentos em aberto' })).toBeInTheDocument();
