@@ -40,12 +40,12 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 ### Corrigido
 - A fila de limpeza de arquivos passa a ser processada pela própria API, a cada 15 minutos; antes, o que sobrava no storage ficava lá.
 - Gerar o documento de um contrato confere de novo, depois de copiar o PDF, se o paciente continua ativo, e nem ele nem o anexo gravam registro apontando para um arquivo que a limpeza já apagou.
-
-### Removido
-- `DELETE /api/patients/:id`, substituída pelo arquivamento. Qualquer papel a usava; arquivar é só do administrador.
 - A agenda mostra os agendamentos de qualquer semana; antes, além de uns 14 dias, ela parecia livre.
 - A Semana da agenda vai de segunda a sábado, abre o domingo quando há agendamento ou bloqueio pontual nele, ou quando é hoje, e estende as horas até caber o que está marcado; antes, o que caía no fim de semana ou fora das 7h às 21h ficava gravado e invisível. A visão Dia passa por todos os dias.
 - Repetir a confirmação de um atendimento depois de uma falha não lança outro pagamento.
+
+### Removido
+- `DELETE /api/patients/:id`, substituída pelo arquivamento. Qualquer papel a usava; arquivar é só do administrador.
 
 ## [2.0.0] - Não lançado
 
