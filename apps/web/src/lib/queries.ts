@@ -217,13 +217,16 @@ type MutationConfig<V, R> = {
   handledErrors?: readonly string[];
   /** O que reler também na falha: a recusa pode vir de algo que mudou em outro lugar. */
   invalidateOnError?: QueryKey[];
+  /** `always` falha na hora sem rede, em vez de esperar calada e enviar depois o que já mudou. */
+  networkMode?: 'always';
 };
 
 // Invalida as listas afetadas e mostra o resultado (ou o erro da API) como toast.
-export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [], invalidateOnError = [] }: MutationConfig<V, R>) {
+export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [], invalidateOnError = [], networkMode }: MutationConfig<V, R>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
+    networkMode,
     onSuccess: async (result, variables) => {
       await Promise.all(invalidate.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
       if (success) toast.success(typeof success === 'function' ? success(result, variables) : success);
@@ -624,8 +627,10 @@ export const useRefreshSignatureLink = () =>
 const consented = { consent: true, consentVersion: LEGAL_VERSION } as const;
 // A própria página explica estes, ao lado da caixa ou dos botões.
 const publicFormErrors = [CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, RATE_LIMITED];
-export const useSaveDraft = (token: string) => useApiMutation({ mutationFn: (draft: unknown) => api(`/public/anamnesis/${token}/draft`, { method: 'PUT', body: { draft, ...consented }, schema: anySchema }), invalidate: [], handledErrors: publicFormErrors, success: 'Rascunho salvo.' });
-export const useSubmitAnamnesis = (token: string) => useApiMutation({ mutationFn: (answers: unknown) => post(`/public/anamnesis/${token}/submit`, { answers, ...consented }), invalidate: [], handledErrors: publicFormErrors });
+/** Só `saved: true` conta: uma resposta qualquer no caminho (o login de um Wi-Fi, por exemplo) não é rascunho salvo. */
+export const putAnamnesisDraft = (token: string, draft: unknown, options: { keepalive: boolean; signal: AbortSignal }) => api(`/public/anamnesis/${token}/draft`, { method: 'PUT', body: { draft, ...consented }, schema: z.looseObject({ saved: z.literal(true) }), ...options });
+export const useSaveDraft = (save: () => Promise<void>) => useApiMutation({ mutationFn: save, invalidate: [], handledErrors: publicFormErrors, success: 'Rascunho salvo.', networkMode: 'always' });
+export const useSubmitAnamnesis = (token: string) => useApiMutation({ mutationFn: (answers: unknown) => post(`/public/anamnesis/${token}/submit`, { answers, ...consented }), invalidate: [], handledErrors: publicFormErrors, networkMode: 'always' });
 
 export const useRequestSaasPlan = () => useApiMutation({
   mutationFn: (planId: 'free' | 'standard' | 'pro') => api('/api/saas/plan-requests', { method: 'POST', body: { planId }, schema: anySchema, fallbackError: 'Não foi possível enviar a solicitação.' }),

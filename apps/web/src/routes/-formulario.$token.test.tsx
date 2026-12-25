@@ -1,11 +1,11 @@
 import '@testing-library/jest-dom/vitest';
 import { LEGAL_VERSION } from '@clinicare/config/legal';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const base = '/public/anamnesis/tok';
 const accepted = { consent: true, consentVersion: LEGAL_VERSION };
@@ -106,5 +106,120 @@ describe('anamnese pelo link do paciente', () => {
     open({ [`GET ${base}`]: () => reply(404, { error: 'Link inválido, expirado ou já enviado.' }) });
     expect(await screen.findByRole('alert')).toHaveTextContent('Link inválido');
     expect(screen.queryByRole('button', { name: 'Tentar de novo' })).not.toBeInTheDocument();
+  });
+});
+
+describe('rascunho que se salva sozinho', () => {
+  // O relógio só anda quando o teste manda: nenhuma espera real.
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const write = (value: string) => fireEvent.change(question()!, { target: { value } });
+  const start = async (routes: Routes = {}) => {
+    const page = open(routes);
+    await consent();
+    vi.useFakeTimers({ now: new Date(2026, 11, 25, 14, 32) });
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    fireEvent.click(screen.getByRole('checkbox'));
+    return page;
+  };
+  const hide = () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    fireEvent(window, new Event('pagehide'));
+  };
+  const drafts = (sent: ReturnType<typeof open>['sent']) => sent().map((call) => (call.body as { draft?: unknown }).draft);
+
+  it('salva depois da pausa, com o consentimento, e diz a hora; nada fica no aparelho', async () => {
+    const { sent } = await start();
+    expect(screen.getByText(/salvo como rascunho/)).toBeVisible();
+    await pass(600_000);
+    expect(sent()).toEqual([]);
+    write('Pó');
+    write('Pólen');
+    await pass(4_000);
+    expect(sent()).toEqual([{ url: `${base}/draft`, method: 'PUT', body: { draft: { alergias: 'Pólen' }, ...accepted } }]);
+    expect(screen.getByText('Rascunho salvo às 14:42')).toBeVisible();
+    await pass(600_000);
+    expect(sent()).toHaveLength(1);
+    expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
+  });
+
+  it('o leitor de tela ouve o primeiro salvamento e as mudanças de situação, não cada envio', async () => {
+    let offline = false;
+    await start({ [`PUT ${base}/draft`]: () => { if (offline) throw new TypeError('Failed to fetch'); return { saved: true }; } });
+    const spoken = screen.getByTestId('draft-announcement'), heard: string[] = [];
+    new MutationObserver(() => heard.push(spoken.textContent!)).observe(spoken, { childList: true, characterData: true, subtree: true });
+    for (const value of ['a', 'b', 'c']) { write(value); await pass(20_000); }
+    expect(heard).toEqual(['Rascunho salvo.']);
+    offline = true;
+    write('d');
+    await pass(20_000);
+    expect(screen.getAllByText('Sem conexão: vamos tentar de novo')[0]).toBeVisible();
+    offline = false;
+    fireEvent(window, new Event('online'));
+    await pass(20_000);
+    expect(heard).toEqual(['Rascunho salvo.', 'Sem conexão: vamos tentar de novo', 'Rascunho salvo.']);
+  });
+
+  it('ao esconder a página manda o que falta com keepalive, uma vez', async () => {
+    const { sent } = await start();
+    write('Pólen');
+    hide();
+    await pass(0);
+    expect(drafts(sent)).toEqual([{ alergias: 'Pólen' }]);
+    expect(vi.mocked(fetch).mock.calls.at(-1)![1]).toMatchObject({ method: 'PUT', keepalive: true });
+  });
+
+  it('sem o consentimento marcado, nem ao sair', async () => {
+    const { sent } = await start();
+    write('Pólen');
+    fireEvent.click(screen.getByRole('checkbox'));
+    hide();
+    await pass(600_000);
+    expect(sent()).toEqual([]);
+  });
+
+  it('link que deixou de valer: para, avisa e mantém as respostas', async () => {
+    const { sent } = await start({ [`PUT ${base}/draft`]: () => reply(404, { error: 'Link inválido ou expirado.' }) });
+    write('Pólen');
+    await pass(4_000);
+    expect(screen.getByRole('alert')).toHaveTextContent('não será salvo');
+    write('Pólen e látex');
+    hide();
+    await pass(600_000);
+    expect(sent()).toHaveLength(1);
+    expect(question()).toHaveValue('Pólen e látex');
+  });
+
+  it('versão de texto desconhecida: para e avisa sem tirar o foco de quem digita', async () => {
+    const { sent } = await start({ [`PUT ${base}/draft`]: () => reply(400, { error: 'A Política de Privacidade mudou. Recarregue a página e marque novamente.', code: 'CONSENT_VERSION_UNKNOWN' }) });
+    question()!.focus();
+    write('Pólen');
+    await pass(4_000);
+    expect(question()).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Recarregar a página' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver o aviso' }));
+    expect(screen.getByRole('checkbox')).toHaveFocus();
+    write('Pólen e látex');
+    await pass(600_000);
+    expect(sent()).toHaveLength(1);
+  });
+
+  it('enviada, nada mais sai: nem o que estava agendado, nem ao fechar', async () => {
+    const { sent } = await start();
+    write('Pólen');
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar anamnese' }));
+    await pass(0);
+    expect(screen.getByRole('heading', { name: 'Anamnese enviada. Obrigado!' })).toBeInTheDocument();
+    hide();
+    await pass(600_000);
+    expect(sent().map((call) => call.url)).toEqual([`${base}/submit`]);
+  });
+
+  it('o envio falhou: o rascunho volta a ser salvo', async () => {
+    const { sent } = await start({ [`POST ${base}/submit`]: () => reply(503, { error: 'Fora do ar.' }) });
+    write('Pólen');
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar anamnese' }));
+    await pass(20_000);
+    expect(sent().map((call) => call.url)).toEqual([`${base}/submit`, `${base}/draft`]);
   });
 });

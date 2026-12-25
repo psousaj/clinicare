@@ -129,7 +129,6 @@ export const privacyPolicy = (clinic?: ClinicIdentification): LegalDocument => (
         'Cloudflare: armazenamento dos arquivos (fotos, documentos e imagens) e a rede por onde o tráfego chega ao sistema.',
         'Resend: envio dos e-mails do sistema, como confirmação de conta, redefinição de senha, convite para a equipe e avisos sobre o plano.',
         `Hospedagem da aplicação e do banco de dados: ${LEGAL_COMPANY.hosting}.`,
-        'Google Fonts: as telas do sistema carregam fontes dos servidores do Google, que recebem o endereço IP e o navegador de quem acessa.',
       ],
     },
     {

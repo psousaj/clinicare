@@ -54,6 +54,11 @@ describe('textos legais', () => {
     for (const value of ['2000-01-01', '', undefined, null, 1, true]) expect(isLegalVersion(value)).toBe(false);
   });
 
+  // As fontes são do próprio sistema: nenhuma tela chama o Google.
+  it('não cita o Google entre os fornecedores', () => {
+    expect(textOf(PRIVACY_POLICY)).not.toContain('Google');
+  });
+
   it('cada consentimento nomeia a clínica', () => {
     for (const context of ['site', 'anamnesis', 'appointment_confirmation', 'quote'] as const) {
       expect(consentText(context, 'Clínica Bela')).toContain('Autorizo Clínica Bela a ');

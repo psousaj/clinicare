@@ -2632,6 +2632,30 @@ a.patient-row {
   line-height: 1.5;
 }
 
+/* Situação do rascunho: acompanha a leitura no pé da tela e termina no pé do cartão. */
+.public-form-saving {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -32px -32px;
+  padding: 10px 32px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
+  background: #fff;
+  color: #5c6963;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.public-form-saving [data-problem] {
+  color: #9a3412;
+  font-weight: 500;
+}
+
+/* O campo em foco para acima da linha, e não atrás dela. */
+.public-form-card :is(input, select, textarea, button) {
+  scroll-margin-bottom: 72px;
+}
+
 /* ============================================================
    Schema Response Form & Preview Form
    ============================================================ */

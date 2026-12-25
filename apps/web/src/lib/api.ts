@@ -68,9 +68,9 @@ function requestBody(body: unknown): Pick<RequestInit, 'headers' | 'body'> {
 export const NO_CONNECTION = 'Sem conexão com o servidor. Confira a internet e tente de novo.';
 /** `fetch` que, sem resposta nenhuma, falha com um texto que a pessoa entende (e não com "Failed to fetch"). */
 export const fetchOrExplain = (input: string, init?: RequestInit) => fetch(input, init).catch(() => { throw new Error(NO_CONNECTION); });
-type RequestOptions<S extends z.ZodType> = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; schema: S; fallbackError?: string };
-export async function api<S extends z.ZodType>(path: string, { method = 'GET', body, schema, fallbackError = 'Não foi possível concluir.' }: RequestOptions<S>): Promise<z.output<S>> {
-  const response = await fetchOrExplain(path, { method, credentials: 'include', ...requestBody(body) });
+type RequestOptions<S extends z.ZodType> = { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; schema: S; fallbackError?: string; keepalive?: boolean; signal?: AbortSignal };
+export async function api<S extends z.ZodType>(path: string, { method = 'GET', body, schema, fallbackError = 'Não foi possível concluir.', keepalive, signal }: RequestOptions<S>): Promise<z.output<S>> {
+  const response = await fetchOrExplain(path, { method, credentials: 'include', ...requestBody(body), ...(keepalive && { keepalive }), ...(signal && { signal }) });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const failure = data as { error?: string; code?: string } | null;
