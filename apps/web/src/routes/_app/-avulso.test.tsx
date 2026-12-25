@@ -72,7 +72,7 @@ describe('registro direto do avulso', () => {
   it('se o atendimento devolvido já estava na ficha, avisa que não entrou de novo', async () => {
     stub('admin', { 'GET /api/patients/p1/history': () => ({ patient, events: [entry('a1', { standalone: true })], pending: [] }), 'POST /api/attendances': () => reply(201, { id: 'a1' }) });
     const user = userEvent.setup();
-    const router = renderAt('/pacientes/p1');
+    const router = renderAt('/pacientes/p1?aba=atendimentos');
     await screen.findByRole('heading', { name: 'Atendimentos realizados' });
     await router.navigate({ to: '/pacientes/$patientId/avulso/$procedureId', params: { patientId: 'p1', procedureId: 'pr1' } });
     await save(user);
@@ -95,34 +95,43 @@ describe('ficha com combo e avulso', () => {
 
   it('o avulso é avulso no histórico e na linha do tempo, e a cobrança fica fora de Acompanhamentos', async () => {
     stub('admin', { ...history, 'GET /api/followups': () => [charge(), plan] });
-    renderAt('/pacientes/p1');
+    const user = userEvent.setup();
+    renderAt('/pacientes/p1?aba=atendimentos');
     const panel = (name: string) => screen.getByRole('heading', { name }).closest('section')!;
     await screen.findByRole('heading', { name: 'Atendimentos realizados' });
-    const rows = within(panel('Atendimentos realizados')).getAllByRole('link').map((row) => row.textContent);
+    const rows = within(panel('Atendimentos realizados')).getAllByRole('listitem').map((row) => row.textContent);
     expect(rows).toEqual([expect.stringMatching(/Avulso.*não abate/), expect.stringMatching(/Plano/), expect.stringMatching(/Avulso/), expect.stringMatching(/AvulsoCancelado/)]);
     // Os do mesmo horário não viram um cartão só, que esconderia o avulso; e o cancelado não conta no aviso.
     expect(within(panel('Histórico')).getAllByText(/avulso \(não abate o plano\)/)).toHaveLength(3);
-    expect(screen.getByText(/2 atendimentos avulsos com nomes igual ao do plano/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Acompanhamentos' }));
+    expect(await screen.findByText(/2 atendimentos avulsos com nome igual ao do plano/)).toBeInTheDocument();
+    expect(within(panel('Acompanhamentos')).getAllByRole('article')).toHaveLength(1);
+    await user.click(screen.getByRole('tab', { name: 'Financeiro' }));
+    await screen.findByRole('heading', { name: 'Atendimentos avulsos' });
     const charges = panel('Atendimentos avulsos');
     expect(within(charges).getByRole('article', { name: 'Limpeza de pele' })).toHaveTextContent(/Realizado em 20\/12\/2026.*Falta receberR\$\s150,00/);
     expect(within(charges).getByRole('button', { name: 'Registrar pagamento' })).toBeEnabled();
-    expect(within(panel('Acompanhamentos')).getAllByRole('article')).toHaveLength(1);
+    expect(within(charges).getAllByRole('article')).toHaveLength(1);
   });
 
   it('o profissional vê o atendimento avulso, sem cobrança nem valores', async () => {
     stub('professional', { ...history, 'GET /api/followups': () => [without(charge())] });
-    renderAt('/pacientes/p1');
+    const user = userEvent.setup();
+    renderAt('/pacientes/p1?aba=atendimentos');
     expect(await screen.findByRole('heading', { name: 'Atendimentos realizados' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Atendimentos avulsos' })).not.toBeInTheDocument();
-    expect(screen.getByText('Inicie um acompanhamento para registrar sessões.')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Financeiro' })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/R\$|Falta receber|Registrar pagamento/);
+    await user.click(screen.getByRole('tab', { name: 'Acompanhamentos' }));
+    expect(await screen.findByText(/Inicie um acompanhamento para registrar sessões/)).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/R\$|Falta receber|Registrar pagamento/);
   });
 
   it('a recepção cobra o avulso da ficha, separado dos acompanhamentos', async () => {
     const { called } = stub('reception', { 'POST /api/payments': () => reply(201, { id: 'pay9' }) });
     const user = userEvent.setup();
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     expect(await screen.findByText(/Nenhum acompanhamento contratado/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Financeiro' }));
     await user.click(await screen.findByRole('button', { name: 'Registrar pagamento' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Registrar' }));
     await waitFor(() => expect(called('POST', '/api/payments')[0]?.body).toMatchObject({ followupId: 'c1', amountCents: 15000 }));

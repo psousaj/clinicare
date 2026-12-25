@@ -112,6 +112,15 @@ export function offerFeature(offerType: string): string | null {
   return null;
 }
 
+/** Se um acompanhamento está congelado: o plano da clínica não inclui a oferta. Nega também enquanto a assinatura carrega ou falha. */
+export function useFollowupFrozen() {
+  const { has } = useEntitlements();
+  return (offerType: string) => {
+    const requires = offerFeature(offerType);
+    return requires !== null && (!has('appointments.followup_sessions') || !has(requires));
+  };
+}
+
 /** Renderiza `children` só com a funcionalidade liberada; carregando ou em erro, mostra o `fallback`. */
 export function FeatureGate({ feature, fallback = null, children }: { feature: string; fallback?: ReactNode; children: ReactNode }) {
   const { has } = useEntitlements();

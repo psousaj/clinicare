@@ -171,13 +171,13 @@ describe('Cobrar no Pix', () => {
 
   it('aparece no acompanhamento para quem recebe, e não para o profissional', async () => {
     stubSession('reception', { ...base, 'GET /api/patients/p1': () => patient });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     expect(await screen.findByRole('group', { name: 'Pagamento de Plano Pele' })).toHaveTextContent(/Falta receber R\$\s350,00/);
     expect(screen.getByRole('button', { name: 'Cobrar no Pix' })).toBeInTheDocument();
     cleanup();
     const { payments: _omitted, ...withoutPayments } = followup;
     stubSession('professional', { ...base, 'GET /api/followups': () => [withoutPayments], 'GET /api/patients/p1/history': () => ({ patient, events: [], pending: [] }) });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     expect(await screen.findByRole('article', { name: /Plano Pele/ })).toBeInTheDocument();
     expect(screen.queryByText(/Falta receber/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cobrar no Pix' })).not.toBeInTheDocument();

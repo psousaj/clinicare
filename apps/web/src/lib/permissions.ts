@@ -20,6 +20,8 @@ declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     /** Exigência para abrir a rota; conferida no layout autenticado, antes de a tela montar e consultar a API. */
     access?: AccessRequirement;
+    /** A tela traz o próprio título: o layout não repete o da seção. */
+    ownHeader?: boolean;
   }
 }
 

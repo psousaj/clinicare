@@ -24,8 +24,8 @@ const PAGE = 30, RECENT_PAYMENTS = 2;
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 /** O que falta receber. O que foi cancelado não recebe mais nada, então não deve. */
-const dueOf = (followup: Followup) => followup.status === 'cancelled' ? 0 : followupBalance(followup)?.due ?? 0;
-const receivedOf = (followup: Followup) => followupBalance(followup)?.received ?? 0;
+export const dueOf = (followup: Followup) => followup.status === 'cancelled' ? 0 : followupBalance(followup)?.due ?? 0;
+export const receivedOf = (followup: Followup) => followupBalance(followup)?.received ?? 0;
 
 function situation(followup: Followup) {
   if (followup.status === 'cancelled') return { tone: 'danger', label: 'Cancelado' } as const;

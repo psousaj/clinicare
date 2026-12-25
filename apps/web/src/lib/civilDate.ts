@@ -8,3 +8,13 @@ export const spokenDate = (date: string) => `${format(date, { weekday: 'long' })
 export const fullDate = (date: string) => format(date, { weekday: 'long', day: 'numeric', month: 'long' });
 /** Hora (HH:mm) de um instante no fuso informado pela API. */
 export const timeIn = (instant: string, timeZone: string) => new Intl.DateTimeFormat('pt-BR', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date(instant));
+/** Idade em um dia civil: `36 anos`, ou em meses antes do primeiro aniversário. `null` sem data de nascimento que sirva. */
+export function ageOn(birthDate: string | null | undefined, today: string): string | null {
+  const born = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate ?? '');
+  if (!born || born[0] > today) return null;
+  const [year, month, day] = today.split('-').map(Number) as [number, number, number];
+  const months = (year - Number(born[1])) * 12 + month - Number(born[2]) - (day < Number(born[3]) ? 1 : 0);
+  const years = Math.floor(months / 12);
+  if (years > 0) return `${years} ${years === 1 ? 'ano' : 'anos'}`;
+  return months > 0 ? `${months} ${months === 1 ? 'mês' : 'meses'}` : 'menos de 1 mês';
+}

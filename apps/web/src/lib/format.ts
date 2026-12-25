@@ -1,5 +1,7 @@
 export const currency = (cents: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
 export const dateTime = (value: string) => new Date(value).toLocaleString('pt-BR');
+/** `12/12/2026 às 14:00`. */
+export const dateAndTime = (value: string) => `${new Date(value).toLocaleDateString('pt-BR')} às ${new Date(value).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 
 export type Tone = 'neutral' | 'success' | 'warning' | 'danger';
 export const appointmentStatus: Record<string, { label: string; tone: Tone }> = {

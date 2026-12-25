@@ -288,7 +288,7 @@ describe('histórico do paciente', () => {
   it('resume cada atendimento, mesmo agrupado, e abre o mapa em leitura', async () => {
     server = { ...server, version: 1, points: [point(1)] };
     stubSession('professional', { ...routes, ...history });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=atendimentos');
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: /Toxina 42 U em 14 pontos/ }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Mapa de aplicações' }));

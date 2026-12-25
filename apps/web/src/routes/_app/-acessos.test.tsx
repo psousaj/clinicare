@@ -61,7 +61,7 @@ describe('acesso por papel', () => {
     expect(refused).toEqual([]);
   });
 
-  it.each(['/', '/pacientes', '/pacientes/p1', '/pacientes/novo', '/agenda', '/procedimentos', '/planos', '/eventos', '/formularios-anamnese', '/contratos', '/financeiro', '/configuracoes'])('a recepção abre %s sem consulta recusada', async (path) => {
+  it.each(['/', '/pacientes', '/pacientes/p1', '/pacientes/p1?aba=acompanhamentos', '/pacientes/p1?aba=financeiro', '/pacientes/p1?aba=cadastro', '/pacientes/novo', '/agenda', '/procedimentos', '/planos', '/eventos', '/formularios-anamnese', '/contratos', '/financeiro', '/configuracoes'])('a recepção abre %s sem consulta recusada', async (path) => {
     const { refused, calls } = stubSession('reception', { ...clinic, 'GET /api/followups': () => [{ ...followup, payments: [] }] }, receptionDenied);
     renderAt(path);
     await menu();
@@ -73,9 +73,11 @@ describe('acesso por papel', () => {
 
   it('a ficha da recepção mostra agenda e acompanhamentos, sem ações clínicas', async () => {
     stubSession('reception', { ...clinic, 'GET /api/followups': () => [{ ...followup, blocked: true, payments: [] }] }, receptionDenied);
+    const user = userEvent.setup();
     renderAt('/pacientes/p1');
     expect(await screen.findByText(/ficam visíveis só para quem atende/)).toBeInTheDocument();
     expect(await screen.findByText(/Peeling · Dr. Caio/)).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Acompanhamentos' }));
     expect(await screen.findByText('Aguardando liberação')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /cancelar acompanhamento/i })).not.toBeInTheDocument();
   });

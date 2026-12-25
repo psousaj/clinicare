@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { ChevronDown, Lock, QrCode } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ContractRow, ContractSignatureHistory } from '@/components/ContractSignatureHistory';
 import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { StatusBadge } from '@/components/StatusBadge';
@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { currency } from '@/lib/format';
-import { offerFeature, useEntitlements } from '@/lib/entitlements';
+import { useFollowupFrozen } from '@/lib/entitlements';
 import { followupBalance, isStandaloneCharge, useCanChargePix } from '@/lib/payments';
 import { usePermissions } from '@/lib/permissions';
 import { useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
@@ -19,11 +19,11 @@ const offerLabel = { procedure: 'Avulso', combo: 'Combo', plan: 'Plano', event: 
 
 // Acompanhamento do paciente: cabeçalho com estado, itens com progresso,
 // contratos exigidos e uma seção de ações fácil de achar.
-export function FollowupCard({ followup, patientId }: { followup: Followup; patientId: string }) {
+// `startExpanded`: abre mesmo encerrado, quando a pessoa veio pelo atalho de um contrato dele.
+export function FollowupCard({ followup, patientId, startExpanded = false }: { followup: Followup; patientId: string; startExpanded?: boolean }) {
   const expired = !!followup.validUntil && new Date(followup.validUntil) < new Date();
   const cancelItem = useCancelFollowupItem();
   const cancelFollowup = useCancelFollowup();
-  const { has } = useEntitlements();
   // Registrar, retirar item e cancelar são de quem atende; a recepção só acompanha.
   const canAct = usePermissions().can('clinical');
   const [cancelOpen, setCancelOpen] = useState(false), [charging, setCharging] = useState(false);
@@ -33,15 +33,15 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
   const open = followup.status !== 'completed' && followup.status !== 'cancelled';
   // Accordion começa aberto só para acompanhamentos em andamento; os
   // encerrados (cancelados/concluídos) nascem fechados para não poluir a ficha.
-  const [expanded, setExpanded] = useState(open);
+  const [expanded, setExpanded] = useState(open || startExpanded);
+  const wasOpen = useRef(open);
   useEffect(() => {
-    if (!open) setExpanded(false);
+    if (wasOpen.current && !open) setExpanded(false);
+    wasOpen.current = open;
   }, [open]);
   // O backend só aceita atendimento em acompanhamento ativo; fora disso o
   // botão aparece bloqueado em vez de um link que quebraria no servidor.
-  const offerRequires = offerFeature(followup.offerType);
-  // `has` nega enquanto a assinatura carrega ou falha, então o card congela até a resposta.
-  const premiumFrozen = offerRequires !== null && (!has('appointments.followup_sessions') || !has(offerRequires));
+  const premiumFrozen = useFollowupFrozen()(followup.offerType);
   const requiredPlan = followup.offerType === 'event' ? 'Pró' : 'Standard';
   const frozenTitle = followup.offerType === 'event' ? 'Acompanhamento congelado: disponível no Pró.' : 'Acompanhamento congelado no plano Free.';
   const canRegister = open && followup.status === 'active' && !premiumFrozen;
@@ -113,7 +113,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
         return (
           <div className="procedure-row" key={item.id}>
             <span className="procedure-info grid gap-1">
-              <span>{item.procedureName}{item.comboName ? ` · ${item.comboName}` : ''}</span>
+              <span className="text-sm font-semibold">{item.procedureName}{item.comboName ? ` · ${item.comboName}` : ''}</span>
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="h-1.5 w-40 max-w-full overflow-hidden rounded-full bg-accent"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, (item.sessionsPerformed / item.sessionsTotal) * 100)}%` }} /></span>
                 {item.sessionsPerformed} de {item.sessionsTotal} {sessionsLabel}
@@ -173,7 +173,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
       {visibleContracts.length > 0 && (
         <ul className="followup-contracts" aria-label={`Contratos de ${followup.offerName}`}>
           {visibleContracts.map((contract, index) => (
-            <li key={contract.id ?? index} id={contract.id ? `followup-contract-${contract.id}` : undefined} className="followup-contract scroll-mt-24">
+            <li key={contract.id ?? index} id={contract.id ? `followup-contract-${contract.id}` : undefined} className="followup-contract scroll-mt-56">
               {contract.id
                 ? <ContractSignatureHistory followupContractId={contract.id} title={contract.title ?? 'Contrato'} signedAt={contract.signedAt} status={contract.status} reprocessable={reprocessableContracts.some((item) => item.id === contract.id)} frozen={premiumFrozen} />
                 : <ContractRow title={contract.title ?? 'Contrato'} state={contract.signedAt ? 'Assinado pelo paciente' : 'Assinatura pendente'} tone="neutral" />}

@@ -180,6 +180,7 @@ function AppLayout() {
   const allowed = matches.every(({ staticData }) => staticData.access === undefined || can(staticData.access));
   const dockNavigation = mobileShortcuts.flatMap((path) => navigation.filter(({ to, access }) => to === path && can(access) && (to !== '/oportunidades' || has('crm.pipeline')))).slice(0, MOBILE_SHORTCUTS_LIMIT);
   const isSigning = pathname.includes('/assinar');
+  const ownHeader = matches.some(({ staticData }) => staticData.ownHeader);
 
   async function chooseInitialPassword(choice: 'accepted' | 'declined') {
     await initialPasswordChoice.mutateAsync(choice);
@@ -200,7 +201,7 @@ function AppLayout() {
             </div>
           </header>
           <div className="content-wrap">
-            {!(isSigning && allowed) && <section className="welcome-row">
+            {!(isSigning && allowed) && !ownHeader && <section className="welcome-row">
               <div>
                 <h1>{current.title}</h1>
                 <p className={path === '/' ? 'welcome-subtitle home-date' : 'welcome-subtitle'}>{subtitle}</p>

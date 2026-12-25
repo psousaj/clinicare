@@ -1,0 +1,162 @@
+import '@testing-library/jest-dom/vitest';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ClinicRole } from '@/lib/permissions';
+import { renderAt, reply, stubSession, type Routes } from '@/test-session';
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+/** O que a API recusa (403) a cada papel: nenhuma aba pode pedir. */
+const denied: Record<ClinicRole, RegExp[]> = {
+  admin: [],
+  professional: [/ \/api\/team/, / \/api\/payments/],
+  reception: [/^GET \/api\/patients\/[^/]+\/(history|relationship|export)$/, / \/api\/attendances/, / \/api\/signature-/, /anamnes/, /followup-contracts/, / \/api\/team/],
+};
+const patient = { id: 'p1', fullName: 'Marina Alves', phone: '(88) 99999-0000', email: 'marina@example.com', birthDate: '1990-01-01', cpf: '12345678901', createdAt: '2026-09-29T10:00:00Z' };
+const items = [{ id: 'i1', procedureId: 'pr1', procedureName: 'Peeling', sessionsTotal: 3, sessionsPerformed: 1 }];
+const plan = { id: 'f1', patientId: 'p1', offerType: 'plan', offerId: 'o1', offerName: 'Plano Pele', status: 'active', blocked: false, priceCents: 50000, createdAt: '2026-09-29T10:00:00Z', items, contracts: [], anamneses: [] };
+const charge = { ...plan, id: 'c1', offerType: 'procedure', offerName: 'Limpeza de pele', status: 'completed', completedAt: '2026-12-20T15:00:00Z', priceCents: 15000, items: [{ ...items[0], id: 'i2', procedureName: 'Limpeza de pele', sessionsTotal: 1 }] };
+const attendance = (id: string, title: string) => ({ type: 'attendance', at: '2026-12-20T15:00:00Z', title, details: { id, status: 'performed', standalone: false, photos: [] } });
+const history = (events: unknown[] = [attendance('a1', 'Peeling realizado')]) => ({ patient: { ...patient, notes: 'Pele sensível' }, events, pending: [] });
+
+function open(role: ClinicRole, search = '', routes: Routes = {}) {
+  const followups = [plan, charge].map((followup) => role === 'professional' ? followup : { ...followup, payments: [{ id: `pay-${followup.id}`, amountCents: 5000, method: 'pix', installments: 1, receivedAt: '2026-12-21T15:00:00Z' }] });
+  const session = stubSession(role, {
+    'GET /api/patients': () => [patient], 'GET /api/patients/p1': () => patient, 'GET /api/patients/p1/history': () => history(), 'GET /api/followups': () => followups, ...routes,
+  }, denied[role]);
+  return { ...session, user: userEvent.setup(), router: renderAt(`/pacientes/p1${search}`) };
+}
+const tabs = async () => (await screen.findAllByRole('tab')).map((tab) => tab.textContent);
+const activeTab = () => screen.getByRole('tab', { selected: true });
+const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+describe('abas da ficha por papel', () => {
+  it.each([
+    ['admin', ['Resumo', 'Atendimentos', 'Acompanhamentos', 'Financeiro', 'Cadastro']],
+    ['professional', ['Resumo', 'Atendimentos', 'Acompanhamentos', 'Cadastro']],
+    ['reception', ['Resumo', 'Acompanhamentos', 'Financeiro', 'Cadastro']],
+  ] as const)('%s vê só as suas e abre cada uma sem nenhuma consulta recusada', async (role, expected) => {
+    const { user, refused, called, router } = open(role);
+    expect(await tabs()).toEqual(expected);
+    const heading: Record<string, string> = { Resumo: 'Agendamentos em aberto', Atendimentos: 'Atendimentos realizados', Acompanhamentos: 'Acompanhamentos', Financeiro: 'Combos, planos e eventos', Cadastro: 'Dados cadastrais' };
+    for (const name of expected) {
+      await user.click(screen.getByRole('tab', { name }));
+      expect(await within(screen.getByRole('tabpanel', { name })).findByRole('heading', { name: heading[name]!, level: 2 })).toBeInTheDocument();
+      expect(router.state.location.search).toEqual(name === 'Resumo' ? {} : { aba: name.toLowerCase() });
+      await settled();
+      if (role === 'professional') expect(document.body).not.toHaveTextContent(/Falta receber|Já recebido|Registrar pagamento/);
+      if (role === 'reception') expect(document.body).not.toHaveTextContent(/Pele sensível|Registrar atendimento|Novo acompanhamento/);
+    }
+    expect(refused).toEqual([]);
+    // A recepção lê o cadastro pela rota sem histórico; quem atende, só pelo histórico.
+    expect([called('GET', '/api/patients/p1').length > 0, called('GET', '/api/patients/p1/history').length > 0]).toEqual(role === 'reception' ? [true, false] : [false, true]);
+  });
+
+  it.each([
+    ['admin', '?aba=nao-existe'], ['admin', '?aba=123'], ['admin', '?aba='], ['admin', '?aba=prontuario'], ['professional', '?aba=financeiro'], ['reception', '?aba=atendimentos'],
+  ] as const)('%s em %s cai em Resumo, sem montar a aba pedida', async (role, search) => {
+    const { refused } = open(role, search);
+    expect(await screen.findByRole('heading', { name: 'Agendamentos em aberto' })).toBeInTheDocument();
+    expect(activeTab()).toHaveTextContent('Resumo');
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
+    await settled();
+    expect(refused).toEqual([]);
+  });
+
+  it('setas, Home e End trocam de aba, e voltar devolve a anterior', async () => {
+    const { user, router } = open('admin', '?aba=financeiro');
+    await screen.findByRole('heading', { name: 'Combos, planos e eventos' });
+    await user.click(activeTab());
+    await user.keyboard('{ArrowRight}');
+    await waitFor(() => expect(activeTab()).toHaveTextContent('Cadastro'));
+    expect(activeTab()).toHaveFocus();
+    await user.keyboard('{Home}');
+    await waitFor(() => expect(activeTab()).toHaveTextContent('Resumo'));
+    await user.keyboard('{End}');
+    await waitFor(() => expect(router.state.location.search).toEqual({ aba: 'cadastro' }));
+    router.history.back();
+    await waitFor(() => expect(activeTab()).toHaveTextContent('Resumo'));
+  });
+});
+
+describe('topo da ficha', () => {
+  it.each([
+    ['admin', ['Agendar', 'Registrar atendimento'], ['Atendimento avulso', 'Novo acompanhamento', 'Relacionamento', 'Editar paciente', 'Exportar dados (LGPD)']],
+    ['professional', ['Agendar', 'Registrar atendimento'], ['Atendimento avulso', 'Novo acompanhamento', 'Relacionamento', 'Editar paciente']],
+    ['reception', ['Agendar'], ['Editar paciente']],
+  ] as const)('%s tem as ações do papel, com nome e contato à vista', async (role, actions, more) => {
+    const { user } = open(role, '?aba=cadastro');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Marina Alves' })).toBeInTheDocument();
+    const header = within(screen.getByRole('heading', { level: 1 }).closest('header')!);
+    expect(header.getByText(/^\d+ anos$/)).toBeInTheDocument();
+    expect(header.getByRole('link', { name: patient.phone })).toHaveAttribute('href', 'tel:88999990000');
+    expect(header.getByRole('link', { name: patient.email })).toHaveAttribute('href', 'mailto:marina@example.com');
+    expect(header.getAllByRole('button').map((button) => button.textContent!.trim())).toEqual([...actions, 'Mais']);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Mais ações' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Mais ações' }));
+    await waitFor(() => expect(screen.getAllByRole('menuitem').map((item) => item.textContent!.trim())).toEqual(more));
+  });
+
+  it('registrar atendimento oferece primeiro a sessão contratada, e o avulso à parte', async () => {
+    const { user } = open('admin', '', { 'GET /api/followups': () => [plan, { ...plan, id: 'f2', offerName: 'Plano Corpo', status: 'idle', items: [{ ...items[0], id: 'i9' }] }] });
+    await user.click(await screen.findByRole('button', { name: 'Registrar atendimento' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Registrar atendimento' }));
+    expect(await dialog.findByRole('link', { name: /Peeling.*Plano Pele · 1 de 3/ })).toHaveAttribute('href', '/pacientes/p1/novo-atendimento/i1');
+    expect(dialog.getAllByRole('link')).toHaveLength(1);
+    expect(dialog.getByText(/Ainda sem sessões liberadas: Plano Corpo/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: /Atendimento avulso/ }));
+    expect(await screen.findByLabelText('Procedimento')).toBeInTheDocument();
+  });
+
+  it('sem sessão contratada, registrar atendimento vai direto ao avulso', async () => {
+    const { user, called } = open('professional', '', { 'GET /api/followups': () => [] });
+    await waitFor(() => expect(called('GET', '/api/followups')).not.toHaveLength(0));
+    await user.click(await screen.findByRole('button', { name: 'Registrar atendimento' }));
+    expect(await screen.findByLabelText('Procedimento')).toBeInTheDocument();
+  });
+});
+
+describe('conteúdo das abas', () => {
+  it('atendimentos são uma lista só, com o resto em "Ver mais"', async () => {
+    const { user } = open('admin', '?aba=atendimentos', { 'GET /api/patients/p1/history': () => history(Array.from({ length: 12 }, (_, index) => attendance(`a${index}`, `Sessão ${index} realizado`))) });
+    const list = within(await screen.findByRole('region', { name: 'Atendimentos realizados' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(10);
+    await user.click(list.getByRole('button', { name: 'Ver mais 2 atendimentos' }));
+    expect(list.getAllByRole('listitem')).toHaveLength(12);
+    expect(list.getByRole('link', { name: 'Sessão 11' })).toHaveAttribute('href', '/pacientes/p1/atendimentos/a11');
+    expect(screen.queryByRole('heading', { name: 'Fotos por sessão' })).not.toBeInTheDocument();
+  });
+
+  it('o financeiro soma o saldo do paciente e deixa receber ali', async () => {
+    open('reception', '?aba=financeiro');
+    // R$ 650,00 contratados, R$ 50,00 pagos em cada cobrança.
+    expect((await screen.findByText('Já recebido')).closest('dl')).toHaveTextContent(/Falta receberR\$\s550,00Já recebidoR\$\s100,00/);
+    expect(screen.getAllByRole('button', { name: 'Registrar pagamento' })).toHaveLength(2);
+  });
+
+  it('a recepção vê o cadastro com o aviso de observações, sem o texto', async () => {
+    open('reception', '?aba=cadastro');
+    expect(await screen.findByText('123.456.789-01')).toBeInTheDocument();
+    expect(screen.queryByText('Observações')).not.toBeInTheDocument();
+    cleanup();
+    open('professional', '?aba=cadastro');
+    expect(await screen.findByText('Pele sensível')).toBeInTheDocument();
+  });
+
+  it('cada aba vazia diz o que fazer', async () => {
+    const { user } = open('admin', '', { 'GET /api/patients/p1/history': () => history([]), 'GET /api/followups': () => [] });
+    expect(await screen.findByText('Nenhum agendamento em aberto.')).toBeInTheDocument();
+    for (const [name, text] of [['Atendimentos', /Nenhum atendimento registrado/], ['Acompanhamentos', /Inicie um acompanhamento/], ['Financeiro', /Nada para receber/]] as const) {
+      await user.click(screen.getByRole('tab', { name }));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    }
+  });
+
+  it('paciente que não existe mostra o erro e mantém a volta para a lista', async () => {
+    open('admin', '', { 'GET /api/patients/p1/history': () => reply(404, { error: 'Paciente não encontrado.' }) });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Agendar' })).toBeDisabled();
+    expect(screen.getAllByRole('link', { name: 'Pacientes' }).length).toBeGreaterThan(0);
+  });
+});

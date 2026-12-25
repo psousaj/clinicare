@@ -22,7 +22,8 @@ describe('Exportar dados (LGPD)', () => {
     const { calls } = stubSession('admin', routes);
     const user = userEvent.setup();
     renderAt('/pacientes/p1');
-    await user.click(await screen.findByRole('button', { name: 'Exportar dados (LGPD)' }));
+    await user.click(await screen.findByRole('button', { name: 'Mais ações' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Exportar dados (LGPD)' }));
     const dialog = await screen.findByRole('dialog', { name: 'Exportar dados de Marina Alves' });
     expect(within(dialog).getByRole('note')).toHaveTextContent('Contém dados de saúde');
     expect(screen.queryByTitle('Exportação dos dados')).not.toBeInTheDocument();
@@ -34,13 +35,18 @@ describe('Exportar dados (LGPD)', () => {
     // Fechar o diálogo não pode cancelar o download em andamento.
     await user.click(within(dialog).getByRole('button', { name: 'Fechar' }));
     expect(frame()).toBeInTheDocument();
+    // Nem trocar de aba.
+    await user.click(screen.getByRole('tab', { name: 'Cadastro' }));
+    expect(await screen.findByRole('heading', { name: 'Dados cadastrais' })).toBeInTheDocument();
+    expect(frame()).toBeInTheDocument();
   });
 
   it('mostra o motivo quando a API recusa', async () => {
     stubSession('admin', routes);
     const user = userEvent.setup();
     renderAt('/pacientes/p1');
-    await user.click(await screen.findByRole('button', { name: 'Exportar dados (LGPD)' }));
+    await user.click(await screen.findByRole('button', { name: 'Mais ações' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Exportar dados (LGPD)' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: 'Baixar arquivo' }));
     answer(JSON.stringify({ error: 'Não foi possível ler um dado protegido deste paciente. A exportação não foi gerada.' }));
@@ -52,8 +58,12 @@ describe('Exportar dados (LGPD)', () => {
 
   it.each(['professional', 'reception'] as const)('%s não vê a exportação', async (role) => {
     stubSession(role, routes);
-    renderAt('/pacientes/p1');
-    expect(await screen.findByRole('heading', { name: 'Marina Alves' })).toBeInTheDocument();
+    const user = userEvent.setup();
+    renderAt('/pacientes/p1?aba=cadastro');
+    expect(await screen.findByRole('heading', { name: 'Dados cadastrais' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Exportar dados/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mais ações' }));
+    expect(await screen.findByRole('menuitem', { name: 'Editar paciente' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Exportar dados/ })).not.toBeInTheDocument();
   });
 });
