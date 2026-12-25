@@ -20,9 +20,9 @@ import { materializeFollowup, resolveAppliedContracts, resolveOffer, type Offer 
 import { saveInstallments } from './installment-store';
 import { isUuid, requireActivePatient } from './patients';
 import { createPayment, PAYMENT_METHODS, type PaymentMethod } from './payments';
-import { memberNames, requireAttendingMember } from './professionals';
+import { findProfessionalProfile, memberNames, requireAttendingMember } from './professionals';
 import { isExpired } from './quote-reads';
-import { followupSchedule, quoteAmounts, quoteInvalid, requireOffer, requireValidUntil, type OfferInput, type PaymentPlan } from './quote-rules';
+import { catalogDay, followupSchedule, quoteAmounts, quoteInvalid, requireOffer, requireValidUntil, type OfferInput, type PaymentPlan } from './quote-rules';
 import { itemShares } from './session-values';
 
 type Database = ReturnType<typeof getDatabase>;
@@ -97,19 +97,29 @@ async function requireQuoteEntitlements(tenantId: string, kind: QuoteKind) {
 
 // Catálogo
 
-type Resolved = { kind: QuoteKind; offerId: string | null; planVersionId: string | null; subtotalCents: number; snapshot: QuoteSnapshot };
+type Resolved = {
+  kind: QuoteKind; offerId: string | null; planVersionId: string | null; subtotalCents: number; snapshot: QuoteSnapshot;
+  /** Algum contrato da oferta é gerado a partir de DOCX, o que pede o perfil de quem atende. */
+  needsProfile: boolean;
+};
 
 const offerName = (names: string[]) => {
   const all = names.join(', ');
   return all.length <= NAME_MAX ? all : `${names[0]!.slice(0, NAME_MAX - 20)} e mais ${names.length - 1}`;
 };
 
-async function resolveCatalog(tx: Transaction, tenantId: string, input: OfferInput): Promise<Resolved> {
+async function resolveCatalog(tx: Transaction, tenantId: string, input: OfferInput, today: string): Promise<Resolved> {
   if (input.kind !== 'procedures') {
     const offer = await resolveOffer(tenantId, input.kind, input.offerId, tx);
+    if (input.kind === 'combo') {
+      // Só o orçamento confere a vigência; criar o acompanhamento direto segue como era.
+      const { validFrom, validUntil } = offer.snapshot.payload as { validFrom: Date | null; validUntil: Date | null };
+      if ((validFrom && catalogDay(validFrom) > today) || (validUntil && catalogDay(validUntil) < today)) throw quoteInvalid('Este combo está fora da vigência.');
+    }
     const version = (offer.snapshot.payload as { version?: { validityDays?: number | null } }).version;
     return {
       kind: input.kind, offerId: input.offerId, planVersionId: offer.planVersionId, subtotalCents: offer.priceCents,
+      needsProfile: offer.contracts.some((contract) => contract.sourceDocxObjectKey),
       snapshot: {
         name: offer.name, requireNewAnamnesis: offer.requireNewAnamnesis, items: offer.items,
         validityDays: input.kind === 'plan' ? version?.validityDays ?? null : null,
@@ -131,7 +141,7 @@ async function resolveCatalog(tx: Transaction, tenantId: string, input: OfferInp
     };
   });
   return {
-    kind: 'procedures', offerId: null, planVersionId: null,
+    kind: 'procedures', offerId: null, planVersionId: null, needsProfile: false,
     subtotalCents: items.reduce((sum, item) => sum + item.priceCents * item.sessionsTotal, 0),
     snapshot: {
       name: offerName(items.map((item) => item.procedureName)), requireNewAnamnesis: false, validityDays: null, validUntil: null, items,
@@ -148,22 +158,30 @@ const contentOf = ({ subtotalCents, planVersionId, snapshot }: Pick<Resolved, 's
   snapshot.items.map((item) => JSON.stringify([item.procedureId, item.procedureName, item.sessionsTotal, item.priceCents, item.durationMinutes, item.comboId ?? null])).sort(),
 ]);
 
+/** A abertura gera os contratos em nome de quem atende: a recusa diz de quem é o perfil que falta. */
+async function requireProfileOf(tx: Transaction, tenantId: string, userId: string) {
+  if (await findProfessionalProfile(tx, tenantId, userId)) return;
+  const name = (await memberNames(tx, [userId])).get(userId) || 'quem vai atender';
+  throw conflict(`Falta o perfil profissional de ${name}, pedido pelo contrato desta oferta. Essa pessoa precisa completá-lo em Configurações.`, 'PROFESSIONAL_PROFILE_REQUIRED');
+}
+
 /** O que o rascunho grava, a partir do corpo e do catálogo de agora. */
 async function draftContent(tx: Transaction, tenantId: string, input: Record<string, unknown>, offer: OfferInput, today: string) {
-  const resolved = await resolveCatalog(tx, tenantId, offer).catch((error) => {
+  const resolved = await resolveCatalog(tx, tenantId, offer, today).catch((error) => {
     // O catálogo recusa com 400 sem código (oferta incompleta): aqui é orçamento inválido.
     if (statusOf(error) === 400 && !(error as { code?: string }).code) throw quoteInvalid((error as Error).message);
     throw error;
   });
   const message = input.message ?? null;
   if (message !== null && (typeof message !== 'string' || message.trim().length > MESSAGE_MAX)) throw quoteInvalid(`A mensagem aceita até ${MESSAGE_MAX} caracteres.`);
-  const amounts = quoteAmounts(resolved.subtotalCents, input, today);
+  const validUntil = requireValidUntil(input.validUntil, today);
+  const amounts = quoteAmounts(resolved.subtotalCents, input, validUntil);
   const professionalUserId = await requireAttendingMember(tx, tenantId, input.professionalUserId);
   return {
     message: typeof message === 'string' ? message.trim() || null : null,
     values: {
       offerKind: resolved.kind, offerId: resolved.offerId, planVersionId: resolved.planVersionId, offerSnapshot: resolved.snapshot,
-      subtotalCents: resolved.subtotalCents, ...amounts, validUntil: requireValidUntil(input.validUntil, today), professionalUserId,
+      subtotalCents: resolved.subtotalCents, ...amounts, validUntil, professionalUserId,
     },
   };
 }
@@ -343,19 +361,22 @@ export async function sendQuote(actor: ClinicSession, quoteId: string, now = new
         .where(and(eq(quotes.tenantId, tenantId), eq(quotes.opportunityId, quote.opportunityId), eq(quotes.status, 'sent')));
       if (other) throw conflict('Já há um orçamento enviado nesta oportunidade. Cancele o anterior antes.', 'QUOTE_ALREADY_SENT');
       const { firstDueOn } = planOf(quote);
-      if (firstDueOn !== null && firstDueOn < today) throw quoteInvalid('A primeira parcela já venceu. Altere a data antes de enviar.');
+      // Rascunho gravado antes da regra, ou com a data que passou.
+      if (firstDueOn !== null && firstDueOn < quote.validUntil) throw quoteInvalid('A primeira parcela vence antes da validade do orçamento. Altere a data antes de enviar.');
       const kind = quote.offerKind as QuoteKind;
       await requireQuoteEntitlements(tenantId, kind);
       const input: OfferInput = kind === 'procedures'
         ? { kind, items: snapshotOf(quote).items.map((item) => ({ procedureId: item.procedureId, sessions: item.sessionsTotal })) }
         : { kind, offerId: quote.offerId! };
-      const fresh = await resolveCatalog(tx, tenantId, input).catch((error) => {
+      const fresh = await resolveCatalog(tx, tenantId, input, today).catch((error) => {
         if (statusOf(error) === 400 || statusOf(error) === 404) throw conflict(`A oferta deste orçamento não está mais disponível: ${(error as Error).message}`, 'QUOTE_OFFER_UNAVAILABLE');
         throw error;
       });
       const saved = { subtotalCents: quote.subtotalCents, planVersionId: quote.planVersionId, snapshot: snapshotOf(quote) };
       if (contentOf(fresh) !== contentOf(saved)) throw conflict('O catálogo mudou depois deste rascunho. Salve o orçamento de novo e confira os valores.', 'QUOTE_CATALOG_CHANGED');
       await requireAttendingMember(tx, tenantId, quote.professionalUserId);
+      // Antes de o paciente ver: sem o perfil, o orçamento aceito não abriria.
+      if (fresh.needsProfile) await requireProfileOf(tx, tenantId, quote.professionalUserId);
       frozen = { offerSnapshot: fresh.snapshot };
     }
     await tx.update(quotes).set({ ...frozen, status: 'sent', tokenHash: hashQuoteToken(token), sentAt: now, updatedAt: now }).where(eq(quotes.id, quote.id));
@@ -368,14 +389,13 @@ export async function sendQuote(actor: ClinicSession, quoteId: string, now = new
 const CANCELLABLE = ['draft', 'sent', 'accepted'];
 
 /**
- * Repetir é inofensivo. Aberto, o que se cancela é o acompanhamento. `expectedStatus` é a situação que a pessoa via:
+ * Não pede o plano: quem o perdeu não fica preso a um aceito. Repetir é inofensivo. Aberto, o que se cancela é o acompanhamento. `expectedStatus` é a situação que a pessoa via:
  * se mudou, nada é cancelado (o aceite pode ter chegado nesse meio tempo).
  */
 export async function cancelQuote(actor: ClinicSession, quoteId: string, body?: unknown, now = new Date()) {
   const { tenantId, userId } = actor;
   const { expectedStatus } = body === null || body === undefined ? {} : asRecord(body);
   if (expectedStatus !== undefined && !CANCELLABLE.includes(expectedStatus as string)) throw quoteInvalid('Situação esperada inválida.');
-  await requireEntitlement(tenantId, 'sales.quotes');
   return getDatabase().transaction(async (tx) => {
     const { quote, patient } = await lockQuote(tx, tenantId, quoteId);
     assertActive(patient);
@@ -438,6 +458,7 @@ export async function openQuote(actor: ClinicSession, quoteId: string, body: unk
         .where(and(eq(planVersionContracts.tenantId, tenantId), eq(planVersionContracts.planVersionId, quote.planVersionId!)))
         .orderBy(asc(planVersionContracts.contractId)), tx)
       : [];
+    if (contracts.some((contract) => contract.sourceDocxObjectKey)) await requireProfileOf(tx, tenantId, quote.professionalUserId);
     const offer: Offer = {
       name: snapshot.name, priceCents: quote.totalCents, planVersionId: quote.planVersionId, requireNewAnamnesis: snapshot.requireNewAnamnesis,
       validUntil: snapshot.validityDays ? new Date(now.getTime() + snapshot.validityDays * 86_400_000) : snapshot.validUntil ? new Date(snapshot.validUntil) : null,

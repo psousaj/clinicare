@@ -95,6 +95,12 @@ Portas do host configuráveis com `POSTGRES_PORT` e `MINISTACK_PORT`. O `docker-
 
 Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.ts` é gerado pelo plugin do router e deve ser versionado; novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção o contêiner tem duas portas internas: `WEB_PORT` (front, padrão `5173`) e `API_PORT` (API, padrão `3000`, não publicada). O front repassa `/api` e `/public` para a API, e `APP_PORT` (padrão `5173`) é a porta externa, publicada no host, que bate na `WEB_PORT`.
 
+## Limpeza de arquivos no storage
+
+O que sobra no storage (envio de anexo abandonado, cópia de PDF sem documento, exclusão que o storage recusou) fica na tabela `document_cleanup_jobs`. A própria API processa a fila, sem cron: a primeira rodada 30 s depois de subir e as seguintes a cada 15 minutos, sem sobrepor rodadas. Várias instâncias podem rodar juntas, porque cada trabalho é reservado por um só `update`. A falha numa clínica não para as outras, e o log `document_cleanup.round_failed` traz só as contagens; a mensagem de cada falha fica em `last_error`, na própria linha, que é tentada de novo.
+
+Na primeira subida com esta rotina, a fila acumulada é processada de uma vez, dez objetos por vez.
+
 ## Estrutura do monorepo
 
 Monorepo com [Bun workspaces](https://bun.sh/docs/install/workspaces) + [Turborepo](https://turbo.build) (`turbo.json`):

@@ -105,7 +105,7 @@ export function OpportunityDetails({ id, card, onMove, onClose, onCloseAutoFocus
             <ConfirmDialog
               title={`Excluir a oportunidade de ${opportunity.name}?`} confirmLabel="Excluir" pendingLabel="Excluindo…" destructive pending={remove.isPending} onClose={close}
               onConfirm={() => remove.mutate(id, { onSuccess: onClose })}
-            >Ela sai do quadro e das somas, e não dá para trazer de volta.{opportunity.patient ? ' O cadastro do paciente continua como está.' : ' Se a pessoa só desistiu, mova para Perdido.'}</ConfirmDialog>
+            >Ela sai do quadro e das somas, e não dá para trazer de volta. Orçamentos não aceitos são cancelados junto.{opportunity.patient ? ' O cadastro do paciente continua como está.' : ' Se a pessoa só desistiu, mova para Perdido.'}</ConfirmDialog>
           )}
         </>}
       </SheetContent>

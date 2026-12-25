@@ -109,6 +109,33 @@ describe('montar', () => {
     await waitFor(() => expect(called('POST', '/api/quotes')[0]?.body).toMatchObject({ depositCents: 15_000, installments: { count: 0, firstDueOn: null }, professionalUserId: 'u2' }));
   });
 
+  it('a primeira parcela não vence antes da validade', async () => {
+    const { called, user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Novo orçamento' }));
+    const form = await dialog('Novo orçamento');
+    await user.selectOptions(await form.findByLabelText('Procedimento'), 'pr1');
+    await user.click(form.getByRole('button', { name: /^Condições/ }));
+    // Sem ninguém mexer, a data acompanha a validade.
+    fireEvent.change(form.getByLabelText('Orçamento vale até', { selector: 'input' }), { target: { value: dayAfter(today, 25) } });
+    expect(form.getByLabelText('Pagar até')).toHaveValue(dayAfter(today, 25));
+    expect(form.getByLabelText('Pagar até')).toHaveAttribute('min', dayAfter(today, 25));
+    fireEvent.change(form.getByLabelText('Pagar até'), { target: { value: dayAfter(today, 24) } });
+    await user.click(form.getByRole('button', { name: 'Salvar e ver prévia' }));
+    expect(form.getByLabelText('Pagar até')).toHaveAccessibleDescription('Escolha o último dia da validade ou uma data depois dele.');
+    expect(called('POST', '/api/quotes')).toHaveLength(0);
+  });
+
+  it('no rascunho com a data padrão, ela continua acompanhando a validade', async () => {
+    const { user } = open({ quotes: [quote()], routes: { 'POST /api/quotes/q1/send': () => reply(409, { error: 'O catálogo mudou.', code: 'QUOTE_CATALOG_CHANGED' }) } });
+    await user.click(await screen.findByRole('button', { name: 'Conferir e enviar' }));
+    await user.click((await dialog('Orçamento nº 12')).getByRole('button', { name: 'Gerar link' }));
+    const form = await dialog('Editar orçamento');
+    await form.findByLabelText('Sessões de Peeling');
+    await user.click(form.getByRole('button', { name: /^Condições/ }));
+    fireEvent.change(form.getByLabelText('Orçamento vale até', { selector: 'input' }), { target: { value: dayAfter(today, 25) } });
+    expect(form.getByLabelText('Pagar até')).toHaveValue(dayAfter(today, 25));
+  });
+
   it('diz o que falta, abre as condições com erro e não envia', async () => {
     const { called, user } = open({ routes: { 'GET /api/professionals': () => [{ id: 'u8', name: 'Ana' }, { id: 'u9', name: 'Rui' }] } });
     await user.click(await screen.findByRole('button', { name: 'Novo orçamento' }));
@@ -250,6 +277,7 @@ describe('quem pode', () => {
     const { user, called } = open({ role: 'admin', path: '/pacientes/p1?aba=orcamentos', quotes: [sent()], routes: { 'GET /api/saas/subscription': () => subscriptionFor('standard') } });
     expect(await screen.findByText(/Enviado em/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Enviar de novo' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancelar orçamento' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ver orçamento' }));
     await user.click((await dialog('Orçamento nº 12')).getByRole('button', { name: 'Fechar' }));
     await user.click(screen.getByRole('button', { name: 'Novo orçamento' }));

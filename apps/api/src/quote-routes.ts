@@ -1,6 +1,6 @@
 /**
  * Rotas do orçamento (spec 2.1 B). As da equipe são de `crm` (administrador e recepção) e do plano com
- * `sales.quotes`, menos a lista, que continua legível sem ele. As públicas vão pelo token do link.
+ * `sales.quotes`, menos a lista e o cancelamento, que continuam sem ele. As públicas vão pelo token do link.
  */
 import { and, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
@@ -59,7 +59,7 @@ quoteRoutes.get('/public/quotes/:token/logo', publicLimit, async (c) => clinicLo
 quoteRoutes.post('/public/quotes/:token/accept', publicLimit, limit, async (c) => {
   c.header('cache-control', 'no-store');
   const body = await json(c.req);
-  return c.json(await acceptQuote(c.req.param('token'), body, requireConsent(body), {
+  return c.json(await acceptQuote(c.req.param('token'), body, requireConsent(body, { current: true }), {
     ip: observedClientIp(c.req.raw) ?? null, userAgent: c.req.header('user-agent') ?? null,
   }));
 });

@@ -261,7 +261,7 @@ async function documentOwnsCleanupKeys(tenantId: string, documentId: string, obj
   return objectKeys.every((objectKey) => ownedKeys.has(objectKey));
 }
 
-/** Runs one durable cleanup job. Invoke this from an operational worker/cron. */
+/** Runs one durable cleanup job. O agendamento está em `document-cleanup.ts`. */
 export async function retryDocumentCleanupJob(tenantId: string, jobId: string): Promise<CleanupResult> {
   const job = await claimCleanupJob(tenantId, jobId);
   if (!job) return { status: 'processing' };
@@ -281,12 +281,19 @@ export async function retryDocumentCleanupJob(tenantId: string, jobId: string): 
 
 async function reconcileReservedCleanupJobs(tenantId: string) {
   const jobs = await getDatabase().select().from(documentCleanupJobs).where(and(eq(documentCleanupJobs.tenantId, tenantId), eq(documentCleanupJobs.status, 'reserved'), sql`${documentCleanupJobs.reservationExpiresAt} is not null and ${documentCleanupJobs.reservationExpiresAt} < now()`));
-  return Promise.all(jobs.map(async (job) => { await releaseReservedCleanupJob(tenantId, job.id); return retryDocumentCleanupJob(tenantId, job.id); }));
+  return inBatches(jobs, async (job) => { await releaseReservedCleanupJob(tenantId, job.id); return retryDocumentCleanupJob(tenantId, job.id); });
+}
+
+/** A fila pode ter acumulado: poucos por vez, para não tomar o pool de conexões da API. */
+async function inBatches<T, R>(items: T[], task: (item: T) => Promise<R>) {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += 10) results.push(...await Promise.all(items.slice(start, start + 10).map(task)));
+  return results;
 }
 
 export async function retryDocumentCleanupJobs(tenantId: string) {
   const jobs = await getDatabase().select({ id: documentCleanupJobs.id }).from(documentCleanupJobs).where(and(eq(documentCleanupJobs.tenantId, tenantId), sql`(${documentCleanupJobs.status} in ('pending', 'failed') or (${documentCleanupJobs.status} = 'processing' and ${documentCleanupJobs.claimExpiresAt} < now()))`));
-  const results = await Promise.all(jobs.map((job) => retryDocumentCleanupJob(tenantId, job.id)));
+  const results = await inBatches(jobs, (job) => retryDocumentCleanupJob(tenantId, job.id));
   return results.concat(await reconcileReservedCleanupJobs(tenantId));
 }
 
@@ -341,6 +348,9 @@ export async function materializeAppliedDocumentResult(tenantId: string, followu
   let document;
   try {
     document = await db.transaction(async (tx) => {
+      // A cópia corre fora de transação: o paciente pode ter sido arquivado nesse meio tempo. Ao recusar, o `catch`
+      // abaixo solta a reserva e a fila apaga a cópia.
+      await requireActiveContractOwner(tx, tenantId, followupContractId);
       const id = randomUUID(), revisionId = randomUUID();
       await tx.execute(sql`select set_config('app.constructing_applied_document', 'on', true)`);
       const rowResult = await tx.insert(appliedDocuments).values({ id, tenantId, followupContractId, originalObjectKey: destinationKey, originalHash: lockedContract.renderedPdfHash, originalSize: lockedContract.renderedPdfSize }).returning() as any;
@@ -352,7 +362,9 @@ export async function materializeAppliedDocumentResult(tenantId: string, followu
       // Keep the outbox row through this transaction. If the process dies after
       // this commit, the retry can see that the copied key is now owned and
       // reconcile the job without deleting the document's object.
-      await tx.update(documentCleanupJobs).set({ documentId: id, status: 'pending', reservationExpiresAt: null, updatedAt: new Date() }).where(and(eq(documentCleanupJobs.tenantId, tenantId), eq(documentCleanupJobs.id, jobId), eq(documentCleanupJobs.status, 'reserved')));
+      const [held] = await tx.update(documentCleanupJobs).set({ documentId: id, status: 'pending', reservationExpiresAt: null, updatedAt: new Date() }).where(and(eq(documentCleanupJobs.tenantId, tenantId), eq(documentCleanupJobs.id, jobId), eq(documentCleanupJobs.status, 'reserved'))).returning({ id: documentCleanupJobs.id });
+      // Sem a reserva, a fila já pode ter apagado (ou estar apagando) a cópia: nada pode apontar para ela.
+      if (!held) throw invalid('A reserva de materialização expirou.');
       await tx.execute(sql`select set_config('app.constructing_applied_document', 'off', true)`);
       return documentShape(updated ?? row, revision);
     });

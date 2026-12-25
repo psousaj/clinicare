@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
   attendances, clinicSubscriptions, closeDatabase, documentCleanupJobs, getDatabase, migrateDatabase, patientAttachments, patients, procedures,
 } from '@clinicare/db';
@@ -250,6 +250,26 @@ integration('Anexos e exames com PostgreSQL e storage', () => {
     await retryDocumentCleanupJobs(own.tenantId);
     expect(await exists(sent.key)).toBe(false);
     expect(await call(own.headers(), 'POST', listPath(patient), meta(sent.token))).toMatchObject({ status: 400, body: { code: 'ATTACHMENT_INVALID' } });
+  });
+
+  it('reserva do objeto perdida para a fila: o anexo não é gravado', async () => {
+    const patient = await newPatient(admin, 'Reserva Perdida');
+    const sent = await upload(professional.headers, patient);
+    const send = storageModule.uploadObjectBytes;
+    let objectKey = '';
+    const spy = spyOn(storageModule, 'uploadObjectBytes').mockImplementationOnce(async (...args) => {
+      objectKey = args[0];
+      await send(...args);
+      await db().update(documentCleanupJobs).set({ status: 'pending', reservationExpiresAt: null })
+        .where(and(eq(documentCleanupJobs.tenantId, admin.tenantId), sql`${documentCleanupJobs.objectKeys} ? ${objectKey}`));
+    });
+    try {
+      expect((await call(professional.headers, 'POST', listPath(patient), meta(sent.token))).status).toBe(400);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await storedRows(patient)).toEqual([]);
+    expect(await exists(objectKey)).toBe(false);
   });
 
   it('excluir pede motivo, mantém o registro e apaga o objeto pela fila', async () => {

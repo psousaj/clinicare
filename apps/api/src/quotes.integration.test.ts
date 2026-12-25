@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
-  clinicAuditLog, clinicSubscriptions, closeDatabase, comboItems, combos, contracts, contractVersions, crmOpportunities, crmOpportunityEvents,
+  attendances, clinicAuditLog, clinicSubscriptions, closeDatabase, comboItems, combos, contracts, contractVersions, crmOpportunities, crmOpportunityEvents,
   followupContracts, followupInstallments, followupItems, followups, followupSnapshots, getDatabase, migrateDatabase, patients, payments,
-  planVersionContracts, planVersionItems, planVersions, plans, procedures, quotes, recoveryActions, signatureEvents, signatureParticipants,
+  planVersionContracts, planVersionItems, planVersions, plans, procedures, professionals, quotes, recoveryActions, signatureEvents, signatureParticipants,
   signatureProcesses, signatureTokens,
 } from '@clinicare/db';
-import { LEGAL_VERSION } from '@clinicare/config/legal';
+import { LEGAL_VERSION, LEGAL_VERSIONS } from '@clinicare/config/legal';
 import { app } from './app';
 import type { ClinicSession } from './auth-routes';
 import { civilDateOf } from './civil-date';
@@ -96,7 +96,7 @@ integration('Orçamento online com PostgreSQL', () => {
   afterAll(async () => {
     if (tenantIds.length) {
       for (const table of [
-        quotes, followupInstallments, payments, signatureEvents, signatureTokens, signatureParticipants, signatureProcesses, followupContracts, followupSnapshots, followupItems, followups, recoveryActions,
+        quotes, followupInstallments, payments, attendances, signatureEvents, signatureTokens, signatureParticipants, signatureProcesses, followupContracts, followupSnapshots, followupItems, followups, recoveryActions,
         crmOpportunityEvents, crmOpportunities, planVersionContracts, planVersionItems, planVersions, plans, contractVersions, contracts,
         comboItems, combos, procedures,
       ]) {
@@ -112,7 +112,7 @@ integration('Orçamento online com PostgreSQL', () => {
 
   const draft = (extra: Record<string, unknown> = {}) => ({
     offer: { kind: 'procedures', items: [{ procedureId: laser, sessions: 2 }, { procedureId: peeling, sessions: 2 }] },
-    professionalUserId: professional.userId, validUntil: day(30), installments: { count: 2, firstDueOn: day(10) }, ...extra,
+    professionalUserId: professional.userId, validUntil: day(30), installments: { count: 2, firstDueOn: day(40) }, ...extra,
   });
   const create = (patientId: string, extra: Record<string, unknown> = {}, headers: Headers_ = reception.headers) =>
     ok(headers, 'POST', '/api/quotes', draft({ patientId, ...extra }));
@@ -140,7 +140,7 @@ integration('Orçamento online com PostgreSQL', () => {
         items: [{ name: 'Laser', sessions: 2, unitPriceCents: 10_000, netCents: 18_000 }, { name: 'Peeling', sessions: 2, unitPriceCents: 5_000, netCents: 9_000 }],
       },
       subtotalCents: 30_000, discountCents: 3_000, discountBy: { userId: reception.userId }, totalCents: 27_000, depositCents: 5_000,
-      installments: { count: 2, firstDueOn: day(10), items: [{ dueOn: day(10), amountCents: 11_000 }, {}] },
+      installments: { count: 2, firstDueOn: day(40), items: [{ dueOn: day(40), amountCents: 11_000 }, {}] },
       message: 'Vale até o fim do mês.', acceptance: null, followupId: null, depositRecorded: false, createdBy: { userId: reception.userId },
     });
     expect((await quoteRow(quote.id)).messageCiphertext).not.toContain('Vale');
@@ -202,7 +202,7 @@ integration('Orçamento online com PostgreSQL', () => {
     const card = await ok(reception.headers, 'POST', '/api/crm/opportunities', { name: 'Joana Telefone Silva', phone: '85999990000', origin: 'whatsapp' });
     const laserB = await newProcedure(main.tenantId, 'Laser B', 8_000);
     const offer = { kind: 'procedures', items: [{ procedureId: laserB, sessions: 3 }] };
-    const quote = await ok(reception.headers, 'POST', '/api/quotes', draft({ opportunityId: card.id, offer, installments: { count: 1, firstDueOn: day(5) } }));
+    const quote = await ok(reception.headers, 'POST', '/api/quotes', draft({ opportunityId: card.id, offer, installments: { count: 1, firstDueOn: day(35) } }));
     expect(quote.patientId).toBeNull();
 
     const sent = await send(quote.id);
@@ -226,7 +226,7 @@ integration('Orçamento online com PostgreSQL', () => {
     expect(seen.body).toEqual({
       clinicName: expect.any(String), logoUrl: null, number: quote.number, patientFirstName: 'Joana', status: 'sent', offerName: 'Laser B',
       items: [{ name: 'Laser B', sessions: 3, unitPriceCents: 8_000, totalCents: 24_000 }],
-      subtotalCents: 24_000, discountCents: 0, totalCents: 24_000, depositCents: 0, installments: [{ dueOn: day(5), amountCents: 24_000 }],
+      subtotalCents: 24_000, discountCents: 0, totalCents: 24_000, depositCents: 0, installments: [{ dueOn: day(35), amountCents: 24_000 }],
       validUntil: day(30), message: null, acceptedAt: null, deposit: null, privacyPath: expect.stringContaining(main.tenantId),
     });
     expect(JSON.stringify(seen.body)).not.toMatch(/85999990000|Silva/);
@@ -373,9 +373,169 @@ integration('Orçamento online com PostgreSQL', () => {
     expect(await auditsOf(sale.id, 'quote.cancel')).toHaveLength(1);
   }, 60_000);
 
+  it('a primeira parcela não pode vencer antes da validade, ao salvar nem ao enviar', async () => {
+    const patient = await newPatient(main, 'Olga Prazo Reis');
+    const early = { installments: { count: 1, firstDueOn: day(29) } };
+    const refused = await call(reception.headers, 'POST', '/api/quotes', draft({ patientId: patient, ...early }));
+    expect(refused).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID', error: expect.stringContaining('validade') } });
+    const quote = await create(patient, { installments: { count: 1, firstDueOn: day(30) } });
+    expect(await call(reception.headers, 'PUT', `/api/quotes/${quote.id}`, draft(early))).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID' } });
+    // Rascunho gravado antes da regra: o envio confere de novo.
+    await db().update(quotes).set({ paymentPlan: { count: 1, firstDueOn: day(29), installments: [{ dueOn: day(29), amountCents: 30_000 }] } }).where(eq(quotes.id, quote.id));
+    expect(await call(reception.headers, 'POST', `/api/quotes/${quote.id}/send`)).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID', error: expect.stringContaining('validade') } });
+    expect((await quoteRow(quote.id)).status).toBe('draft');
+  });
+
+  it('excluir o cartão recusa com orçamento aceito e cancela os que não foram', async () => {
+    const remove = (opportunityId: string) => call(reception.headers, 'DELETE', `/api/crm/opportunities/${opportunityId}`);
+    const patient = await newPatient(main, 'Iris Cartão Melo');
+    const sale = await accepted(patient);
+    const unsent = await create(patient, {}, main.headers());
+    expect(unsent.opportunityId).not.toBe(sale.opportunityId);
+    // O aceito segura o cartão; nada muda.
+    expect(await remove(sale.opportunityId)).toMatchObject({ status: 409, body: { code: 'OPPORTUNITY_HAS_ACCEPTED_QUOTE' } });
+    expect((await opportunityRow(sale.opportunityId)).deletedAt).toBeNull();
+    expect((await quoteRow(sale.id)).status).toBe('accepted');
+
+    const pending = await create(patient);
+    const { token } = await send(pending.id);
+    expect(pending.opportunityId).toBe(unsent.opportunityId);
+    expect((await remove(unsent.opportunityId)).status).toBe(200);
+    for (const id of [unsent.id, pending.id]) {
+      expect((await quoteRow(id)).status).toBe('cancelled');
+      expect((await quoteRow(id)).cancelledAt).not.toBeNull();
+    }
+    expect((await auditsOf(unsent.opportunityId, 'crm.opportunity.delete'))[0]!.detail).toMatchObject({ cancelledQuotes: 2 });
+    expect((await see(token)).status).toBe(404);
+    expect((await remove(unsent.opportunityId)).status).toBe(200);
+    expect(await auditsOf(unsent.opportunityId, 'crm.opportunity.delete')).toHaveLength(1);
+
+    // Cancelado o aceito, o cartão sai; e o cadastro, sem outro registro, pode ser apagado.
+    await cancel(sale.id);
+    expect((await remove(sale.opportunityId)).status).toBe(200);
+    expect((await call(main.headers(), 'POST', `/api/patients/${patient}/erase`, { confirmName: 'Iris Cartão Melo' })).status).toBe(200);
+  });
+
+  it('o orçamento aberto não segura o cartão, e o acompanhamento, o arquivar e a exportação seguem', async () => {
+    const patient = await newPatient(main, 'Lara Aberta Pinto');
+    const sale = await accepted(patient);
+    const opened = (await open(sale.id)).body;
+    expect((await call(reception.headers, 'DELETE', `/api/crm/opportunities/${sale.opportunityId}`)).status).toBe(200);
+    expect((await quoteRow(sale.id))).toMatchObject({ status: 'opened', followupId: opened.followupId });
+    expect((await ok(main.headers(), 'GET', `/api/followups?patientId=${patient}`)).map((row: any) => row.id)).toEqual([opened.followupId]);
+    // O link sai do ar junto com o cartão.
+    expect((await see(sale.token)).status).toBe(404);
+    expect((await ok(main.headers(), 'GET', `/api/patients/${patient}/removal`))).toMatchObject({ action: 'archive', records: { followups: 1, acceptedQuotes: 1 } });
+    const exported = await exportPatient(await actorOf(main), patient);
+    const zip = new PizZip(new Uint8Array(await new Response(exported!.stream).arrayBuffer()));
+    expect(JSON.parse(zip.files['dados.json']!.asText())['orçamentos']).toHaveLength(1);
+    await db().update(followups).set({ status: 'completed', completedAt: new Date() }).where(eq(followups.id, opened.followupId));
+    await ok(main.headers(), 'POST', `/api/patients/${patient}/archive`, { acceptOpenBalance: true }, 200);
+    expect((await quoteRow(sale.id)).status).toBe('opened');
+  });
+
+  it('criar o orçamento e excluir o cartão ao mesmo tempo não deixa rascunho invisível', async () => {
+    for (let round = 0; round < 8; round++) {
+      const card = await ok(reception.headers, 'POST', '/api/crm/opportunities', { name: `Disputa Cartão ${round}`, phone: `8597000${String(round).padStart(4, '0')}`, origin: 'whatsapp' });
+      const requests = [
+        () => call(reception.headers, 'POST', '/api/quotes', draft({ opportunityId: card.id })),
+        () => call(reception.headers, 'DELETE', `/api/crm/opportunities/${card.id}`),
+      ];
+      if (round % 2) requests.reverse();
+      const results = await Promise.all(requests.map((request) => request()));
+      const [created, removed] = round % 2 ? results.reverse() : results;
+      expect(removed!.status).toBe(200);
+      expect([201, 404]).toContain(created!.status);
+      const rows = await db().select().from(quotes).where(eq(quotes.opportunityId, card.id));
+      expect(rows.map((row) => row.status)).toEqual(created!.status === 201 ? ['cancelled'] : []);
+    }
+  }, 60_000);
+
+  it('combo fora da vigência não é orçado nem enviado, e a criação direta não muda', async () => {
+    const patient = await newPatient(main, 'Vigência Alves Costa');
+    const combo = await ok(main.headers(), 'POST', '/api/combos', { name: 'Combo de época', priceCents: 9_000, items: [{ procedureId: laser, sessions: 1 }] });
+    const offer = { kind: 'combo', comboId: combo.id };
+    // Datas como o formulário do catálogo grava: só o dia, em UTC.
+    const window = (from: string | null, until: string | null) => db().update(combos)
+      .set({ validFrom: from ? new Date(from) : null, validUntil: until ? new Date(until) : null }).where(eq(combos.id, combo.id));
+    await window(TODAY, TODAY);
+    const quote = await create(patient, { offer });
+    for (const [from, until] of [[day(1), day(10)], [day(-10), day(-1)]] as const) {
+      await window(from, until);
+      expect(await call(reception.headers, 'POST', '/api/quotes', draft({ patientId: patient, offer }))).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID' } });
+      expect(await call(reception.headers, 'PUT', `/api/quotes/${quote.id}`, draft({ offer }))).toMatchObject({ status: 400, body: { code: 'QUOTE_INVALID' } });
+      expect(await call(reception.headers, 'POST', `/api/quotes/${quote.id}/send`)).toMatchObject({ status: 409, body: { code: 'QUOTE_OFFER_UNAVAILABLE' } });
+    }
+    expect((await call(main.headers(), 'POST', '/api/followups', { patientId: patient, offerType: 'combo', offerId: combo.id })).status).toBe(201);
+    await window(day(-1), day(1));
+    expect((await send(quote.id)).quote.status).toBe('sent');
+  });
+
+  it('o aceite exige a versão vigente, porque é o texto vigente que fica gravado', async () => {
+    const patient = await newPatient(main, 'Nara Versão Gomes');
+    const quote = await create(patient);
+    const { token } = await send(quote.id);
+    const versions = LEGAL_VERSIONS as unknown as string[];
+    versions.unshift('2000-01-01');
+    try {
+      expect(await accept(token, { fullName: 'Nara Gomes', consent: true, consentVersion: '2000-01-01' }))
+        .toMatchObject({ status: 400, body: { code: 'CONSENT_VERSION_UNKNOWN' } });
+    } finally {
+      versions.shift();
+    }
+    expect((await quoteRow(quote.id)).status).toBe('sent');
+    expect((await accept(token)).status).toBe(200);
+  });
+
+  it('o envio confere o perfil de quem atende quando o contrato vai pedi-lo, e diz de quem é', async () => {
+    const patient = (await ok(main.headers(), 'POST', '/api/patients', { fullName: 'Rute Contrato Sá', phone: '85955550000' })).id as string;
+    const contractId = crypto.randomUUID(), planId = crypto.randomUUID(), versionId = crypto.randomUUID();
+    await db().insert(contracts).values({ id: contractId, tenantId: main.tenantId, title: 'Termo em DOCX', kind: 'standard' });
+    await db().insert(contractVersions).values({ tenantId: main.tenantId, contractId, version: 1, content: 'Texto', sourceDocxObjectKey: crypto.randomUUID() });
+    await db().insert(plans).values({ id: planId, tenantId: main.tenantId, name: 'Plano com DOCX' });
+    await db().insert(planVersions).values({ id: versionId, tenantId: main.tenantId, planId, version: 1, priceCents: 20_000 });
+    await db().insert(planVersionItems).values({ tenantId: main.tenantId, planVersionId: versionId, procedureId: laser, sessions: 2, procedureName: 'Laser', durationMinutes: 30, priceCents: 10_000, sessionSchema: {} });
+    await db().insert(planVersionContracts).values({ tenantId: main.tenantId, planVersionId: versionId, contractId, title: 'Termo em DOCX' });
+    const quote = await create(patient, { offer: { kind: 'plan', planId } });
+    const refused = await call(reception.headers, 'POST', `/api/quotes/${quote.id}/send`);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'PROFESSIONAL_PROFILE_REQUIRED', error: expect.stringContaining('Paula Profissional') } });
+    expect((await quoteRow(quote.id)).status).toBe('draft');
+    await db().insert(professionals).values({ tenantId: main.tenantId, userId: professional.userId, registrationType: 'CRBM', registrationNumber: '123456', active: true });
+    try {
+      expect((await send(quote.id)).quote.status).toBe('sent');
+    } finally {
+      await db().delete(professionals).where(eq(professionals.userId, professional.userId));
+    }
+  });
+
+  it('o repasse e o relatório do mês contam o preço com desconto', async () => {
+    const own = await clinic('commission');
+    const headers = own.headers();
+    const me = (await actorOf(own)).userId;
+    const patient = await newPatient(own, 'Sônia Repasse Dias');
+    const procedureId = await newProcedure(own.tenantId, 'Radiofrequência', 10_000);
+    const body = { patientId: patient, offer: { kind: 'procedures', items: [{ procedureId, sessions: 2 }] }, discountCents: 5_000, professionalUserId: me, validUntil: day(3), installments: { count: 1, firstDueOn: day(3) } };
+    const quote = await ok(headers, 'POST', '/api/quotes', body);
+    const link = tokenOf((await ok(headers, 'POST', `/api/quotes/${quote.id}/send`, undefined, 200)).url);
+    expect((await accept(link)).status).toBe(200);
+    const { followupId } = await ok(headers, 'POST', `/api/quotes/${quote.id}/open`, {}, 200);
+    const [item] = await db().select().from(followupItems).where(eq(followupItems.followupId, followupId));
+    await ok(headers, 'POST', '/api/attendances', { patientId: patient, followupItemId: item!.id });
+    await ok(headers, 'POST', '/api/payments', { followupId, amountCents: 15_000, method: 'pix', idempotencyKey: crypto.randomUUID() });
+    await ok(headers, 'PUT', `/api/finance/commission-rates/${me}/2020-01-01`, { basisPoints: 2_000 });
+
+    // Uma de duas sessões de um pacote de R$ 200,00 vendido por R$ 150,00.
+    const month = TODAY.slice(0, 7);
+    const commissions = await ok(headers, 'GET', `/api/finance/commissions?month=${month}`);
+    expect(commissions.totals).toMatchObject([{ userId: me, attendances: 1, valueCents: 7_500, releasedCents: 7_500, commissionCents: 1_500 }]);
+    const report = await ok(headers, 'GET', `/api/finance/management-report?month=${month}`);
+    expect(report.production.byProfessional).toMatchObject([{ userId: me, attendances: 1, valueCents: 7_500 }]);
+    expect(report.production.byService).toMatchObject([{ procedureId, valueCents: 7_500 }]);
+  });
+
   it('abre o acompanhamento uma vez só, com o preço negociado, as parcelas e a entrada', async () => {
     const card = await ok(reception.headers, 'POST', '/api/crm/opportunities', { name: 'Bruna Sem Cadastro', phone: '85988880000', origin: 'instagram' });
-    const quote = await ok(reception.headers, 'POST', '/api/quotes', draft({ opportunityId: card.id, discountCents: 1_001, depositCents: 4_000, installments: { count: 3, firstDueOn: day(15) } }));
+    const quote = await ok(reception.headers, 'POST', '/api/quotes', draft({ opportunityId: card.id, discountCents: 1_001, depositCents: 4_000, installments: { count: 3, firstDueOn: day(45) } }));
     const { token } = await send(quote.id);
     expect((await accept(token)).status).toBe(200);
     expect((await open(quote.id)).body).toMatchObject({ code: 'QUOTE_PATIENT_REQUIRED' });
@@ -403,7 +563,7 @@ integration('Orçamento online com PostgreSQL', () => {
     expect(rest).toEqual([]);
     expect(followup).toMatchObject({ id: first.body.followupId, offerType: 'quote', offerId: quote.id, priceCents: 28_999, status: 'active', offerNameSnapshot: 'Laser, Peeling' });
     const installments = await db().select().from(followupInstallments).where(eq(followupInstallments.followupId, followup!.id)).orderBy(asc(followupInstallments.position));
-    expect(installments.map((item) => [item.dueOn, item.amountCents])).toEqual([[TODAY, 4_000], [day(15), 8_333], [expect.any(String), 8_333], [expect.any(String), 8_333]]);
+    expect(installments.map((item) => [item.dueOn, item.amountCents])).toEqual([[TODAY, 4_000], [day(45), 8_333], [expect.any(String), 8_333], [expect.any(String), 8_333]]);
     expect(await db().select().from(payments).where(eq(payments.followupId, followup!.id))).toMatchObject([{ amountCents: 4_000, method: 'pix' }]);
     expect(await auditsOf(quote.id, 'quote.open')).toHaveLength(1);
 
@@ -453,10 +613,11 @@ integration('Orçamento online com PostgreSQL', () => {
     expect(await db().select().from(followupContracts).where(eq(followupContracts.followupId, followup.id))).toHaveLength(1);
 
     // Contrato a gerar de DOCX usa o perfil do profissional responsável: sem ele, nada é gravado.
-    await db().insert(contractVersions).values({ tenantId: main.tenantId, contractId, version: 2, content: 'Texto', sourceDocxObjectKey: crypto.randomUUID() });
+    // O contrato passa a ser DOCX depois do aceite: o envio não tinha o que recusar, a abertura tem.
     const another = (await ok(main.headers(), 'POST', '/api/patients', { fullName: 'Nina Sem Perfil', phone: '85966660000' })).id as string;
     const blocked = await accepted(another, { offer: { kind: 'plan', planId } });
-    expect(await open(blocked.id)).toMatchObject({ status: 409, body: { code: 'PROFESSIONAL_PROFILE_REQUIRED' } });
+    await db().insert(contractVersions).values({ tenantId: main.tenantId, contractId, version: 2, content: 'Texto', sourceDocxObjectKey: crypto.randomUUID() });
+    expect(await open(blocked.id)).toMatchObject({ status: 409, body: { code: 'PROFESSIONAL_PROFILE_REQUIRED', error: expect.stringContaining('Paula Profissional') } });
     expect(await followupsOf(another)).toEqual([]);
     expect((await quoteRow(blocked.id)).status).toBe('accepted');
   });
@@ -489,13 +650,13 @@ integration('Orçamento online com PostgreSQL', () => {
     expect((await call(reception.headers, 'POST', '/api/quotes', draft({ patientId: own.id }))).status).toBeGreaterThanOrEqual(400);
   });
 
-  it('sem o plano, a lista continua legível, nada muda e o link deixa de abrir', async () => {
+  it('sem o plano, a lista continua legível, só dá para cancelar e o link deixa de abrir', async () => {
     const own = await clinic('plan');
     const headers = own.headers();
     const patient = await newPatient(own, 'Paula Plano Dias');
     const procedureId = await newProcedure(own.tenantId, 'Limpeza', 2_000);
     const me = (await actorOf(own)).userId;
-    const body = { patientId: patient, offer: { kind: 'procedures', items: [{ procedureId, sessions: 1 }] }, professionalUserId: me, validUntil: day(3), installments: { count: 1, firstDueOn: day(1) } };
+    const body = { patientId: patient, offer: { kind: 'procedures', items: [{ procedureId, sessions: 1 }] }, professionalUserId: me, validUntil: day(3), installments: { count: 1, firstDueOn: day(3) } };
     const quote = await ok(headers, 'POST', '/api/quotes', body);
     const link = tokenOf((await ok(headers, 'POST', `/api/quotes/${quote.id}/send`, undefined, 200)).url);
     expect((await see(link)).status).toBe(200);
@@ -504,12 +665,13 @@ integration('Orçamento online com PostgreSQL', () => {
     expect(await ok(headers, 'GET', `/api/quotes?patientId=${patient}`)).toMatchObject([{ id: quote.id, status: 'sent' }]);
     for (const [method, path, payload] of [
       ['POST', '/api/quotes', body], ['PUT', `/api/quotes/${quote.id}`, body], ['POST', `/api/quotes/${quote.id}/send`],
-      ['POST', `/api/quotes/${quote.id}/cancel`], ['POST', `/api/quotes/${quote.id}/open`, {}],
+      ['POST', `/api/quotes/${quote.id}/open`, {}],
     ] as const) {
       expect({ method, path, ...await call(headers, method, path, payload) }).toMatchObject({ status: 403, body: { code: 'SAAS_CAPABILITY_REQUIRED' } });
     }
     expect(await see(link)).toMatchObject({ status: 404, body: { code: 'QUOTE_LINK_INVALID' } });
     expect((await accept(link)).status).toBe(404);
+    expect(await ok(headers, 'POST', `/api/quotes/${quote.id}/cancel`, undefined, 200)).toMatchObject({ status: 'cancelled' });
   });
 
   it('limita o link por endereço', async () => {

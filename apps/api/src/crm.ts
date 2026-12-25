@@ -2,9 +2,9 @@
  * CRM em Kanban (ADR 0014): etapas fixas, posição por vizinho e conversão que reaproveita o cadastro.
  * Telefone e texto livre sobre a pessoa são cifrados; a auditoria guarda só ids, estados e valores.
  */
-import { and, asc, eq, gte, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
-  buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, encryptValue, getDatabase, normalizePhone, patients, procedures,
+  buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, encryptValue, getDatabase, normalizePhone, patients, procedures, quotes,
 } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
@@ -426,18 +426,31 @@ export async function advanceOpportunity(tx: Transaction, tenantId: string, curr
   });
 }
 
-/** Exclusão lógica. Repetir não muda a data nem registra de novo. */
+/**
+ * Exclusão lógica. Repetir não muda a data nem registra de novo. O orçamento só se alcança pelo cartão vivo. Com um aceito, o cartão fica; rascunhos e enviados são cancelados junto.
+ * O já aberto não segura: o acompanhamento segue por conta própria.
+ */
 export async function deleteOpportunity(actor: ClinicSession, id: string) {
   if (!isUuid(id)) throw notFound();
   return getDatabase().transaction(async (tx) => {
+    // Criar, enviar e aceitar orçamento travam o quadro: nenhum muda entre a conferência e a exclusão.
+    await lockBoard(tx, actor.tenantId);
     const [current] = await tx.select().from(crmOpportunities).where(and(byId(actor.tenantId, id), inPipeline(actor.tenantId))).for('update');
     if (!current) throw notFound();
     if (current.deletedAt) return { id, deletedAt: current.deletedAt };
+    const ofCard = and(eq(quotes.tenantId, actor.tenantId), eq(quotes.opportunityId, id));
+    const [accepted] = await tx.select({ id: quotes.id }).from(quotes).where(and(ofCard, eq(quotes.status, 'accepted'))).limit(1);
+    if (accepted) {
+      throw Object.assign(new Error('Há um orçamento aceito neste cartão. Cancele o orçamento ou abra o acompanhamento antes de excluir.'),
+        { status: 409, code: 'OPPORTUNITY_HAS_ACCEPTED_QUOTE' });
+    }
     const deletedAt = new Date();
+    const cancelled = await tx.update(quotes).set({ status: 'cancelled', cancelledAt: deletedAt, updatedAt: deletedAt })
+      .where(and(ofCard, inArray(quotes.status, ['draft', 'sent']))).returning({ id: quotes.id });
     await tx.update(crmOpportunities).set({ deletedAt, updatedAt: deletedAt }).where(byId(actor.tenantId, id));
     await recordClinicAudit(tx, {
       tenantId: actor.tenantId, actorUserId: actor.userId, action: 'crm.opportunity.delete', targetType: 'opportunity', targetId: id,
-      detail: { stage: current.stage, valueCents: current.valueCents, patientId: current.patientId },
+      detail: { stage: current.stage, valueCents: current.valueCents, patientId: current.patientId, ...(cancelled.length ? { cancelledQuotes: cancelled.length } : {}) },
     });
     return { id, deletedAt };
   });

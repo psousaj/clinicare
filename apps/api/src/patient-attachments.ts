@@ -283,8 +283,10 @@ export async function createAttachment(actor: ClinicSession, patientId: string, 
         originalNameCiphertext: sealedName?.ciphertext ?? null, originalNameNonce: sealedName?.nonce ?? null, originalNameKeyVersion: sealedName?.keyVersion ?? null,
         uploadedByUserId: actor.userId,
       }).returning();
-      // O objeto definitivo passa a ter dono: a reserva dele sai da fila sem apagar nada.
-      await tx.delete(documentCleanupJobs).where(reservation(tenantId, jobId));
+      // O objeto definitivo passa a ter dono: a reserva dele sai da fila sem apagar nada. Sem a reserva, a fila já pode
+      // ter apagado o objeto, e o anexo não é gravado.
+      const [held] = await tx.delete(documentCleanupJobs).where(reservation(tenantId, jobId)).returning({ id: documentCleanupJobs.id });
+      if (!held) throw sendAgain();
       return (await responsesOf(tx, [row!]))[0]!;
     });
   } catch (error) {

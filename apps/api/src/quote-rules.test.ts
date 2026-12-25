@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { addDays, followupSchedule, quoteAmounts, requireOffer, requireValidUntil } from './quote-rules';
+import { addDays, catalogDay, followupSchedule, quoteAmounts, requireOffer, requireValidUntil } from './quote-rules';
 import { itemShares, sessionValues } from './session-values';
 
 const TODAY = '2026-03-10';
@@ -54,10 +54,21 @@ describe('totais e parcelas do orçamento', () => {
     for (const value of ['2026-03-09', '2027-03-11', '10/04/2026', undefined]) expect(code(() => requireValidUntil(value, TODAY))).toBe('QUOTE_INVALID');
   });
 
-  it('o cronograma do acompanhamento começa pela entrada, devida no dia do aceite ou antes', () => {
+  it('a vigência do combo é o dia gravado pelo catálogo, ou o dia da clínica quando há hora', () => {
+    expect(catalogDay(new Date('2026-03-20'))).toBe('2026-03-20');
+    expect(catalogDay(new Date('2026-03-20T23:59:59-03:00'))).toBe('2026-03-20');
+  });
+
+  it('a primeira parcela não vence antes da validade do orçamento', () => {
+    const input = (firstDueOn: string) => ({ installments: { count: 2, firstDueOn } });
+    expect(code(() => quoteAmounts(5_000, input('2026-03-19'), '2026-03-20'))).toBe('QUOTE_INVALID');
+    expect(quoteAmounts(5_000, input('2026-03-20'), '2026-03-20').paymentPlan.firstDueOn).toBe('2026-03-20');
+  });
+
+  it('o cronograma do acompanhamento começa pela entrada, devida no dia do aceite, e nenhuma parcela vem antes dela', () => {
     const plan = { count: 1, firstDueOn: '2026-04-10', installments: [{ dueOn: '2026-04-10', amountCents: 900 }] };
     expect(followupSchedule(100, plan, '2026-03-12')).toEqual([{ dueOn: '2026-03-12', amountCents: 100 }, { dueOn: '2026-04-10', amountCents: 900 }]);
-    expect(followupSchedule(100, plan, '2026-05-01')[0]).toEqual({ dueOn: '2026-04-10', amountCents: 100 });
+    expect(followupSchedule(100, plan, '2026-05-01')).toEqual([{ dueOn: '2026-05-01', amountCents: 100 }, { dueOn: '2026-05-01', amountCents: 900 }]);
     expect(followupSchedule(0, plan, '2026-03-12')).toEqual(plan.installments);
   });
 

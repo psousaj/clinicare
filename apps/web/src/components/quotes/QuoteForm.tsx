@@ -55,8 +55,11 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
   // Um orçamento refeito, ou um rascunho que venceu, começa com datas novas.
   const keepsDates = !!draftId && !!from && from.validUntil >= today;
   const [validUntil, setValidUntil] = useState(() => keepsDates ? from.validUntil : dayAfter(today, DEFAULT_VALID_DAYS));
-  /** `null` enquanto ninguém escolhe: acompanha a validade e a entrada. */
-  const [pickedDue, setPickedDue] = useState(() => keepsDates && from.installments.firstDueOn && from.installments.firstDueOn >= today ? from.installments.firstDueOn : null);
+  /** `null` enquanto ninguém escolhe: acompanha a validade e a entrada. A data padrão gravada no rascunho não conta como escolha. */
+  const [pickedDue, setPickedDue] = useState(() => {
+    const saved = keepsDates ? from.installments.firstDueOn : null;
+    return saved && saved >= from!.validUntil && saved !== suggestedFirstDue(from!.validUntil, !!from!.depositCents, today) ? saved : null;
+  });
   const [message, setMessage] = useState(from?.message ?? '');
   const [pickedProfessional, setPickedProfessional] = useState<string | null>(null);
   const [open, setOpen] = useState(false), [refusal, setRefusal] = useState<string | null>(null);
@@ -88,6 +91,8 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
   const depositCents = parseAmount(deposit, total ?? 0);
   const rest = total !== null && depositCents !== null ? Math.max(total - depositCents, 0) : null;
   const firstDueOn = pickedDue ?? suggestedFirstDue(validUntil, !!depositCents, today);
+  // O aceite pode chegar até o último dia da validade: a parcela não vence antes dele.
+  const earliestDue = validUntil > today ? validUntil : today;
   const parts = /^\d+$/.test(count.trim()) ? Number(count) : 0;
   const paidAtOnce = rest === 0 && !!depositCents;
   const limit = installmentLimit(depositCents ?? 0);
@@ -105,7 +110,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
       professional: professionalId ? undefined : 'Escolha quem vai atender.',
       deposit: depositCents === null ? 'Escreva em reais, como 200,00, ou em porcentagem, como 30%.' : total !== null && depositCents > total ? `A entrada não pode passar de ${currency(total)}.` : undefined,
       count: paidAtOnce ? undefined : parts < 1 || parts > limit ? `Digite de 1 a ${limit}.` : rest !== null && rest > 0 && rest < parts ? 'O valor é pequeno demais para tantas parcelas.' : undefined,
-      firstDueOn: paidAtOnce || firstDueOn >= today ? undefined : 'Escolha uma data de hoje em diante.',
+      firstDueOn: paidAtOnce || firstDueOn >= earliestDue ? undefined : 'Escolha o último dia da validade ou uma data depois dele.',
       validUntil: validUntil < today ? 'Escolha uma data de hoje em diante.' : validUntil > dayAfter(today, MAX_VALID_DAYS) ? 'Use uma validade de até um ano.' : undefined,
       message: message.trim().length > MESSAGE_MAX ? `Use até ${MESSAGE_MAX} caracteres.` : undefined,
     };
@@ -211,7 +216,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
               {(control) => <Input {...control} type="number" inputMode="numeric" min={1} max={limit} value={count} onChange={(event) => { clear('count'); setCount(event.target.value); }} />}
             </FormField>
             <FormField label={parts === 1 ? 'Pagar até' : 'Primeira em'} name="firstDueOn" error={errors.firstDueOn}>
-              {(control) => <Input {...control} type="date" min={today} value={firstDueOn} onChange={(event) => { clear('firstDueOn'); setPickedDue(event.target.value || null); }} />}
+              {(control) => <Input {...control} type="date" min={earliestDue} value={firstDueOn} onChange={(event) => { clear('firstDueOn'); setPickedDue(event.target.value || null); }} />}
             </FormField>
           </>}
           <FormField label="Orçamento vale até" name="validUntil" error={errors.validUntil} className="col-span-full">

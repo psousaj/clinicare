@@ -2,7 +2,7 @@
  * Regras do orçamento (spec 2.1 B, ADR 0024) que não dependem do banco: entradas, totais, parcelas e prazos. O rateio
  * do desconto entre os itens é o do repasse (`itemShares`).
  */
-import { nextCivilDate } from './civil-date';
+import { civilDateOf, nextCivilDate } from './civil-date';
 import { invalidInput, requireCivilDate } from './finance-input';
 import { MAX_INSTALLMENTS, splitInstallments } from './installments';
 import { isUuid } from './patients';
@@ -71,6 +71,12 @@ export function addDays(date: string, days: number) {
   return result;
 }
 
+/** A vigência do combo: o formulário do catálogo grava só o dia, como meia-noite UTC; um instante vale o dia da clínica. */
+export function catalogDay(instant: Date) {
+  const iso = instant.toISOString();
+  return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : civilDateOf(instant);
+}
+
 export function requireValidUntil(value: unknown, today: string) {
   const date = civil(value, 'Validade');
   if (date < today) throw quoteInvalid('A validade não pode estar no passado.');
@@ -82,7 +88,7 @@ export function requireValidUntil(value: unknown, today: string) {
  * Total = subtotal − desconto, maior que zero. Entrada + parcelas = total: a entrada ocupa uma das 24 do cronograma do
  * acompanhamento, e os centavos que sobram da divisão vão para a última parcela.
  */
-export function quoteAmounts(subtotalCents: number, input: { discountCents?: unknown; depositCents?: unknown; installments?: unknown }, today: string) {
+export function quoteAmounts(subtotalCents: number, input: { discountCents?: unknown; depositCents?: unknown; installments?: unknown }, validUntil: string) {
   if (subtotalCents > MAX_CENTS) throw quoteInvalid('O valor do orçamento passa do limite.');
   const discountCents = cents(input.discountCents ?? 0, 'Desconto');
   const totalCents = subtotalCents - discountCents;
@@ -101,15 +107,18 @@ export function quoteAmounts(subtotalCents: number, input: { discountCents?: unk
   if (!Number.isInteger(count) || (count as number) < 1 || (count as number) > limit) throw quoteInvalid(`Informe de 1 a ${limit} parcelas.`);
   if ((count as number) > remainder) throw quoteInvalid('O valor é pequeno demais para essa quantidade de parcelas.');
   const firstDueOn = civil(plan.firstDueOn, 'Data da primeira parcela');
-  if (firstDueOn < today) throw quoteInvalid('A primeira parcela não pode vencer no passado.');
+  // O aceite pode chegar até o último dia da validade, e a parcela não pode nascer vencida.
+  if (firstDueOn < validUntil) throw quoteInvalid('A primeira parcela não pode vencer antes da validade do orçamento.');
   return {
     discountCents, totalCents, depositCents,
     paymentPlan: { count: count as number, firstDueOn, installments: splitInstallments(remainder, count as number, firstDueOn) } as PaymentPlan,
   };
 }
 
-/** O cronograma do acompanhamento: a entrada, devida no dia do aceite, e as parcelas. */
+/** O cronograma do acompanhamento: a entrada, devida no dia do aceite (ADR 0024), e as parcelas, nenhuma antes dela. */
 export function followupSchedule(depositCents: number, plan: PaymentPlan, acceptedOn: string) {
-  const dueOn = plan.firstDueOn !== null && plan.firstDueOn < acceptedOn ? plan.firstDueOn : acceptedOn;
-  return [...(depositCents ? [{ dueOn, amountCents: depositCents }] : []), ...plan.installments];
+  return [
+    ...(depositCents ? [{ dueOn: acceptedOn, amountCents: depositCents }] : []),
+    ...plan.installments.map((item) => (item.dueOn < acceptedOn ? { ...item, dueOn: acceptedOn } : item)),
+  ];
 }

@@ -3,18 +3,21 @@
  * gravação, e o registro entra na mesma transação do dado que ele autoriza. O formulário respondido dentro da clínica
  * não passa por aqui.
  */
-import { isLegalVersion } from '@clinicare/config/legal';
+import { isLegalVersion, LEGAL_VERSION } from '@clinicare/config/legal';
 import { getDatabase, publicConsents } from '@clinicare/db';
 
 type Transaction = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
 
 const refused = (message: string, code: string) => Object.assign(new Error(message), { status: 400, code });
 
-/** Exige `consent: true` e uma `consentVersion` publicada no corpo. Devolve a versão. */
-export function requireConsent(body: unknown): string {
+/**
+ * Exige `consent: true` e uma `consentVersion` publicada no corpo. Devolve a versão. Com `current`, só a vigente serve:
+ * é para quem grava o texto aceito, e o texto que a API tem é o de agora.
+ */
+export function requireConsent(body: unknown, { current = false } = {}): string {
   const { consent, consentVersion } = (body ?? {}) as { consent?: unknown; consentVersion?: unknown };
   if (consent !== true) throw refused('Marque o consentimento para continuar.', 'CONSENT_REQUIRED');
-  if (!isLegalVersion(consentVersion)) throw refused('A Política de Privacidade mudou. Recarregue a página e marque novamente.', 'CONSENT_VERSION_UNKNOWN');
+  if (!isLegalVersion(consentVersion) || (current && consentVersion !== LEGAL_VERSION)) throw refused('A Política de Privacidade mudou. Recarregue a página e marque novamente.', 'CONSENT_VERSION_UNKNOWN');
   return consentVersion;
 }
 

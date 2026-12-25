@@ -479,7 +479,7 @@ Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativ
 _Avoid_: venda, fechamento (que é a etapa fechado), importação
 
 **Orçamento**:
-Proposta de um combo, um plano ou uma lista de procedimentos a uma oportunidade, com desconto, entrada, parcelas e validade. É rascunho, enviado, aceito, aberto (virou acompanhamento) ou cancelado. Enviado, não muda: o paciente vê o que o catálogo dizia naquele momento e aceita pelo link. Aceitar não registra dinheiro (ADR 0024).
+Proposta de um combo, um plano ou uma lista de procedimentos a uma oportunidade, com desconto, entrada, parcelas e validade. É rascunho, enviado, aceito, aberto (virou acompanhamento) ou cancelado. Enviado, não muda: o paciente vê o que o catálogo dizia naquele momento e aceita pelo link. Aceitar não registra dinheiro. Pertence ao cartão da oportunidade: com um aceito o cartão não é excluído, e excluí-lo cancela os que não foram aceitos (ADR 0024).
 _Avoid_: proposta, pedido, fatura, contrato (que é o documento que se assina)
 
 **Radar de recuperação**:

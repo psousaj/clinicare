@@ -32,7 +32,7 @@ export function QuoteSection({ owner, person, heading: Heading, id, procedureId,
   const [action, setAction] = useState<Action | null>(null), [showCancelled, setShowCancelled] = useState(false);
   const close = () => setAction(null);
   const current = (query.data ?? []).filter(({ status }) => status !== 'cancelled'), cancelled = (query.data ?? []).filter(({ status }) => status === 'cancelled');
-  const rows = (quotes: Quote[]) => <ul className="quote-rows">{quotes.map((quote) => <QuoteRow key={quote.id} quote={quote} canWrite={canWrite} onConvert={onConvert} onAction={setAction} />)}</ul>;
+  const rows = (quotes: Quote[]) => <ul className="quote-rows">{quotes.map((quote) => <QuoteRow key={quote.id} quote={quote} canWrite={canWrite} readOnly={readOnly} onConvert={onConvert} onAction={setAction} />)}</ul>;
   return (
     <section className="quote-section" aria-labelledby={id}>
       <div className="quote-section-head">
@@ -64,7 +64,7 @@ function situation({ validUntil, sentAt, acceptedAt, cancelledAt, acceptance, ..
   }
 }
 
-function QuoteRow({ quote, canWrite, onConvert, onAction }: { quote: Quote; canWrite: boolean; onConvert?: (() => void) | undefined; onAction: (action: Action) => void }) {
+function QuoteRow({ quote, canWrite, readOnly, onConvert, onAction }: { quote: Quote; canWrite: boolean; readOnly: boolean; onConvert?: (() => void) | undefined; onAction: (action: Action) => void }) {
   const state = stateOf(quote), { label, tone } = quoteStates[state];
   const form = (draftId: string | null) => onAction({ kind: 'dialog', step: { kind: 'form', from: quote, draftId } });
   const review = (send: boolean) => onAction({ kind: 'dialog', step: { kind: 'review', quote, send } });
@@ -83,7 +83,11 @@ function QuoteRow({ quote, canWrite, onConvert, onAction }: { quote: Quote; canW
       <div className="quote-row-actions">
         {next}
         {quote.followupId && quote.patientId && <Button asChild size="sm" variant="outline"><Link to="/pacientes/$patientId" params={{ patientId: quote.patientId }} search={{ aba: 'acompanhamentos' }}>Ver acompanhamento</Link></Button>}
-        {!canWrite ? <Button type="button" size="sm" variant="outline" onClick={() => review(false)}>Ver orçamento</Button> : (
+        {!canWrite ? <>
+          <Button type="button" size="sm" variant="outline" onClick={() => review(false)}>Ver orçamento</Button>
+          {/* Sem o plano ainda se cancela, para um aceito não prender o cartão nem o cadastro. */}
+          {!readOnly && ['draft', 'sent', 'accepted'].includes(quote.status) && <Button type="button" size="sm" variant="ghost" onClick={() => onAction({ kind: 'cancel', quote })}>Cancelar orçamento</Button>}
+        </> : (
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button type="button" size="icon-sm" variant="ghost" className="bg-transparent" aria-label={`Mais opções do orçamento nº ${quote.number}`}><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
