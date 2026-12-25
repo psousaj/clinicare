@@ -24,7 +24,7 @@ export const LEGAL_COMPANY: Record<'legalName' | 'cnpj' | 'privacyEmail' | 'foru
   cnpj: provisional('00.000.000/0000-00'),
   privacyEmail: 'jose@pinheirodev.com.br',
   forumCity: 'Juazeiro do Norte/CE',
-  hosting: provisional('provedor e país de exemplo'),
+  hosting: 'OVHcloud, no Canadá',
   /** Em quanto tempo a cópia de segurança que ainda tem os dados de uma clínica apagada deixa de existir. */
   backupRetention: provisional('30 dias'),
 };

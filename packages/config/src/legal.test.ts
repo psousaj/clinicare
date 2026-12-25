@@ -15,7 +15,6 @@ describe('textos legais', () => {
     expect(legalPendencies()).toEqual([
       'razão social',
       'CNPJ',
-      'provedor e país da hospedagem da aplicação e do banco de dados',
       'prazo de eliminação das cópias de segurança',
       'revisão jurídica dos textos',
     ]);
