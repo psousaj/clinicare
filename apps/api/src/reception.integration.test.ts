@@ -185,7 +185,7 @@ integration('recepção e caixa do dia com PostgreSQL', () => {
     await db().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, archived));
     await ok(desk.headers, 'POST', `/api/appointments/${standalone}/arrival`);
 
-    const base = { patient: { id: owes, name: 'Dora Deve' }, professional: null, arrivedAt: null };
+    const base = { patient: { id: owes, name: 'Dora Deve' }, professional: null, arrivedAt: null, fitIn: false };
     for (const headers of [admin, desk.headers]) {
       expect(await ok(headers, 'GET', '/api/reception/today')).toEqual({
         date: today(),
@@ -200,7 +200,7 @@ integration('recepção e caixa do dia com PostgreSQL', () => {
     }
     const queue = await ok(professional.headers, 'GET', '/api/reception/today');
     expect(queue.appointments).toHaveLength(2);
-    for (const entry of queue.appointments) expect(Object.keys(entry).sort()).toEqual(['arrivedAt', 'id', 'patient', 'professional', 'startsAt', 'status']);
+    for (const entry of queue.appointments) expect(Object.keys(entry).sort()).toEqual(['arrivedAt', 'fitIn', 'id', 'patient', 'professional', 'startsAt', 'status']);
     expect((await ok(other.admin, 'GET', '/api/reception/today')).appointments).toEqual([]);
   });
 

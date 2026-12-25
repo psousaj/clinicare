@@ -64,6 +64,7 @@ export async function getReceptionToday({ tenantId, permissions }: ClinicSession
         : null,
       status: appointment.status,
       arrivedAt: appointment.arrivedAt,
+      fitIn: appointment.fitIn,
       ...(money ? {
         openBalanceCents: money.balances.get(appointment.patientId) ?? 0,
         chargeOnAttendance: awaitsService(appointment.status) && money.standalone.has(appointment.id),

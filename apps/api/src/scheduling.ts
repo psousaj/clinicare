@@ -9,6 +9,7 @@ import { civilDateOf } from './civil-date';
 import { notOfArchivedPatient, requireActiveOwner, requireActivePatient } from './patients';
 import { memberNames, requireAttendingMember } from './professionals';
 import { patientConfirmations, revokeAppointmentConfirmation } from './appointment-confirmations';
+import { lockSchedule, resolveFitIn } from './schedule-blocks';
 
 const invalid = (message: string) => Object.assign(new Error(message), { status: 400 });
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
@@ -46,7 +47,7 @@ function unprotect(row: any, tenantId: string, table: string, id: string, column
 
 // `notes` é dado clínico: quem não tem a permissão recebe a resposta sem o campo (nem chega a ser decifrado).
 function appointmentResponse(row: any, items: any[], extras: { names: Map<string, string>; confirmed: Map<string, Date> }, includeNotes = true) {
-  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, arrivedAt: row.arrivedAt, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
+  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, fitIn: row.fitIn, arrivedAt: row.arrivedAt, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
 }
 /** Acompanhamentos que são só o registro de cobrança de um avulso (ADR 0018). */
 async function standaloneCharges(executor: any, tenantId: string, followupIds: Array<string | null>): Promise<Set<string>> {
@@ -118,6 +119,8 @@ export async function createAppointment(tenantId: string, input: any, includeNot
   const startsAt = new Date(input.startsAt), endsAt = new Date(input.endsAt);
   if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt) throw invalid('Agendamento inválido.');
   return getDatabase().transaction(async (tx) => {
+    // A trava da agenda vem antes da do paciente e das do acompanhamento.
+    await lockSchedule(tx, tenantId);
     await requireActivePatient(tx, tenantId, input.patientId);
     await lockItems(tx, tenantId, input.items.map((item: any) => item.followupItemId).filter(validUuid));
     const normalized: any[] = [], seen = new Set<string>(); let minutes = 0;
@@ -150,7 +153,8 @@ export async function createAppointment(tenantId: string, input: any, includeNot
     if (minutes > capacity) throw conflict(`Os procedimentos somam ${minutes} min e o agendamento tem ${capacity} min.`);
     const id = crypto.randomUUID();
     const professionalUserId = input.professionalUserId == null ? null : await requireAttendingMember(tx, tenantId, input.professionalUserId);
-    await tx.insert(appointments).values({ id, tenantId, patientId: input.patientId, professionalUserId, startsAt, endsAt, status: 'planned', ...protect(tenantId, 'appointments', id, 'notes', includeNotes ? input.notes : null) });
+    const fitIn = await resolveFitIn(tx, tenantId, { professionalUserId, startsAt, endsAt }, input.fitIn === true);
+    await tx.insert(appointments).values({ id, tenantId, patientId: input.patientId, professionalUserId, startsAt, endsAt, fitIn, status: 'planned', ...protect(tenantId, 'appointments', id, 'notes', includeNotes ? input.notes : null) });
     await tx.insert(appointmentItems).values(normalized.map((item) => ({ ...item, appointmentId: id })));
     return readAppointment(tenantId, id, tx, includeNotes);
   });
@@ -230,6 +234,8 @@ function changesAppointment(existing: any, items: any[], input: any) {
 
 export async function updateAppointment(tenantId: string, id: string, input: any, includeNotes = true) {
   return getDatabase().transaction(async (tx) => {
+    // Só quem pode mudar de horário ou de profissional entra na fila da agenda, e antes das outras travas.
+    if (input?.startsAt !== undefined || input?.endsAt !== undefined || input?.professionalUserId !== undefined) await lockSchedule(tx, tenantId);
     await requireActiveOwner(tx, tenantId, appointments, id);
     if (!validUuid(id) || !(await lockAppointment(tx, tenantId, id))) return null;
     const existing = (await tx.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)))).at(0);
@@ -275,9 +281,14 @@ export async function updateAppointment(tenantId: string, id: string, input: any
       : requested === null ? null : await requireAttendingMember(tx, tenantId, requested);
     // Remarcado, o paciente ainda não chegou para o novo horário.
     const moved = startsAt.getTime() !== existing.startsAt.getTime();
+    // Só quem muda de horário ou de profissional, e continua em aberto, é conferido; o resto mantém o que tem.
+    const retimed = moved || endsAt.getTime() !== existing.endsAt.getTime() || changesProfessional;
+    const fitIn = retimed && (reservingStatuses as readonly string[]).includes(status || existing.status)
+      ? await resolveFitIn(tx, tenantId, { appointmentId: id, professionalUserId: professionalUserId === undefined ? existing.professionalUserId : professionalUserId, startsAt, endsAt }, input?.fitIn === true)
+      : undefined;
     // Horário novo, cancelamento ou falta invalidam o link e a confirmação do paciente; trocar o profissional não.
     if (moved || status === 'cancelled' || status === 'no_show') await revokeAppointmentConfirmation(tx, tenantId, id);
-    await tx.update(appointments).set({ startsAt, endsAt, ...(moved ? { arrivedAt: null, arrivedByUserId: null } : {}), ...(professionalUserId !== undefined ? { professionalUserId } : {}), ...(status ? { status, noShowReason: status === 'no_show' ? input.reason.trim() : null } : {}), updatedAt: new Date() }).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)));
+    await tx.update(appointments).set({ startsAt, endsAt, ...(moved ? { arrivedAt: null, arrivedByUserId: null } : {}), ...(professionalUserId !== undefined ? { professionalUserId } : {}), ...(fitIn !== undefined ? { fitIn } : {}), ...(status ? { status, noShowReason: status === 'no_show' ? input.reason.trim() : null } : {}), updatedAt: new Date() }).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)));
     return readAppointment(tenantId, id, tx, includeNotes);
   });
 }

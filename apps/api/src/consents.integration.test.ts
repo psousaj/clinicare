@@ -27,6 +27,7 @@ const REFUSED: Array<[Record<string, unknown>, string]> = [
 
 let admin: IntegrationClinic;
 let ipCounter = 0;
+let appointmentHour = 7;
 /** Cada chamada pública vem de um IP, para o limite por IP não interferir. */
 const nextIp = () => `198.51.${Math.floor(++ipCounter / 250)}.${(ipCounter % 250) + 1}`;
 const siteSlug = `consentimento-${crypto.randomUUID().slice(0, 8)}`;
@@ -75,7 +76,8 @@ async function anamnesisLink(patientId: string) {
 
 async function confirmationLink(patientId: string) {
   const procedureId = await newProcedure();
-  const startsAt = new Date(`${nextCivilDate(civilDateOf(new Date()))}T09:00:00-03:00`);
+  // Uma hora por agendamento: horários sobrepostos são recusados.
+  const startsAt = new Date(`${nextCivilDate(civilDateOf(new Date()))}T${String(++appointmentHour).padStart(2, '0')}:00:00-03:00`);
   const created = await call(admin.headers(), 'POST', '/api/appointments', {
     patientId, startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 3_600_000).toISOString(), items: [{ procedureId }],
   });

@@ -1,7 +1,7 @@
 // Mensagens prontas e link `wa.me`. Módulo puro: roda no navegador e no Bun. O envio é sempre manual.
 import { BRAZIL_AREA_CODES } from './pix';
 
-export const MESSAGE_TEMPLATE_KINDS = ['confirmation', 'charge', 'return', 'recovery'] as const;
+export const MESSAGE_TEMPLATE_KINDS = ['confirmation', 'charge', 'return', 'recovery', 'quote'] as const;
 export type MessageTemplateKind = (typeof MESSAGE_TEMPLATE_KINDS)[number];
 export type MessageVariable = 'paciente' | 'clinica' | 'data' | 'hora' | 'link' | 'valor' | 'pix';
 
@@ -13,6 +13,7 @@ export const MESSAGE_TEMPLATE_VARIABLES: Readonly<Record<MessageTemplateKind, re
   charge: ['paciente', 'clinica', 'valor', 'pix'],
   return: ['paciente', 'clinica'],
   recovery: ['paciente', 'clinica', 'valor'],
+  quote: ['paciente', 'clinica', 'valor', 'link'],
 };
 
 /** Sem estas variáveis a mensagem personalizada perderia o que ela existe para entregar. */
@@ -21,6 +22,7 @@ export const MESSAGE_TEMPLATE_REQUIRED_VARIABLES: Readonly<Record<MessageTemplat
   charge: ['pix'],
   return: [],
   recovery: [],
+  quote: ['link'],
 };
 
 export const DEFAULT_MESSAGE_TEMPLATES: Readonly<Record<MessageTemplateKind, string>> = {
@@ -47,6 +49,13 @@ export const DEFAULT_MESSAGE_TEMPLATES: Readonly<Record<MessageTemplateKind, str
     'Olá, {paciente}! Aqui é da {clinica}.',
     'Passando para saber como você está. Podemos ajudar a marcar o seu próximo horário?',
     'É só responder esta mensagem.',
+  ].join('\n'),
+  quote: [
+    'Olá, {paciente}! Aqui é da {clinica}.',
+    'Seu orçamento, no valor de {valor}, está pronto.',
+    'Para ver os detalhes e aceitar, toque no link:',
+    '{link}',
+    'Qualquer dúvida, é só responder esta mensagem.',
   ].join('\n'),
 };
 

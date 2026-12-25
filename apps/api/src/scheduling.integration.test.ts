@@ -51,7 +51,10 @@ integration('PostgreSQL scheduling and attendance', () => {
     return { patientId, procedureId, followupId: followup.id, itemId: followup.items[0].id };
   }
 
-  async function reserve(patientId: string, itemId: string, start = new Date(Date.now() + 86400000)) {
+  // Cada reserva ganha uma hora própria dentro do dia pedido: horários sobrepostos são recusados (ADR 0020).
+  let slot = 3;
+  async function reserve(patientId: string, itemId: string, day = new Date(Date.now() + 86400000)) {
+    const start = new Date(day.getTime() + slot++ * 3_600_000);
     return post('/api/appointments', { patientId, startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 30 * 60000).toISOString(), items: [{ followupItemId: itemId }] });
   }
 

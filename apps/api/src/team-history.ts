@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
-  appointments, attendanceApplications, attendances, clinicalNotes, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, getDatabase, payments, patientAttachments, patientProblems, professionalCommissions, professionals,
-  recoveryActions, saasPlanRequests, saasSubscriptionEvents, signatureOperations, signatureParticipants,
+  appointments, attendanceApplications, attendances, clinicalNotes, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, followupInstallments, getDatabase, payments, patientAttachments, patientProblems, professionalCommissions, professionals,
+  quotes, recoveryActions, saasPlanRequests, saasSubscriptionEvents, scheduleBlocks, signatureOperations, signatureParticipants,
 } from '@clinicare/db';
 
 /**
@@ -18,10 +18,22 @@ export async function membersWithHistory(executor: Pick<ReturnType<typeof getDat
       .where(and(eq(appointments.tenantId, tenantId), inArray(appointments.professionalUserId, userIds))),
     executor.select({ userId: appointments.arrivedByUserId }).from(appointments)
       .where(and(eq(appointments.tenantId, tenantId), inArray(appointments.arrivedByUserId, userIds))),
+    executor.select({ userId: scheduleBlocks.professionalUserId }).from(scheduleBlocks)
+      .where(and(eq(scheduleBlocks.tenantId, tenantId), inArray(scheduleBlocks.professionalUserId, userIds))),
+    executor.select({ userId: scheduleBlocks.createdByUserId }).from(scheduleBlocks)
+      .where(and(eq(scheduleBlocks.tenantId, tenantId), inArray(scheduleBlocks.createdByUserId, userIds))),
     executor.select({ userId: payments.recordedByUserId }).from(payments)
       .where(and(eq(payments.tenantId, tenantId), inArray(payments.recordedByUserId, userIds))),
     executor.select({ userId: payments.deletedByUserId }).from(payments)
       .where(and(eq(payments.tenantId, tenantId), inArray(payments.deletedByUserId, userIds))),
+    executor.select({ userId: followupInstallments.createdByUserId }).from(followupInstallments)
+      .where(and(eq(followupInstallments.tenantId, tenantId), inArray(followupInstallments.createdByUserId, userIds))),
+    executor.select({ userId: quotes.professionalUserId }).from(quotes)
+      .where(and(eq(quotes.tenantId, tenantId), inArray(quotes.professionalUserId, userIds))),
+    executor.select({ userId: quotes.createdByUserId }).from(quotes)
+      .where(and(eq(quotes.tenantId, tenantId), inArray(quotes.createdByUserId, userIds))),
+    executor.select({ userId: quotes.discountByUserId }).from(quotes)
+      .where(and(eq(quotes.tenantId, tenantId), inArray(quotes.discountByUserId, userIds))),
     executor.select({ userId: attendances.performedByUserId }).from(attendances)
       .where(and(eq(attendances.tenantId, tenantId), inArray(attendances.performedByUserId, userIds))),
     executor.select({ userId: attendanceApplications.createdByUserId }).from(attendanceApplications)

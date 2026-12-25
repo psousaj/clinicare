@@ -135,9 +135,9 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
   it('corta pelo dia civil da clínica, dos dois lados da meia-noite', async () => {
     const admin = await clinic('midnight');
     const lateToday = await appointmentFor(admin, at('2031-05-09', '23:59'));
-    const early = await appointmentFor(admin, at('2031-05-10', '00:05'));
+    const early = await appointmentFor(admin, at('2031-05-10', '00:05'), { fitIn: true });
     const late = await appointmentFor(admin, at('2031-05-10', '23:30'));
-    const dayAfter = await appointmentFor(admin, at('2031-05-11', '00:00'));
+    const dayAfter = await appointmentFor(admin, at('2031-05-11', '00:00'), { fitIn: true });
     const ids = async (now: Date) => (await listTomorrowConfirmations(admin.tenantId, now)).appointments.map((row) => row.id);
 
     // 23:55 do dia 9 é dia 10 em UTC: o que vale é o dia da clínica.
@@ -198,7 +198,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
   it('procura só até sete dias civis à frente', async () => {
     const admin = await clinic('horizon');
     const last = await appointmentFor(admin, at('2031-05-16', '23:59'));
-    const beyond = await appointmentFor(admin, at('2031-05-17', '00:00'));
+    const beyond = await appointmentFor(admin, at('2031-05-17', '00:00'), { fitIn: true });
 
     expect(await confirmationDay(admin.tenantId, at('2031-05-09', '00:00'))).toEqual({ date: '2031-05-16', isTomorrow: false });
     expect(await listedIds(admin, at('2031-05-09', '00:00'))).toEqual([last.id]);
@@ -380,7 +380,8 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
       const token = await newToken(main, target.id);
       const [confirmed, moved] = await Promise.all([
         confirm(token),
-        call(main.headers(), 'PATCH', `/api/appointments/${target.id}`, { startsAt: at(tomorrow(), '19:00').toISOString(), endsAt: at(tomorrow(), '20:00').toISOString() }),
+        // Um horário por volta, para a remarcação não cair sobre a da volta anterior.
+        call(main.headers(), 'PATCH', `/api/appointments/${target.id}`, { startsAt: at(tomorrow(), `${19 + round}:00`).toISOString(), endsAt: at(tomorrow(), `${19 + round}:30`).toISOString() }),
       ]);
       expect([200, 404]).toContain(confirmed.status);
       expect(moved.status).toBe(200);
@@ -400,7 +401,7 @@ integration('mensagens e confirmação pelo paciente com PostgreSQL', () => {
   it('mostra quem atende e quem atendeu mesmo depois de desativada a pessoa', async () => {
     const former = await addIntegrationMember(app, main.tenantId, 'professional', 'Dr. Evaristo');
     const target = await appointmentFor(main, at(tomorrow(), '12:00'), { professionalUserId: former.userId });
-    const done = await appointmentFor(main, at(tomorrow(), '12:30'), { professionalUserId: former.userId });
+    const done = await appointmentFor(main, at(tomorrow(), '13:00'), { professionalUserId: former.userId });
     expect((await call(main.headers(), 'POST', `/api/appointments/${done.id}/confirm`, {})).body).toMatchObject({ professionalName: 'Dr. Evaristo' });
     await getDatabase().update(userTenantMemberships).set({ active: false }).where(eq(userTenantMemberships.userId, former.userId));
 

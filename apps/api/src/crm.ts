@@ -11,6 +11,7 @@ import { recordClinicAudit } from './clinic-audit';
 import { invalidInput } from './finance-input';
 import { recordConsent } from './consents';
 import { createPatient, findPatientsByContact, isUuid, validatePatientInput, type PatientInput, notOfArchivedPatient } from './patients';
+import { quoteBadges } from './quote-reads';
 import { memberNames } from './professionals';
 
 export const OPPORTUNITY_STAGES = ['new', 'contacted', 'evaluation_scheduled', 'quote', 'won', 'lost'] as const;
@@ -147,6 +148,12 @@ function toCard(row: CardRow) {
   return { ...card, interest: revealOpportunityField(row as unknown as Row, 'interest') };
 }
 
+/** `quote` só aparece em quem tem um orçamento não cancelado. */
+function withQuote<T extends { id: string }>(card: T, badges: Awaited<ReturnType<typeof quoteBadges>>) {
+  const quote = badges.get(card.id);
+  return quote ? { ...card, quote } : card;
+}
+
 const procedureJoin = and(eq(procedures.tenantId, crmOpportunities.tenantId), eq(procedures.id, crmOpportunities.procedureId));
 const byId = (tenantId: string, id: string) => and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.id, id));
 /** A oportunidade de paciente arquivado sai do CRM: não aparece, não abre e não muda. */
@@ -155,7 +162,7 @@ const live = (tenantId: string, id: string) => and(byId(tenantId, id), isNull(cr
 
 async function readCard(executor: Pick<Database, 'select'>, tenantId: string, id: string) {
   const [row] = await readCardRows(executor, live(tenantId, id)!);
-  return toCard(row!);
+  return withQuote(toCard(row!), await quoteBadges(executor, tenantId, [id]));
 }
 
 function closedSince(value: unknown) {
@@ -174,7 +181,9 @@ export async function getOpportunityBoard(tenantId: string, closedDaysInput?: un
     or(...OPPORTUNITY_STAGES.filter((stage) => !CLOSED_STAGES.includes(stage)).map((stage) => eq(crmOpportunities.stage, stage)), gte(crmOpportunities.lastMovedAt, since)),
   )!;
   return getDatabase().transaction(async (tx) => {
-    const cards = (await readCardRows(tx, visible)).map(toCard);
+    const rows = await readCardRows(tx, visible);
+    const badges = await quoteBadges(tx, tenantId, rows.map((row) => row.id));
+    const cards = rows.map((row) => withQuote(toCard(row), badges));
     const totals = await tx.select({
       stage: crmOpportunities.stage,
       count: sql<string>`count(*)`,
@@ -206,7 +215,9 @@ export async function getOpportunity(tenantId: string, id: string) {
     ? await db.select({ id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt }).from(patients)
       .where(and(eq(patients.tenantId, tenantId), eq(patients.id, row.patientId)))
     : [];
+  const quote = (await quoteBadges(db, tenantId, [id])).get(id);
   return {
+    ...(quote ? { quote } : {}),
     id: row.id, name: row.name, stage: row.stage, origin: row.origin,
     procedureId: row.procedureId, procedureName, valueCents: row.valueCents,
     patientId: row.patientId, lostReason: row.lostReason, lastMovedAt: row.lastMovedAt, createdAt: row.createdAt, updatedAt: row.updatedAt,
@@ -228,7 +239,7 @@ export async function getOpportunity(tenantId: string, id: string) {
  * Trava do quadro da clínica, até o fim da transação: só quem a tem calcula ou desloca posições. Tomada antes de
  * qualquer trava de linha.
  */
-const lockBoard = (tx: Transaction, tenantId: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`crm-board:${tenantId}`}, 0))`);
+export const lockBoard = (tx: Transaction, tenantId: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`crm-board:${tenantId}`}, 0))`);
 
 async function lockLive(tx: Transaction, tenantId: string, id: string) {
   if (!isUuid(id)) throw notFound();
@@ -251,7 +262,7 @@ type NewOpportunity = {
 };
 
 /** Entra no fim da coluna, com o evento e a auditoria. Sem ator quando vem do site. */
-async function insertOpportunity(tx: Transaction, tenantId: string, actorUserId: string | null, input: NewOpportunity) {
+export async function insertOpportunity(tx: Transaction, tenantId: string, actorUserId: string | null, input: NewOpportunity) {
   const id = crypto.randomUUID();
   const { phone, interest, notes, ...fields } = input;
   await lockBoard(tx, tenantId);
@@ -396,6 +407,22 @@ export async function moveOpportunity(actor: ClinicSession, id: string, body: un
       });
     }
     return { placement, opportunity: await readCard(tx, actor.tenantId, id) };
+  });
+}
+
+/**
+ * Leva a oportunidade para uma etapa, no fim da coluna, com o evento. Para efeitos do orçamento: sem ator quando é o
+ * paciente que aceita. Chame com a trava do quadro (`lockBoard`); quem já está na etapa fica como está.
+ */
+export async function advanceOpportunity(tx: Transaction, tenantId: string, current: Pick<Row, 'id' | 'stage'>, stage: Exclude<OpportunityStage, 'lost'>, actorUserId: string | null) {
+  if (current.stage === stage) return;
+  const now = new Date();
+  await tx.update(crmOpportunities).set({
+    stage, position: await endPosition(tx, tenantId, stage, current.id), lastMovedAt: now, updatedAt: now,
+    lostReason: null, ...protect(tenantId, current.id, 'lostNote', null),
+  }).where(byId(tenantId, current.id));
+  await tx.insert(crmOpportunityEvents).values({
+    tenantId, opportunityId: current.id, type: 'stage_changed', fromStage: current.stage, toStage: stage, actorUserId, createdAt: now,
   });
 }
 

@@ -153,7 +153,11 @@ Paciente que o administrador tira das operações correntes sem apagar nada do s
 _Avoid_: paciente excluído, apagado, anonimização automática
 
 **Retenção histórica**:
-Dado clínico, financeiro, contratual, de atendimento ou resposta não é excluído nem anonimizado, e não há descarte automático por prazo. Quem tem esses registros só pode ser arquivado. Apagar de verdade é uma operação explícita e auditada, só para o cadastro sem registro clínico ou financeiro, como o criado por engano (ADR 0025; ainda não implementada).
+Dado clínico, financeiro, contratual, de atendimento ou resposta não é excluído nem anonimizado, e não há descarte automático por prazo. Quem tem esses registros só pode ser arquivado. Apagar de verdade é uma operação explícita e auditada, só para o cadastro sem registro clínico ou financeiro, como o criado por engano (ADR 0025).
+
+**Paciente apagado**:
+Cadastro removido de verdade pelo administrador, com confirmação pelo nome completo, junto com o que só existia por causa dele: agendamentos, anamneses não respondidas, consentimentos, oportunidades ligadas, orçamentos não aceitos e pendências. Só cabe a quem não tem atendimento, acompanhamento, pagamento, anamnese respondida, evolução, problema, anexo ou orçamento aceito. Fica na auditoria o id e as contagens, sem o nome; só o backup recupera.
+_Avoid_: arquivamento, anonimização, exclusão lógica
 
 **Plano**:
 Oferta de catálogo, distinta do combo, que agrupa procedimentos avulsos, combos e contratos. Um combo entra no plano por referência e mantém as quantidades de sessões da própria configuração; o plano não as altera. No MVP, é a única oferta, junto com o evento, que possui contratos para assinatura. Cada procedimento avulso incluído tem sua própria quantidade de sessões, que respeita o mínimo do procedimento. O mesmo procedimento pode aparecer avulso e dentro de um combo do plano, como itens separados; o mesmo procedimento avulso ou o mesmo combo não se repete. O preço do plano é informado pelo profissional e a tela sugere a soma dos itens (preço do procedimento × sessões, mais o preço de cada combo, promocional quando houver), editável a qualquer momento. O plano também pode ter duração e validade próprias. Alterações relevantes criam uma nova versão imutável; desativar o plano impede novas aplicações, mas preserva suas versões. Plano vencido apenas exibe o selo "Vencido" e não bloqueia nada.
@@ -291,8 +295,16 @@ Visão da agenda organizada por semana, permitindo ao profissional selecionar di
 _Avoid_: agenda mensal (como visão principal do MVP)
 
 **Conflito de horário**:
-Dois agendamentos podem se sobrepor na agenda do MVP; o sistema não bloqueia nem impede a criação de horários sobrepostos.
-_Avoid_: disponibilidade de sala (controle futuro separado)
+Sobreposição com um bloqueio da clínica ou do profissional, ou com outro agendamento em aberto do mesmo profissional (os sem profissional, entre si). Terminar às 10h e começar às 10h não é conflito. O sistema avisa e só grava se a pessoa marcar como encaixe (ADR 0020).
+_Avoid_: disponibilidade de sala (controle futuro separado), sobreposição proibida
+
+**Encaixe**:
+Agendamento gravado sobre um conflito de horário, por decisão de quem agendou, e mostrado com essa marca. Remarcado para um horário livre, deixa de ser encaixe.
+_Avoid_: overbooking, lista de espera
+
+**Bloqueio de horário**:
+Tempo da agenda reservado sem paciente (almoço, curso, feriado), com título, de um profissional ou da clínica toda, em um intervalo de dias, podendo repetir por dia da semana. Criá-lo sobre agendamentos não muda nenhum deles.
+_Avoid_: horário de funcionamento, folga (como nome do conceito), agendamento interno
 
 **Disponibilidade de sala**:
 Controle de salas, recursos e conflitos de espaço para agendamentos. Fica fora do MVP e pode ser considerado futuramente.
@@ -381,6 +393,10 @@ _Avoid_: check-in, confirmação de presença (que é o paciente avisando antes 
 Soma do que foi recebido em um dia civil da clínica, por forma de pagamento, sem os excluídos. Quem só recebe pagamentos vê o que registrou; o financeiro vê o de todos, por pessoa. Não tem abertura, fechamento nem sangria (ADR 0019).
 _Avoid_: fechamento de caixa
 
+**Parcela**:
+Valor com data de vencimento no cronograma combinado para um acompanhamento ou atendimento avulso. Só o cronograma é gravado: os pagamentos quitam da mais antiga para a mais nova, e a situação (quitada, atrasada, a vencer) é calculada na leitura. O saldo que o cronograma não cobre fica sem vencimento (ADR 0021).
+_Avoid_: boleto, cobrança, parcela do cartão (que é o pagamento parcelado)
+
 **Pagamento parcelado**:
 Pagamento em cartão de crédito cuja quantidade de parcelas é informada pelo profissional ao registrar o valor recebido. O sistema não processa o cartão nem acompanha parcelas junto à operadora no MVP.
 _Avoid_: sessão parcelada, plano parcelado
@@ -408,6 +424,18 @@ _Avoid_: comissão de venda, salário
 **Repasse**:
 Quanto cabe a um profissional num mês pelo que o paciente pagou das sessões que ele realizou: recebe conforme o paciente paga. Metade do combo paga libera metade do valor das sessões já feitas, inclusive de meses anteriores; o percentual é o do dia do atendimento. É um número gerencial, refeito a cada consulta; não é um pagamento e não fecha o mês (ADR 0013).
 _Avoid_: folha de pagamento, acerto, comissão paga
+
+**Relatório gerencial**:
+Retrato de um mês civil da clínica: atendimentos, faltas, cancelados, pacientes novos, produção por profissional e por serviço, recebido e, como posição de hoje, a receber e em atraso. Paciente arquivado continua contando no que aconteceu, mas o saldo dele sai do a receber; apagar um cadastro tira dos meses passados as faltas e os cancelamentos dele.
+_Avoid_: relatório financeiro (o de recebido e despesas), dashboard
+
+**Produção**:
+Valor das sessões realizadas no mês, o mesmo que serve de base ao repasse, pago ou não. Atendimento sem profissional e atendimento sem valor registrado aparecem à parte.
+_Avoid_: faturamento, recebido, receita
+
+**Paciente novo**:
+Quem teve no mês o primeiro atendimento realizado. Cadastro sem visita não conta.
+_Avoid_: paciente cadastrado, lead
 
 **Recibo**:
 Documento de um pagamento registrado, para imprimir: dados da clínica e do paciente, oferta, valor em número e por extenso, forma, parcelas, data e um número curto do pagamento. Não é nota fiscal; pagamento excluído não tem recibo.
@@ -450,8 +478,12 @@ _Avoid_: status, fase, coluna (no domínio)
 Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo de mesmo nome que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um ou o nome é outro e só cria cadastro quando não há nenhum. Paciente arquivado não é vinculado. Não muda a etapa.
 _Avoid_: venda, fechamento (que é a etapa fechado), importação
 
+**Orçamento**:
+Proposta de um combo, um plano ou uma lista de procedimentos a uma oportunidade, com desconto, entrada, parcelas e validade. É rascunho, enviado, aceito, aberto (virou acompanhamento) ou cancelado. Enviado, não muda: o paciente vê o que o catálogo dizia naquele momento e aceita pelo link. Aceitar não registra dinheiro (ADR 0024).
+_Avoid_: proposta, pedido, fatura, contrato (que é o documento que se assina)
+
 **Radar de recuperação**:
-Listas do que a clínica ainda pode recuperar, calculadas na hora: risco de falta (agendamentos do dia a confirmar sem a confirmação do paciente), orçamento parado (etapa orçamento sem movimento há 3 dias), retorno vencido (último atendimento há mais dias que o intervalo de retorno do procedimento, sem nada agendado) e saldo em aberto (acompanhamento com sessão realizada e saldo). Cada item traz o valor em jogo, quando há um registrado (ADR 0015).
+Listas do que a clínica ainda pode recuperar, calculadas na hora: risco de falta (agendamentos do dia a confirmar sem a confirmação do paciente), orçamento parado (etapa orçamento sem movimento há 3 dias), retorno vencido (último atendimento há mais dias que o intervalo de retorno do procedimento, sem nada agendado), saldo em aberto (acompanhamento com sessão realizada e saldo sem vencimento) e parcela atrasada (vencimento passado com saldo aberto). Cada item traz o valor em jogo, quando há um registrado (ADR 0015).
 _Avoid_: régua de cobrança, campanha, fila de tarefas
 
 **Ação de recuperação**:

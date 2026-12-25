@@ -272,7 +272,8 @@ integration('equipe e acessos com PostgreSQL', () => {
     expect(rescheduled.body).not.toHaveProperty('notes');
     const mine = await call(admin, 'GET', '/api/appointments');
     expect(mine.body.find((row: any) => row.id === created.body.id).notes).toBe('queixa sigilosa');
-    const fromReception = await call(reception.headers, 'POST', '/api/appointments', { ...appointment, notes: 'da recepção' });
+    const later = { startsAt: new Date(startsAt.getTime() + 3_600_000).toISOString(), endsAt: new Date(startsAt.getTime() + 5_400_000).toISOString() };
+    const fromReception = await call(reception.headers, 'POST', '/api/appointments', { ...appointment, ...later, notes: 'da recepção' });
     expect(fromReception.status).toBe(201);
     expect((await db.select().from(appointments).where(eq(appointments.id, fromReception.body.id)))[0]!.notesCiphertext).toBeNull();
 
@@ -901,8 +902,8 @@ integration('equipe e acessos com PostgreSQL', () => {
     const result = await getDatabase().execute(sql`select conname from pg_constraint where contype = 'f' and confrelid = 'user_tenant_memberships'::regclass`);
     expect(result.rows.map((row: any) => row.conname).sort()).toEqual([
       'appointments_arrived_by_membership_fk', 'appointments_professional_membership_fk', 'attendance_applications_author_fk', 'attendances_performer_membership_fk', 'clinic_expenses_creator_fk', 'clinic_invitations_inviter_fk', 'clinical_notes_author_fk', 'clinical_notes_voider_fk',
-      'crm_opportunities_creator_fk', 'crm_opportunity_events_actor_fk', 'patient_attachments_deleter_fk', 'patient_attachments_uploader_fk', 'patient_problems_author_fk', 'patient_problems_resolver_fk', 'payments_deleted_by_membership_fk', 'payments_recorded_by_membership_fk', 'professional_commissions_creator_fk', 'professional_commissions_member_fk', 'professionals_user_tenant_membership_fk',
-      'recovery_actions_actor_fk', 'recovery_actions_undoer_fk',
+      'crm_opportunities_creator_fk', 'crm_opportunity_events_actor_fk', 'followup_installments_creator_fk', 'patient_attachments_deleter_fk', 'patient_attachments_uploader_fk', 'patient_problems_author_fk', 'patient_problems_resolver_fk', 'payments_deleted_by_membership_fk', 'payments_recorded_by_membership_fk', 'professional_commissions_creator_fk', 'professional_commissions_member_fk', 'professionals_user_tenant_membership_fk',
+      'quotes_creator_fk', 'quotes_discount_author_fk', 'quotes_professional_fk', 'recovery_actions_actor_fk', 'recovery_actions_undoer_fk', 'schedule_blocks_author_fk', 'schedule_blocks_professional_fk',
     ]);
   });
 

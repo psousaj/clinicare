@@ -93,7 +93,7 @@ export async function assertPaymentAllowed(tx: Transaction, tenantId: string, fo
  * only after that lock, so concurrent requests cannot both spend the same
  * outstanding amount.
  */
-export async function createPayment(tenantId: string, input: PaymentInput, actorUserId: string) {
+export async function createPayment(tenantId: string, input: PaymentInput, actorUserId: string, transaction?: Transaction) {
   if (!Number.isSafeInteger(input.amountCents) || input.amountCents <= 0) throw invalid('Pagamento inválido.');
   if (!PAYMENT_METHODS.includes(input.method)) throw invalid('Pagamento inválido.');
   const installments = input.installments ?? 1;
@@ -102,7 +102,7 @@ export async function createPayment(tenantId: string, input: PaymentInput, actor
   const key = input.idempotencyKey?.trim() || null;
   if (key && key.length > 200) throw invalid('Chave de idempotência inválida.');
 
-  return getDatabase().transaction(async (tx) => {
+  const record = async (tx: Transaction) => {
     // Arquivado não recebe: o saldo dele saiu do "a receber". O paciente é travado antes do acompanhamento.
     await requireActiveOwner(tx, tenantId, followups, input.followupId);
     // The followup lock is the serialization point for all payment attempts.
@@ -128,7 +128,9 @@ export async function createPayment(tenantId: string, input: PaymentInput, actor
       installments, receivedAt, idempotencyKey: key, recordedByUserId: actorUserId, ...protectedNotes(tenantId, id, input.notes),
     }).returning();
     return paymentResponse(created);
-  });
+  };
+  // Com a transação de quem chama, o pagamento entra junto com o que ela grava.
+  return transaction ? record(transaction) : getDatabase().transaction(record);
 }
 
 export async function deletePayment(tenantId: string, id: string, reason: string, actorUserId: string) {

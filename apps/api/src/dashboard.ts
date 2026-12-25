@@ -15,6 +15,8 @@ import { outstandingCents, paidByFollowup } from './finance-overview';
 import { logger } from './logger';
 import { notOfArchivedPatient } from './patients';
 import type { Permission } from './permissions';
+import { countAcceptedQuotes } from './quote-reads';
+import { readDebts } from './receivables';
 import { getRecoveryCounts } from './recovery';
 import type { SaasFeature } from './saas-plans';
 import { listAppointments } from './scheduling';
@@ -41,6 +43,7 @@ async function readAgenda(tenantId: string, { start, end }: Day) {
       .map((item) => ({ name: item.procedureName, quantity: item.quantity })),
     status: row.status,
     patientConfirmedAt: row.patientConfirmedAt,
+    fitIn: row.fitIn,
   }));
 }
 
@@ -102,10 +105,10 @@ const URGENCY = [
   // Vence hoje: o agendamento é de amanhã (ou do próximo dia aberto).
   'appointment_confirmations', 'radar_no_show_risk',
   // Alguém esperando resposta.
-  'site_opportunities',
+  'site_opportunities', 'accepted_quotes',
   // Registro do que já aconteceu, que trava sessões, saldo e contratos.
   'overdue_appointments', 'representative_signatures',
-  'expenses_due',
+  'expenses_due', 'overdue_installments',
   // Recuperação: dinheiro já devido antes de venda a retomar.
   'radar_open_balance', 'radar_stale_quote', 'radar_overdue_return',
 ];
@@ -141,6 +144,14 @@ export async function getDashboardToday(actor: ClinicSession, now = new Date()) 
     can('schedule') ? attempt('agenda', () => readAgenda(tenantId, day)) : undefined,
     can('payments') ? attempt('payments', () => readPayments(tenantId, day, can('finance'))) : undefined,
 
+    can('payments') && attempt('overdue_installments', async () => {
+      // Sem exigir `finance.installments`: o cronograma gravado continua valendo. A soma é de `finance`.
+      const overdue = (await readDebts(getDatabase(), tenantId, date, { dueBefore: date }))
+        .flatMap((debt) => debt.installments.filter((item) => item.status === 'overdue'));
+      add('overdue_installments', overdue.length, { area: 'receivables', status: 'overdue' },
+        can('finance') ? { amountCents: overdue.reduce((sum, item) => sum + item.openCents, 0) } : {});
+    }),
+
     can('schedule') && attempt('overdue_appointments', async () => {
       const { count, oldestDate } = await overdueAppointments(tenantId, now);
       add('overdue_appointments', count, { area: 'appointments', view: 'overdue', ...(oldestDate ? { from: oldestDate } : {}) });
@@ -164,6 +175,11 @@ export async function getDashboardToday(actor: ClinicSession, now = new Date()) 
 
     can('crm') && attempt('site_opportunities', async () => {
       if (await has('crm.pipeline')) add('site_opportunities', await countNewSiteOpportunities(tenantId), { area: 'opportunities', stage: 'new', origin: 'site' });
+    }),
+
+    can('crm') && attempt('accepted_quotes', async () => {
+      // Só quem ainda pode abrir: sem o recurso, a pendência não teria saída.
+      if (await has('sales.quotes')) add('accepted_quotes', await countAcceptedQuotes(tenantId), { area: 'opportunities', stage: 'won' });
     }),
 
     can('clinic.manage') && attempt('representative_signatures', async () => {

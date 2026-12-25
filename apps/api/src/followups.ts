@@ -1,11 +1,14 @@
 import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { civilDateOf } from './civil-date';
+import { receivableParts } from './installment-store';
+import { settle } from './installments';
 import { paymentResponse } from './payments';
 import { findProfessionalProfile } from './professionals';
 import { reservingStatuses } from './scheduling';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, comboAnamneses, combos, comboItems, eventAnamneses, eventContracts, eventItems, events, planVersionAnamneses,
-  appointments, appointmentItems, contracts, contractVersions, followupContracts, followupItems, followupSnapshots, followups,
+  appointments, appointmentItems, contracts, contractVersions, followupContracts, followupInstallments, followupItems, followupSnapshots, followups,
   getDatabase, plans, planVersionContracts, planVersionItems, planVersions, procedures,
   payments, signatureEvents, signatureProcesses, signatureParticipants, signatureTokens,
   buildPatientAad, buildProtectedAad, decryptValue, encryptValue, normalizePhone,
@@ -27,11 +30,11 @@ export type FollowupView = { clinical: boolean; documents: boolean; payments: bo
 /** Para quem não devolve a resposta a ninguém (geração em segundo plano): nada sensível. */
 export const closedView: FollowupView = { clinical: false, documents: false, payments: false };
 
-type Offer = {
+export type Offer = {
   name: string; priceCents: number; validUntil: Date | null; planVersionId: string | null;
   requireNewAnamnesis: boolean; comboId?: string | null; eventId?: string | null; eventDate?: string | null;
   items: Array<{ procedureId: string; procedureName: string; sessionsTotal: number; durationMinutes: number; priceCents: number; sessionSchema: unknown; comboId?: string | null; comboName?: string | null; packagePriceCents?: number | null }>;
-  snapshot: { kind: 'combo' | 'plan' | 'event'; sourceVersion: number | null; payload: unknown };
+  snapshot: { kind: 'combo' | 'plan' | 'event' | 'quote'; sourceVersion: number | null; payload: unknown };
   contracts: Array<{ contractId: string; contractVersion: number; title: string; content: string | null; sourceObjectKey: string | null; sourceDocxObjectKey: string | null; contextConfiguration: unknown; allowedPlaceholders: unknown; requiredPlaceholders: unknown; renderedPdfObjectKey: string | null; renderedPdfHash: string | null; renderedPdfSize: number | null; renderedPdfContentType: string | null }>;
 };
 const protect = (tenantId: string, id: string, column: string, value: string | null) => value == null ? { contentCiphertext: null, contentNonce: null, contentKeyVersion: null } : (() => { const e = encryptValue(value, buildProtectedAad(tenantId, 'followup_contracts', id, column)); return { contentCiphertext: e.ciphertext, contentNonce: e.nonce, contentKeyVersion: e.keyVersion }; })();
@@ -53,7 +56,7 @@ const issueInitialTokens = async (tx: any, tenantId: string, participantRows: an
 type ContractRef = { contractId: string; title: string; sourceObjectKey?: string | null };
 
 // A versão publicada corrente de cada contrato modelo é resolvida e congelada na aplicação (plano ou evento).
-async function resolveAppliedContracts(tenantId: string, contractRows: ContractRef[], executor: any): Promise<Offer['contracts']> {
+export async function resolveAppliedContracts(tenantId: string, contractRows: ContractRef[], executor: any): Promise<Offer['contracts']> {
   const contractIds = contractRows.map((row) => row.contractId);
   const contractContentRows = contractIds.length ? await executor.select().from(contractVersions).where(and(eq(contractVersions.tenantId, tenantId), inArray(contractVersions.contractId, contractIds), sql`${contractVersions.version} = (select max(cv.version) from contract_versions cv where cv.tenant_id = ${tenantId} and cv.contract_id = ${contractVersions.contractId})`)).orderBy(desc(contractVersions.version)) : [];
   return contractRows.map((contract) => { const version = contractContentRows.find((row: any) => row.contractId === contract.contractId); if (!version || (!version.sourceDocxObjectKey && !validRenderedPdf(version))) throw invalid('A versão publicada do contrato não possui fonte DOCX ou PDF verificável.'); return { contractId: contract.contractId, contractVersion: version.version, title: contract.title, content: version.content ?? null, sourceObjectKey: contract.sourceObjectKey ?? version.sourceObjectKey ?? null, sourceDocxObjectKey: version.sourceDocxObjectKey ?? null, contextConfiguration: version.contextConfiguration, allowedPlaceholders: version.allowedPlaceholders, requiredPlaceholders: version.requiredPlaceholders, renderedPdfObjectKey: version.renderedPdfObjectKey ?? null, renderedPdfHash: version.renderedPdfHash ?? null, renderedPdfSize: version.renderedPdfSize ?? null, renderedPdfContentType: version.renderedPdfContentType ?? null }; });
@@ -108,7 +111,7 @@ async function resolveEvent(tenantId: string, eventId: string, executor: any): P
   };
 }
 
-async function resolveOffer(tenantId: string, offerType: 'combo' | 'plan' | 'event', offerId: string, executor: any): Promise<Offer> {
+export async function resolveOffer(tenantId: string, offerType: 'combo' | 'plan' | 'event', offerId: string, executor: any): Promise<Offer> {
   if (offerType === 'event') return resolveEvent(tenantId, offerId, executor);
   if (offerType === 'combo') {
     const combo = (await executor.select().from(combos).where(and(eq(combos.tenantId, tenantId), eq(combos.id, offerId), eq(combos.active, true))))[0];
@@ -160,46 +163,61 @@ export async function createFollowup(tenantId: string, patientId: string, offerT
   return db.transaction(async (tx) => {
     const patient = await requireActivePatient(tx, tenantId, patientId);
     const offer = await resolveOffer(tenantId, offerType, offerId, tx);
-    // Recusa antes de gravar: sem o perfil, o acompanhamento nasceria com o contrato em `failed`.
-    if (options.generatorUserId && offer.contracts.some((contract) => contract.sourceDocxObjectKey) && !await findProfessionalProfile(tx, tenantId, options.generatorUserId)) {
-      throw Object.assign(new Error('Complete o seu perfil profissional em Configurações para gerar o contrato desta oferta.'), { status: 409, code: 'PROFESSIONAL_PROFILE_REQUIRED' });
-    }
-    let patientPhone: string | null = null;
-    if (offer.contracts.length) {
-      if (!patient.phoneCiphertext || !patient.phoneNonce || !patient.phoneKeyVersion) throw invalid('Paciente precisa ter telefone cadastrado para assinar o contrato.');
-      patientPhone = normalizePhone(decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce, keyVersion: patient.phoneKeyVersion }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion)));
-      if (!patientPhone) throw invalid('Paciente precisa ter telefone cadastrado para assinar o contrato.');
-    }
-    const followupId = randomUUID();
-    if (!validCivilDate(options.contractApplicationDate)) throw invalid('Data de aplicação do contrato inválida.');
-    // Plano e evento nascem ociosos até a assinatura do paciente; combo entra ativo.
-    const status = offerType === 'combo' ? 'active' : 'idle';
-    const [created] = await tx.insert(followups).values({ id: followupId, tenantId, patientId, offerType, offerId, comboId: offerType === 'combo' ? offerId : null, planId: offerType === 'plan' ? offerId : null, planVersionId: offer.planVersionId, eventId: offer.eventId ?? null, eventDate: offer.eventDate ?? null, status, contractApplicationDate: offerType === 'combo' ? null : options.contractApplicationDate ?? offer.eventDate ?? null, offerNameSnapshot: offer.name, priceCents: offer.priceCents, validUntil: offer.validUntil }).returning();
-    if (options.failAfter === 'followup') throw new Error('Falha simulada na criação do acompanhamento.');
-    await tx.insert(followupItems).values(offer.items.map((item) => ({ tenantId, followupId, ...item })));
-    await tx.insert(followupSnapshots).values({ tenantId, followupId, kind: offer.snapshot.kind, sourceVersion: offer.snapshot.sourceVersion, payload: offer.snapshot.payload });
-    let initialTokens: Record<string, { patient?: any; professional?: any }> = {};
-    if (offer.contracts.length) {
-      const appliedContracts = await tx.insert(followupContracts).values(offer.contracts.map((contract) => { const id = randomUUID(); const protectedContent = protect(tenantId, id, 'content', contract.content); return { id, tenantId, followupId, contractId: contract.contractId, contractVersion: contract.contractVersion, titleSnapshot: contract.title, ...protectedContent, sourceObjectKey: contract.sourceObjectKey, renderedPdfObjectKey: contract.renderedPdfObjectKey, renderedPdfHash: contract.renderedPdfHash, renderedPdfSize: contract.renderedPdfSize, renderedPdfContentType: contract.renderedPdfContentType, status: contract.sourceDocxObjectKey ? 'generating' : 'pending' }; }) as any).returning();
-      // Contratos DOCX nascem como 'generating' (materialização assíncrona cria os
-      // processos de assinatura depois); sem contratos 'pending' não há o que inserir.
-      const pendingContracts = appliedContracts.filter((contract: any) => contract.status === 'pending');
-      if (pendingContracts.length) {
-        const processes = await tx.insert(signatureProcesses).values(pendingContracts.map((contract: any) => ({ tenantId, followupContractId: contract.id }))).returning();
-        const participants = await tx.insert(signatureParticipants).values(processes.flatMap((process: any) => [
-          { id: randomUUID(), tenantId, processId: process.id, role: 'patient', identitySnapshot: { role: 'patient', patientId: patient.id, fullName: patient.fullName, phoneLast4Hash: hashToken(patientPhone!.slice(-4)) } },
-          { id: randomUUID(), tenantId, processId: process.id, role: 'professional', identitySnapshot: { role: 'professional', assignment: 'clinic_representative' } },
-        ])).returning();
-        initialTokens = await issueInitialTokens(tx, tenantId, participants, options.representativeToken === true);
-      }
-    }
-    if (options.failAfter === 'items') throw new Error('Falha simulada na materialização do acompanhamento.');
-    const forms = await offerForms(tenantId, offer, tx);
-    if (forms.length) await tx.insert(appliedAnamneses).values(forms.map(({ form, version }: any) => ({ tenantId, patientId, followupId, anamnesisId: form.id, version: version.version, titleSnapshot: form.title, schemaSnapshot: version.schema, validityMonths: form.validityMonths ?? 12, required: true })));
-    if (options.failAfter === 'anamneses') throw new Error('Falha simulada nas dependências do acompanhamento.');
+    const { followupId, signatureTokens: initialTokens } = await materializeFollowup(tx, tenantId, patient, offer, { ...options, offerType, offerId });
     const result = await getFollowup(tenantId, followupId, tx, options.view ?? closedView);
     return result ? { ...result, signatureTokens: initialTokens } : result;
   });
+}
+
+/**
+ * Grava o acompanhamento de uma oferta já resolvida (itens, contratos e anamneses) na transação de quem chama, que já
+ * travou o paciente. `quote` é a lista de procedimentos de um orçamento (ADR 0024). `itemsCreatedAt` fixa a ordem dos
+ * itens, que é a do rateio por sessão.
+ */
+export async function materializeFollowup(
+  tx: any, tenantId: string, patient: Awaited<ReturnType<typeof requireActivePatient>>, offer: Offer,
+  options: { offerType: 'combo' | 'plan' | 'event' | 'quote'; offerId: string; failAfter?: string; contractApplicationDate?: string | null; generatorUserId?: string; representativeToken?: boolean; itemsCreatedAt?: Date },
+) {
+  const { offerType, offerId } = options;
+  const patientId = patient.id;
+  // Recusa antes de gravar: sem o perfil, o acompanhamento nasceria com o contrato em `failed`.
+  if (options.generatorUserId && offer.contracts.some((contract) => contract.sourceDocxObjectKey) && !await findProfessionalProfile(tx, tenantId, options.generatorUserId)) {
+    throw Object.assign(new Error('Complete o seu perfil profissional em Configurações para gerar o contrato desta oferta.'), { status: 409, code: 'PROFESSIONAL_PROFILE_REQUIRED' });
+  }
+  let patientPhone: string | null = null;
+  if (offer.contracts.length) {
+    if (!patient.phoneCiphertext || !patient.phoneNonce || !patient.phoneKeyVersion) throw invalid('Paciente precisa ter telefone cadastrado para assinar o contrato.');
+    patientPhone = normalizePhone(decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce, keyVersion: patient.phoneKeyVersion }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion)));
+    if (!patientPhone) throw invalid('Paciente precisa ter telefone cadastrado para assinar o contrato.');
+  }
+  const followupId = randomUUID();
+  if (!validCivilDate(options.contractApplicationDate)) throw invalid('Data de aplicação do contrato inválida.');
+  // Plano e evento nascem ociosos até a assinatura do paciente; combo e orçamento de procedimentos entram ativos.
+  const status = offerType === 'combo' || offerType === 'quote' ? 'active' : 'idle';
+  const [created] = await tx.insert(followups).values({ id: followupId, tenantId, patientId, offerType, offerId, comboId: offerType === 'combo' ? offerId : null, planId: offerType === 'plan' ? offerId : null, planVersionId: offer.planVersionId, eventId: offer.eventId ?? null, eventDate: offer.eventDate ?? null, status, contractApplicationDate: offerType === 'combo' ? null : options.contractApplicationDate ?? offer.eventDate ?? null, offerNameSnapshot: offer.name, priceCents: offer.priceCents, validUntil: offer.validUntil }).returning();
+  if (options.failAfter === 'followup') throw new Error('Falha simulada na criação do acompanhamento.');
+  await tx.insert(followupItems).values(offer.items.map((item, index) => ({ tenantId, followupId, ...item, ...(options.itemsCreatedAt ? { createdAt: new Date(options.itemsCreatedAt.getTime() + index) } : {}) })));
+  await tx.insert(followupSnapshots).values({ tenantId, followupId, kind: offer.snapshot.kind, sourceVersion: offer.snapshot.sourceVersion, payload: offer.snapshot.payload });
+  let initialTokens: Record<string, { patient?: any; professional?: any }> = {};
+  if (offer.contracts.length) {
+    const appliedContracts = await tx.insert(followupContracts).values(offer.contracts.map((contract) => { const id = randomUUID(); const protectedContent = protect(tenantId, id, 'content', contract.content); return { id, tenantId, followupId, contractId: contract.contractId, contractVersion: contract.contractVersion, titleSnapshot: contract.title, ...protectedContent, sourceObjectKey: contract.sourceObjectKey, renderedPdfObjectKey: contract.renderedPdfObjectKey, renderedPdfHash: contract.renderedPdfHash, renderedPdfSize: contract.renderedPdfSize, renderedPdfContentType: contract.renderedPdfContentType, status: contract.sourceDocxObjectKey ? 'generating' : 'pending' }; }) as any).returning();
+    // Contratos DOCX nascem como 'generating' (materialização assíncrona cria os
+    // processos de assinatura depois); sem contratos 'pending' não há o que inserir.
+    const pendingContracts = appliedContracts.filter((contract: any) => contract.status === 'pending');
+    if (pendingContracts.length) {
+      const processes = await tx.insert(signatureProcesses).values(pendingContracts.map((contract: any) => ({ tenantId, followupContractId: contract.id }))).returning();
+      const participants = await tx.insert(signatureParticipants).values(processes.flatMap((process: any) => [
+        { id: randomUUID(), tenantId, processId: process.id, role: 'patient', identitySnapshot: { role: 'patient', patientId: patient.id, fullName: patient.fullName, phoneLast4Hash: hashToken(patientPhone!.slice(-4)) } },
+        { id: randomUUID(), tenantId, processId: process.id, role: 'professional', identitySnapshot: { role: 'professional', assignment: 'clinic_representative' } },
+      ])).returning();
+      initialTokens = await issueInitialTokens(tx, tenantId, participants, options.representativeToken === true);
+    }
+  }
+  if (options.failAfter === 'items') throw new Error('Falha simulada na materialização do acompanhamento.');
+  const forms = await offerForms(tenantId, offer, tx);
+  if (forms.length) await tx.insert(appliedAnamneses).values(forms.map(({ form, version }: any) => ({ tenantId, patientId, followupId, anamnesisId: form.id, version: version.version, titleSnapshot: form.title, schemaSnapshot: version.schema, validityMonths: form.validityMonths ?? 12, required: true })));
+  if (options.failAfter === 'anamneses') throw new Error('Falha simulada nas dependências do acompanhamento.');
+  return { followupId, signatureTokens: initialTokens };
 }
 
 /**
@@ -209,11 +227,12 @@ export async function createFollowup(tenantId: string, patientId: string, offerT
 async function describeFollowups(executor: any, tenantId: string, rows: any[], view: FollowupView, only?: string) {
   if (!rows.length) return [];
   const of = (table: { tenantId: any; followupId: any }, ...extra: any[]) => and(eq(table.tenantId, tenantId), only ? eq(table.followupId, only) : isNotNull(table.followupId), ...extra);
-  const [items, contractsRows, anamnesesRows, paymentRows] = await Promise.all([
+  const [items, contractsRows, anamnesesRows, paymentRows, installmentRows] = await Promise.all([
     executor.select().from(followupItems).where(of(followupItems)),
     executor.select().from(followupContracts).where(of(followupContracts, sql`${followupContracts.status} <> 'cancelled'`)),
     executor.select().from(appliedAnamneses).where(of(appliedAnamneses)),
     view.payments ? executor.select().from(payments).where(of(payments)) : null,
+    view.payments ? executor.select().from(followupInstallments).where(of(followupInstallments)) : null,
   ]);
   const latestContracts = new Map<string, any>();
   for (const contract of contractsRows as any[]) {
@@ -229,12 +248,19 @@ async function describeFollowups(executor: any, tenantId: string, rows: any[], v
     for (const item of list) groups.set(item.followupId, [...(groups.get(item.followupId) ?? []), item]);
     return (id: string) => groups.get(id) ?? [];
   };
-  const itemsOf = byFollowup(items), contractsOf = byFollowup(visibleContractRows), anamnesesOf = byFollowup(anamnesesRows), paymentsOf = byFollowup(paymentRows ?? []);
+  const itemsOf = byFollowup(items), contractsOf = byFollowup(visibleContractRows), anamnesesOf = byFollowup(anamnesesRows), paymentsOf = byFollowup(paymentRows ?? []), installmentsOf = byFollowup(installmentRows ?? []);
+  const today = civilDateOf(new Date());
   return rows.map((row) => {
     const responseItems = itemsOf(row.id).map((item: any) => ({ ...idShape(item), procedureId: item.procedureId, procedureName: item.procedureName, priceCents: item.priceCents, sessionsTotal: item.sessionsTotal, sessionsPerformed: item.sessionsPerformed, comboId: item.comboId ?? null, comboName: item.comboName ?? null, packagePriceCents: item.packagePriceCents ?? null, cancelledAt: item.cancelledAt ?? null }));
     const responseAnamneses = anamnesesOf(row.id).map((form: any) => ({ id: form.id, title: form.titleSnapshot, required: form.required, schemaSnapshot: form.schemaSnapshot, answered: !!form.submittedAt, submittedAt: form.submittedAt, validUntil: form.validUntil }));
     const responseContracts = contractsOf(row.id).map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed' }; });
-    const response = { ...idShape(row), offerName: row.offerNameSnapshot, items: responseItems, contracts: view.documents ? responseContracts : [], anamneses: view.clinical ? responseAnamneses : [], ...(paymentRows ? { payments: paymentsOf(row.id).filter((payment: any) => !payment.deletedAt).map(paymentResponse) } : {}), blocked: row.status === 'idle' || responseAnamneses.some((form: any) => form.required && !form.answered) };
+    const livePayments = paymentsOf(row.id).filter((payment: any) => !payment.deletedAt);
+    // Parcelas e saldo repartido são de cobrança: só saem para quem tem `payments`.
+    const money = () => {
+      const settled = settle({ priceCents: row.priceCents, paidCents: livePayments.reduce((sum: number, payment: any) => sum + payment.amountCents, 0), cancelled: row.status === 'cancelled', installments: installmentsOf(row.id), today });
+      return { payments: livePayments.map(paymentResponse), installments: settled.installments, receivable: receivableParts(settled) };
+    };
+    const response = { ...idShape(row), offerName: row.offerNameSnapshot, items: responseItems, contracts: view.documents ? responseContracts : [], anamneses: view.clinical ? responseAnamneses : [], ...(paymentRows ? money() : {}), blocked: row.status === 'idle' || responseAnamneses.some((form: any) => form.required && !form.answered) };
     // Motivo do cancelamento é texto livre sobre o caso.
     if (view.clinical) return response;
     const { cancellationReason: _reason, ...visible } = response as typeof response & { cancellationReason?: string | null };

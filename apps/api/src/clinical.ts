@@ -285,7 +285,7 @@ async function reconcileReservedCleanupJobs(tenantId: string) {
 }
 
 export async function retryDocumentCleanupJobs(tenantId: string) {
-  const jobs = await getDatabase().select({ id: documentCleanupJobs.id }).from(documentCleanupJobs).where(and(eq(documentCleanupJobs.tenantId, tenantId), sql`${documentCleanupJobs.status} in ('pending', 'failed') or (${documentCleanupJobs.status} = 'processing' and ${documentCleanupJobs.claimExpiresAt} < now())`));
+  const jobs = await getDatabase().select({ id: documentCleanupJobs.id }).from(documentCleanupJobs).where(and(eq(documentCleanupJobs.tenantId, tenantId), sql`(${documentCleanupJobs.status} in ('pending', 'failed') or (${documentCleanupJobs.status} = 'processing' and ${documentCleanupJobs.claimExpiresAt} < now()))`));
   const results = await Promise.all(jobs.map((job) => retryDocumentCleanupJob(tenantId, job.id)));
   return results.concat(await reconcileReservedCleanupJobs(tenantId));
 }

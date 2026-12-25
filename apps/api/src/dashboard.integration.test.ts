@@ -222,12 +222,12 @@ integration('Painel do dia com PostgreSQL', () => {
     expect(body.agenda).toEqual([
       {
         appointmentId: world.ids.performed, startsAt: clinicTime(0, '08:00'), endsAt: clinicTime(0, '08:30'), time: '08:00',
-        patient: { id: world.ids.bruno, name: 'Bruno Balcão' }, professional: null, procedures: [], status: 'confirmed', patientConfirmedAt: null,
+        patient: { id: world.ids.bruno, name: 'Bruno Balcão' }, professional: null, procedures: [], status: 'confirmed', patientConfirmedAt: null, fitIn: false,
       },
       {
         appointmentId: world.ids.later, startsAt: clinicTime(0, '14:00'), endsAt: clinicTime(0, '14:30'), time: '14:00',
         patient: { id: world.ids.ana, name: 'Ana Agenda' }, professional: { userId: world.professional.userId, name: 'Paula Profissional' },
-        procedures: [{ name: 'Limpeza de pele', quantity: 1 }], status: 'rescheduled', patientConfirmedAt: expect.any(Date),
+        procedures: [{ name: 'Limpeza de pele', quantity: 1 }], status: 'rescheduled', patientConfirmedAt: expect.any(Date), fitIn: false,
       },
     ]);
   });

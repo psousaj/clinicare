@@ -6,7 +6,7 @@ import PizZip from 'pizzip';
 import {
   anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
   appointments, attendancePhotos, attendances, authUsers, buildPatientAad, buildProtectedAad, clinicalNotes, clinicAuditLog, closeDatabase,
-  contracts, contractVersions, crmOpportunities, crmOpportunityEvents, encryptValue, followupContracts, followupItems, followups, getDatabase, migrateDatabase,
+  contracts, contractVersions, crmOpportunities, crmOpportunityEvents, encryptValue, followupContracts, followupInstallments, followupItems, followups, getDatabase, migrateDatabase,
   patientAttachments, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, publicConsents, recoveryActions, searchHmac, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, userTenantMemberships,
@@ -107,7 +107,7 @@ async function seedFull(tenantId: string, patientId: string, professionalId: str
   await db.insert(followupItems).values({ id: ids.item, tenantId, followupId: ids.followup, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, sessionsTotal: 2, sessionsPerformed: 1, durationMinutes: 60, priceCents: 15000, sessionSchema: SCHEMA });
   await db.insert(patientPendingOperations).values({ tenantId, patientId, kind: `pendencia-${tag}`, resolvedAt: at('2026-03-09T12:00:00Z') });
   await db.insert(appointments).values([
-    { id: ids.appointment, tenantId, patientId, professionalUserId: professionalId, startsAt: at('2026-03-10T17:00:00Z'), endsAt: at('2026-03-10T18:00:00Z'), status: 'confirmed', ...protect(tenantId, 'appointments', ids.appointment, 'notes', `Nota do agendamento ${tag} ${ATTACK}`) },
+    { id: ids.appointment, tenantId, patientId, professionalUserId: professionalId, startsAt: at('2026-03-10T17:00:00Z'), endsAt: at('2026-03-10T18:00:00Z'), status: 'confirmed', fitIn: true, ...protect(tenantId, 'appointments', ids.appointment, 'notes', `Nota do agendamento ${tag} ${ATTACK}`) },
     { id: ids.cancelledAppointment, tenantId, patientId, startsAt: at('2026-03-20T17:00:00Z'), endsAt: at('2026-03-20T18:00:00Z'), status: 'cancelled', deletedAt: at('2026-03-19T12:00:00Z') },
   ]);
   await db.insert(appointmentItems).values({ tenantId, appointmentId: ids.appointment, followupId: ids.followup, followupItemId: ids.item, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, minutesEach: 60, confirmationStatus: 'confirmed' });
@@ -143,6 +143,11 @@ async function seedFull(tenantId: string, patientId: string, professionalId: str
   await db.insert(payments).values([
     { id: ids.payment, tenantId, followupId: ids.followup, amountCents: 15000, method: 'pix', receivedAt: at('2026-03-10T18:00:00Z'), idempotencyKey: `idempotency-${tag}-${randomUUID()}`, ...protect(tenantId, 'payments', ids.payment, 'notes', `Comprovante ${tag}`) },
     { id: ids.deletedPayment, tenantId, followupId: ids.followup, amountCents: 500, method: 'cash', receivedAt: at('2026-03-11T18:00:00Z'), deletedAt: at('2026-03-12T18:00:00Z'), deletionReason: `Lançado em dobro ${tag}` },
+  ]);
+  // Vencimentos com o valor do acompanhamento: a primeira parcela já está quitada pelo que foi pago.
+  await db.insert(followupInstallments).values([
+    { tenantId, followupId: ids.followup, position: 1, dueOn: '2026-03-15', amountCents: 10_000, createdByUserId: professionalId },
+    { tenantId, followupId: ids.followup, position: 2, dueOn: '2026-04-15', amountCents: 20_000, createdByUserId: professionalId },
   ]);
   await db.insert(paymentRelations).values({ tenantId, paymentId: ids.deletedPayment, relatedPaymentId: ids.payment, relationType: 'refund' });
 
@@ -299,7 +304,7 @@ const DATA_TABLES = [
   'crm_opportunity_events', 'crm_opportunities',
   'signature_events', 'signature_preview_candidates', 'signature_evidence', 'signature_revisions', 'signature_external_receipts',
   'signature_external_attempts', 'signature_operations', 'signature_tokens', 'signature_participants', 'signature_processes',
-  'applied_documents', 'applied_document_revisions', 'followup_contracts', 'contract_versions', 'contracts', 'payment_relations', 'payments',
+  'followup_installments', 'applied_documents', 'applied_document_revisions', 'followup_contracts', 'contract_versions', 'contracts', 'payment_relations', 'payments',
   'patient_attachments', 'clinical_notes', 'patient_problems', 'attendance_photos', 'attendances', 'appointment_confirmations', 'appointment_items', 'appointments', 'applied_anamnesis_notes', 'applied_anamneses', 'anamneses',
   'followup_items', 'followups', 'procedures', 'patient_pending_operations', 'patients',
 ];
@@ -362,7 +367,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.file(`${term}-1-assinado.pdf`).equals(Buffer.from(seeded.signed))).toBe(true);
 
     const data = zip.data();
-    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'anexos', 'oportunidades', 'açõesDoRadar', 'consentimentos']);
+    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'anexos', 'oportunidades', 'orçamentos', 'açõesDoRadar', 'consentimentos']);
     expect(data.sobre.geradoEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(data.clínica.nome).toBe(clinic.name);
     expect(data.cadastro).toMatchObject({ nomeCompleto: `Joana Titular ${ATTACK}`, email: 'joana.titular@example.test', telefone: '5585988887777', cpf: '52998224725', dataDeNascimento: '1990-04-05', observações: `Observações do cadastro ${ATTACK}`, situação: 'ativo' });
@@ -370,6 +375,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(data.agendamentos).toHaveLength(2);
     expect(data.agendamentos[0]).toMatchObject({ número: 1, início: '2026-03-10T17:00:00.000Z', situação: 'atendimento realizado', profissional: 'Dra. Profissional', observações: `Nota do agendamento titular ${ATTACK}`, procedimentos: [{ nome: 'Limpeza de Pele titular', situação: 'realizado', acompanhamento: 1 }] });
     expect(data.agendamentos[1]).toMatchObject({ situação: 'cancelado', excluídoEm: '2026-03-19T12:00:00.000Z' });
+    expect(data.agendamentos.map((row: any) => row.marcadoComoEncaixe)).toEqual([true, undefined]);
 
     expect(data['confirmações']).toEqual([
       { agendamento: 1, primeiroLinkGeradoEm: '2026-03-08T12:00:00.000Z', válidoAté: '2026-03-10T17:00:00.000Z', confirmadoPeloPacienteEm: null, invalidadoEm: '2026-03-09T11:00:00.000Z' },
@@ -410,6 +416,11 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     ]);
 
     expect(data.acompanhamentos[0]).toMatchObject({ número: 1, oferta: 'Oferta titular', valor: { centavos: 30000, formatado: 'R$ 300,00' }, procedimentos: [{ sessõesContratadas: 2, sessõesRealizadas: 1, preçoDaSessão: { centavos: 15000 } }] });
+    expect(data.acompanhamentos[0].vencimentos).toEqual([
+      { número: 1, vencimento: '2026-03-15', valor: { centavos: 10000, formatado: 'R$ 100,00' }, emAberto: { centavos: 0, formatado: 'R$ 0,00' }, situação: 'quitada' },
+      { número: 2, vencimento: '2026-04-15', valor: { centavos: 20000, formatado: 'R$ 200,00' }, emAberto: { centavos: 15000, formatado: 'R$ 150,00' }, situação: 'atrasada' },
+    ]);
+    expect(data.acompanhamentos[1].vencimentos).toEqual([]);
     expect(data.acompanhamentos[1]).toMatchObject({ situação: 'cancelado', motivoDoCancelamento: 'Desistência titular' });
     expect(data.pagamentos[0]).toMatchObject({ número: 1, forma: 'Pix', valor: { centavos: 15000, formatado: 'R$ 150,00' }, observações: 'Comprovante titular', situação: 'registrado' });
     expect(data.pagamentos[1]).toMatchObject({ situação: 'excluído', motivoDaExclusão: 'Lançado em dobro titular', ajustes: [{ tipo: 'estorno', pagamentoRelacionado: 1 }] });
@@ -464,7 +475,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
 
     const [audit] = await auditOf(clinic.tenantId, patientId);
     expect(audit).toMatchObject({ actorUserId: clinic.actor.userId, targetType: 'patient' });
-    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, evolução: 2, problemasEAlergias: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, anexos: 2, oportunidades: 2, açõesDoRadar: 2, consentimentos: 3, arquivos: 7 });
+    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, evolução: 2, problemasEAlergias: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, anexos: 2, oportunidades: 2, orçamentos: 0, açõesDoRadar: 2, consentimentos: 3, arquivos: 7 });
   }, 60_000);
 
   it('não leva segredo, e-mail da equipe, representante nem dado de outro paciente ou outra clínica', async () => {
@@ -559,7 +570,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.names).toEqual(['dados.json', 'resumo.html']);
     const data = zip.data();
     expect(data.cadastro).toMatchObject({ nomeCompleto: 'Paciente Sem Nada', email: null, telefone: null, cpf: null, observações: null, situação: 'desativado' });
-    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'anexos', 'oportunidades', 'açõesDoRadar', 'consentimentos']) expect(data[key]).toEqual([]);
+    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'anexos', 'oportunidades', 'orçamentos', 'açõesDoRadar', 'consentimentos']) expect(data[key]).toEqual([]);
     expect(zip.text('resumo.html')).toContain('Nenhum registro.');
     expect((await auditOf(clinic.tenantId, emptyId))[0]!.detail).toMatchObject({ arquivos: 0 });
   });

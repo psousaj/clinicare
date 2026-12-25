@@ -1,6 +1,6 @@
 # Arquivar e apagar paciente
 
-- **Status:** Aceito. Arquivar entregue na 2.1; apagar ainda não foi implementado.
+- **Status:** Aceito. Entregue na 2.1 na API.
 - **Data:** 2026-12-24.
 
 ## Contexto
@@ -22,7 +22,13 @@ Havia uma rota só, `DELETE /api/patients/:id`, com o nome de exclusão: gravava
 
 **Toda escrita trava o paciente antes** (`requireActivePatient`), para não correr junto com o arquivamento. A ordem de travas é: consultiva, paciente, acompanhamento.
 
-**Apagar** (a implementar) só cabe a quem não tem atendimento (inclusive cancelado), acompanhamento, pagamento, anamnese respondida, evolução, problema ou anexo (inclusive excluído). Pede o nome completo, trava o paciente, confere tudo de novo e remove numa transação o que aponta para ele. Nunca usa `ON DELETE CASCADE`: uma tabela esquecida faz a chave estrangeira falhar e nada é apagado. A auditoria `patient.erase` guarda id e contagens.
+**Apagar** (`POST /api/patients/:id/erase`) só cabe a quem não tem atendimento (inclusive cancelado), acompanhamento, pagamento, anamnese respondida, evolução, problema, anexo (inclusive excluído) ou orçamento aceito. Vale para o arquivado também. Pede o nome completo (sem diferenciar maiúsculas nem espaços a mais; acento conta).
+
+- Numa transação só: trava o quadro do CRM, o paciente e os registros dele, confere tudo de novo e remove consentimentos, confirmações, itens, ações do radar, orçamentos, oportunidades ligadas (e seus eventos), agendamentos, anamneses não respondidas, pendências e o cadastro. O link público de confirmação trava o agendamento e não o paciente, por isso os registros também são travados.
+- Nunca usa `ON DELETE CASCADE`: uma tabela esquecida faz a chave estrangeira falhar e nada é apagado.
+- Toda tabela ligada ao paciente está classificada em `PATIENT_TABLES` (impede apagar ou é apagada junto); um teste que lê o catálogo do PostgreSQL falha quando surge uma sem classificação.
+- Nada do que é apagado tem arquivo no storage (anexos, fotos e documentos ficam debaixo do que impede apagar). Se passar a ter, o objeto vai para a fila de limpeza e é apagado só depois do commit.
+- A auditoria `patient.erase` guarda id e contagens, sem nome. Repetir responde 404.
 
 ## Consequências
 
@@ -30,3 +36,4 @@ Havia uma rota só, `DELETE /api/patients/:id`, com o nome de exclusão: gravava
 - Quem já estava desativado passa a ser "arquivado" e sai também do "a receber", do painel, da agenda, do CRM e das assinaturas pendentes. O número na tela muda na atualização.
 - A rota antiga não conferia acompanhamento nem agendamento. Cadastro desativado com algo em aberto fica fora das telas e não aceita baixa nem cancelamento: para resolver, reativa-se, conclui-se e arquiva-se de novo. O link de assinatura de um contrato que tenha ficado pendente nesses cadastros continua valendo até expirar.
 - Leitor novo de dado de paciente precisa decidir se é operacional (filtra os arquivados) ou histórico (não filtra).
+- Apagar só se desfaz por backup. As faltas e os cancelamentos do cadastro apagado somem dos meses passados no relatório gerencial.

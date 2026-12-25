@@ -200,7 +200,7 @@ integration('PostgreSQL event followups', () => {
     const solo = created.items.find((item: any) => item.procedureId === f.a);
     await getDatabase().update(followups).set({ status: 'active' }).where(eq(followups.id, created.id));
     const drop = () => api(`/api/followups/${created.id}/items/${solo.id}/cancel`, 'POST', {});
-    const booked = await (await api('/api/appointments', 'POST', { patientId, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), items: [{ followupItemId: solo.id }] })).json() as any;
+    const booked = await (await api('/api/appointments', 'POST', { patientId, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), items: [{ followupItemId: solo.id }], fitIn: true })).json() as any;
     expect((await api(`/api/appointments/${booked.id}/confirm`, 'POST', {})).status).toBe(200);
     expect((await drop()).status).toBe(409);
     const [attendance] = await getDatabase().select().from(attendances).where(eq(attendances.followupItemId, solo.id));
@@ -217,7 +217,7 @@ integration('PostgreSQL event followups', () => {
     const solo = created.items.find((item: any) => item.procedureId === f.a);
     expect((await api(`/api/followups/${created.id}/items/${solo.id}/cancel`, 'POST', {})).status).toBe(200);
     await getDatabase().update(followups).set({ status: 'active' }).where(eq(followups.id, created.id));
-    expect((await api('/api/appointments', 'POST', { patientId, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), items: [{ followupItemId: solo.id }] })).status).toBe(409);
+    expect((await api('/api/appointments', 'POST', { patientId, startsAt: new Date().toISOString(), endsAt: new Date(Date.now() + 3600000).toISOString(), items: [{ followupItemId: solo.id }], fitIn: true })).status).toBe(409);
     expect((await api('/api/attendances', 'POST', { patientId, followupItemId: solo.id })).status).toBe(409);
   });
 

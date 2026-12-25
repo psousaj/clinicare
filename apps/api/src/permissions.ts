@@ -115,6 +115,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'GET /api/patients/:id/removal': 'patients.remove',
   'POST /api/patients/:id/archive': 'patients.remove',
   'POST /api/patients/:id/unarchive': 'patients.remove',
+  'POST /api/patients/:id/erase': 'patients.remove',
   'GET /api/patients/:id/relationship': 'clinical',
   'GET /api/patients/:id/history': 'clinical',
 
@@ -178,6 +179,18 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/payments': 'payments',
   'DELETE /api/payments/:id': 'payments',
 
+  // Vencimentos (ADR 0021). Gravar parcelas exige também `finance.installments`; ler e remover, não.
+  'PUT /api/followups/:id/installments': 'payments',
+  'GET /api/receivables': 'payments',
+
+  // Orçamento (ADR 0024): administrador e recepção. Escrever exige `sales.quotes`; a lista continua legível sem ele.
+  'GET /api/quotes': 'crm',
+  'POST /api/quotes': 'crm',
+  'PUT /api/quotes/:id': 'crm',
+  'POST /api/quotes/:id/send': 'crm',
+  'POST /api/quotes/:id/cancel': 'crm',
+  'POST /api/quotes/:id/open': 'crm',
+
   // Pix: a chave é da gestão; quem cobra só descobre se está configurada (a resposta é cortada no handler).
   'GET /api/clinic/pix-settings': 'payments',
   'PUT /api/clinic/pix-settings': 'clinic.manage',
@@ -192,6 +205,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PATCH /api/finance/expenses/:id/payment': 'finance',
   'DELETE /api/finance/expenses/:id': 'finance',
   'GET /api/finance/report': 'finance',
+  'GET /api/finance/management-report': 'finance',
   'GET /api/finance/commissions': 'finance',
   'GET /api/finance/commissions/:userId': 'finance',
   'GET /api/finance/commission-rates': 'finance',
@@ -242,6 +256,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/appointments/:id/arrival': 'schedule',
   'DELETE /api/appointments/:id/arrival': 'schedule',
   'GET /api/reception/cash': 'payments',
+  // Bloqueios da agenda (ADR 0020).
+  'GET /api/schedule-blocks': 'schedule',
+  'POST /api/schedule-blocks': 'schedule',
+  'PUT /api/schedule-blocks/:id': 'schedule',
+  'DELETE /api/schedule-blocks/:id': 'schedule',
 
   // Agenda
   'GET /api/appointments/tomorrow-confirmations': 'schedule',

@@ -8,14 +8,14 @@
  * sozinha. Ids internos não saem; os registros se referem uns aos outros por `número`.
  */
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { applicationAmount, applicationSide, applicationTotals, APPLICATION_VIEW_NAMES } from '@clinicare/config/application-map';
 import {
   appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, appointments,
   attendanceApplications, attendancePhotos, attendances, buildProtectedAad, clinicalNotes, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
   getDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
-  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents,
+  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents, quotes,
 } from '@clinicare/db';
 import type { ApplicationContent } from './application-map';
 import type { ClinicSession } from './auth-routes';
@@ -25,6 +25,9 @@ import { recordClinicAudit } from './clinic-audit';
 import { decryptMaterializationContext } from './contract-materialization';
 import { revealOpportunityField } from './crm';
 import { inspectImage } from './images';
+import { planOf, quoteAcceptance, quoteItems, quoteMessage, snapshotOf } from './quotes';
+import { loadSchedules } from './installment-store';
+import { settle } from './installments';
 import { ATTACHMENT_TYPES, CATEGORY_NAMES, revealDeleteReason, revealOriginalName, revealTitle } from './patient-attachments';
 import { logger } from './logger';
 import { renderPatientHtml, type PatientExportData } from './patient-export-html';
@@ -314,6 +317,7 @@ async function schedule(ctx: Context) {
     fim: iso(row.endsAt),
     situação: translate({ planned: 'agendado', confirmed: 'atendimento realizado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'não compareceu' }, row.status),
     chegadaEm: iso(row.arrivedAt),
+    ...(row.fitIn ? { marcadoComoEncaixe: true } : {}),
     motivoDaFalta: row.noShowReason,
     excluídoEm: iso(row.deletedAt),
     profissional: names.get(row.professionalUserId!) ?? null,
@@ -509,10 +513,27 @@ async function treatments(ctx: Context) {
   const items = ctx.followups.length
     ? await tx.select().from(followupItems).where(and(eq(followupItems.tenantId, tenantId), inArray(followupItems.followupId, ctx.followups.map((row) => row.id)))).orderBy(asc(followupItems.createdAt), asc(followupItems.id))
     : [];
+  const ids = ctx.followups.map((row) => row.id);
+  const scheduleOf = await loadSchedules(tx, tenantId, ids);
+  const paid = ids.length
+    ? await tx.select({ followupId: payments.followupId, amountCents: payments.amountCents }).from(payments)
+      .where(and(eq(payments.tenantId, tenantId), inArray(payments.followupId, ids), isNull(payments.deletedAt)))
+    : [];
+  const today = civilDateOf(new Date());
+  const installmentsOf = (row: Followup) => settle({
+    priceCents: row.priceCents, cancelled: row.status === 'cancelled', installments: scheduleOf(row.id), today,
+    paidCents: paid.filter((payment) => payment.followupId === row.id).reduce((sum, payment) => sum + payment.amountCents, 0),
+  }).installments.map((item) => ({
+    número: item.position,
+    vencimento: item.dueOn,
+    valor: money(item.amountCents),
+    emAberto: money(item.openCents),
+    situação: translate({ paid: 'quitada', overdue: 'atrasada', upcoming: 'a vencer', void: 'sem cobrança' }, item.status),
+  }));
   return ctx.followups.map((row) => ({
     número: ctx.followupNumber(row.id),
     oferta: row.offerNameSnapshot,
-    tipo: translate({ procedure: 'atendimento avulso', combo: 'combo', plan: 'plano', event: 'evento' }, row.offerType),
+    tipo: translate({ procedure: 'atendimento avulso', combo: 'combo', plan: 'plano', event: 'evento', quote: 'orçamento' }, row.offerType),
     situação: translate({ idle: 'aguardando assinatura', active: 'em andamento', completed: 'concluído', cancelled: 'cancelado' }, row.status),
     valor: money(row.priceCents),
     dataDoEvento: row.eventDate,
@@ -522,6 +543,7 @@ async function treatments(ctx: Context) {
     concluídoEm: iso(row.completedAt),
     canceladoEm: iso(row.cancelledAt),
     motivoDoCancelamento: row.cancellationReason,
+    vencimentos: installmentsOf(row),
     procedimentos: items.filter((item) => item.followupId === row.id).map((item) => ({
       nome: item.procedureName,
       sessõesContratadas: item.sessionsTotal,
@@ -717,7 +739,48 @@ async function opportunities(ctx: Context) {
   }));
 }
 
-const RADAR_TYPES = { no_show_risk: 'risco de falta', stale_quote: 'orçamento parado', overdue_return: 'retorno vencido', open_balance: 'saldo em aberto' };
+const QUOTE_STATUSES = { draft: 'rascunho', sent: 'enviado', accepted: 'aceito', opened: 'aberto como acompanhamento', cancelled: 'cancelado' };
+
+/** Os orçamentos das oportunidades do paciente, mesmo cancelados. Quem os fez não sai. */
+async function quoteRows(ctx: Context) {
+  const { tx, tenantId } = ctx;
+  const own = tx.select({ id: crmOpportunities.id }).from(crmOpportunities)
+    .where(and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.patientId, ctx.patient.id)));
+  return tx.select().from(quotes).where(and(eq(quotes.tenantId, tenantId), inArray(quotes.opportunityId, own))).orderBy(asc(quotes.number));
+}
+
+async function quoteRecords(ctx: Context) {
+  return (await quoteRows(ctx)).map((row) => {
+    let message: string | null;
+    let acceptance: ReturnType<typeof quoteAcceptance>;
+    try { message = quoteMessage(row); } catch { throw unreadable(ctx, 'quotes', row.id, 'message'); }
+    try { acceptance = quoteAcceptance(row); } catch { throw unreadable(ctx, 'quotes', row.id, 'acceptance'); }
+    return {
+      número: row.number,
+      situação: translate(QUOTE_STATUSES, row.status),
+      oferta: snapshotOf(row).name,
+      itens: quoteItems(row).map((item) => ({ nome: item.name, sessões: item.sessions, valorComDesconto: money(item.netCents) })),
+      subtotal: money(row.subtotalCents),
+      desconto: money(row.discountCents),
+      total: money(row.totalCents),
+      entrada: money(row.depositCents),
+      parcelas: planOf(row).installments.map((item) => ({ vencimento: item.dueOn, valor: money(item.amountCents) })),
+      válidoAté: row.validUntil,
+      mensagem: message,
+      criadoEm: iso(row.createdAt),
+      enviadoEm: iso(row.sentAt),
+      aceitoEm: iso(row.acceptedAt),
+      canceladoEm: iso(row.cancelledAt),
+      aceite: acceptance && {
+        nomeDigitado: acceptance.fullName, endereçoDeRede: acceptance.ip, navegador: acceptance.userAgent,
+        textoAceito: acceptance.consentText, versãoDoTexto: acceptance.consentVersion,
+      },
+      acompanhamento: ctx.followupNumber(row.followupId),
+    };
+  });
+}
+
+const RADAR_TYPES = { no_show_risk: 'risco de falta', stale_quote: 'orçamento parado', overdue_return: 'retorno vencido', open_balance: 'saldo em aberto', overdue_installment: 'parcela atrasada' };
 const RADAR_ACTIONS = { contacted: 'chamado', recovered: 'recuperado', dismissed: 'dispensado' };
 
 /** O que a equipe fez no radar com o paciente, direto ou pela oportunidade dele. Quem fez não sai. */
@@ -753,12 +816,16 @@ async function consents(ctx: Context) {
     inArray(publicConsents.appointmentId, own(appointments)),
     inArray(publicConsents.opportunityId, own(crmOpportunities)),
   ))).orderBy(asc(publicConsents.acceptedAt), asc(publicConsents.id));
-  return rows.map((row) => ({
+  const forms = rows.map((row) => ({
     onde: translate(CONSENT_CONTEXTS, row.context),
     versãoDoTexto: row.documentVersion,
     aceitoEm: iso(row.acceptedAt),
     agendamento: ctx.appointmentNumber(row.appointmentId),
   }));
+  // O aceite de orçamento é gravado no próprio orçamento.
+  const accepted = (await quoteRows(ctx)).filter((row) => row.acceptedAt)
+    .map((row) => ({ onde: 'aceite de orçamento', versãoDoTexto: row.consentVersion!, aceitoEm: iso(row.acceptedAt), agendamento: null }));
+  return [...forms, ...accepted];
 }
 
 /** Ordem das chaves no `dados.json` e no resumo. Para acrescentar uma seção, escreva a função e inclua-a aqui. */
@@ -776,6 +843,7 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['contratos', contractRecords],
   ['anexos', attachments],
   ['oportunidades', opportunities],
+  ['orçamentos', quoteRecords],
   ['açõesDoRadar', radarActions],
   ['consentimentos', consents],
 ];

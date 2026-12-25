@@ -13,10 +13,14 @@
  */
 import { Hono } from 'hono';
 import { clinicalNoteRoutes } from './clinical-note-routes';
+import { managementReportRoutes } from './management-report-routes';
 import { patientAttachmentRoutes } from './patient-attachment-routes';
 import { patientRemovalRoutes } from './patient-removal-routes';
 import { privacyRoutes } from './privacy-routes';
+import { quoteRoutes } from './quote-routes';
+import { receivableRoutes } from './receivable-routes';
 import { receptionRoutes } from './reception-routes';
+import { scheduleBlockRoutes } from './schedule-block-routes';
 
 export const featureRoutes = new Hono();
 featureRoutes.route('/', patientRemovalRoutes);
@@ -24,3 +28,7 @@ featureRoutes.route('/', receptionRoutes);
 featureRoutes.route('/', clinicalNoteRoutes);
 featureRoutes.route('/', patientAttachmentRoutes);
 featureRoutes.route('/', privacyRoutes);
+featureRoutes.route('/', scheduleBlockRoutes);
+featureRoutes.route('/', receivableRoutes);
+featureRoutes.route('/', quoteRoutes);
+featureRoutes.route('/', managementReportRoutes);

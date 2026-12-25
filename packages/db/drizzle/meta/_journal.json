@@ -395,6 +395,20 @@
       "breakpoints": true
     },
     {
+      "idx": 56,
+      "version": "7",
+      "when": 1795663000019,
+      "tag": "0056_schedule_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795663000020,
+      "tag": "0057_followup_installments",
+      "breakpoints": true
+    },
+    {
       "idx": 58,
       "version": "7",
       "when": 1795663000021,
@@ -413,6 +427,13 @@
       "version": "7",
       "when": 1795663000023,
       "tag": "0060_public_consents",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795663000024,
+      "tag": "0061_quotes",
       "breakpoints": true
     }
   ]

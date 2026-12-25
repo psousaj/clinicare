@@ -81,6 +81,12 @@ export async function removePixSettings(actor: ClinicSession) {
   return { configured: false as const };
 }
 
+/** BR Code da chave da clínica para um valor, sem gravar nada; `null` sem chave configurada. */
+export async function buildClinicPix(tenantId: string, amountCents: number, txid: string) {
+  const settings = await readSettings(tenantId);
+  return settings && { payload: buildPixPayload({ ...settings, amountCents, txid }), amountCents, merchantName: pixMerchantName(settings.merchantName) };
+}
+
 /** BR Code do valor pedido, conferido contra o saldo. O código não leva nome do paciente nem descrição. */
 export async function createPixCharge(tenantId: string, followupId: string, amountCents: number) {
   const settings = await readSettings(tenantId);
