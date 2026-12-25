@@ -154,6 +154,36 @@ export function placeBlocks(occurrences: readonly BlockOccurrence[]): PlacedBloc
   ];
 }
 
-/** O que a grade da semana desenha: de segunda a sexta, das 7h às 21h. */
-export const GRID = { start: 7, end: 21 };
-export const isOnGrid = ({ date, startMinute, endMinute }: BlockOccurrence) => ![0, 6].includes(weekdayOf(date)) && startMinute < GRID.end * 60 && endMinute > GRID.start * 60;
+/**
+ * O que a grade desenha: de segunda a sábado e, se houver o que mostrar, o domingo. As horas são cheias; `end` acima de 24
+ * segue pela madrugada na mesma coluna, para o que cruza a meia-noite aparecer inteiro.
+ */
+export type AgendaGrid = { start: number; end: number; sunday: boolean };
+const OPENING = { start: 7, end: 21 }, HOUR = 3_600_000;
+/** `hour` horas depois de o dia começar, no relógio de quem olha: é nele que o calendário desenha. */
+const atHour = (date: string, hour: number) => { const time = new Date(`${date}T00:00`); time.setHours(hour); return time.getTime(); };
+const datesOf = ({ from, to }: { from: string; to: string }) => {
+  const dates: string[] = [];
+  for (let day = Date.parse(from); day <= Date.parse(to); day += 24 * HOUR) dates.push(new Date(day).toISOString().slice(0, 10));
+  return dates;
+};
+/** Estende a grade enxuta até caber o que há no período à vista. Só os agendamentos esticam as horas; os bloqueios são cortados nas bordas. */
+export function agendaGrid(period: { from: string; to: string }, appointments: readonly { startsAt: string; endsAt: string }[], blocks: readonly BlockOccurrence[], today: string): AgendaGrid {
+  const dates = datesOf(period), opens = atHour(period.from, 0), closes = atHour(period.to, 24);
+  const visits = appointments.map(({ startsAt, endsAt }) => ({ start: Math.max(Date.parse(startsAt), opens), end: Date.parse(endsAt) })).filter(({ start, end }) => end > opens && start < closes);
+  let { start, end } = OPENING;
+  for (const visit of visits) {
+    const midnight = new Date(visit.start).setHours(0, 0, 0, 0);
+    start = Math.min(start, Math.floor((visit.start - midnight) / HOUR));
+    end = Math.max(end, Math.ceil((visit.end - midnight) / HOUR));
+  }
+  // Mais que um dia repetiria horas em duas colunas: cada dia fica com as suas 24, e o que cruza a meia-noite se divide.
+  if (end - start > 24) [start, end] = [0, 24];
+  const opensSunday = (date: string) => date === today || dates.length === 1
+    || visits.some((visit) => visit.start < atHour(date, end) && visit.end > atHour(date, start))
+    // O que se repete toda semana, ou cobre o período inteiro, deixaria o domingo sempre aberto.
+    || blocks.some((block) => block.date === date && block.weekdays.length === 0 && !(block.startsOn <= period.from && (block.endsOn ?? block.startsOn) >= period.to) && inHours(block, { start, end }));
+  return { start, end, sunday: dates.some((date) => weekdayOf(date) === 0 && opensSunday(date)) };
+}
+const inHours = ({ startMinute, endMinute }: BlockOccurrence, { start, end }: Pick<AgendaGrid, 'start' | 'end'>) => startMinute < end * 60 && endMinute > start * 60;
+export const isOnGrid = (block: BlockOccurrence, grid: AgendaGrid) => (grid.sunday || weekdayOf(block.date) !== 0) && inHours(block, grid);

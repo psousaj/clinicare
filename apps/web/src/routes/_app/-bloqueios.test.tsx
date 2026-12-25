@@ -38,6 +38,12 @@ function open(role: ClinicRole = 'reception', routes: Routes = {}, path = '/agen
 }
 const list = () => screen.findByRole('region', { name: 'Bloqueios da semana' });
 const change = (dialog: HTMLElement, label: string | RegExp, value: string) => fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+/** O horário escolhido na lista aberta pelo campo `label`. */
+async function pickTime(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, label: string, hour: string) {
+  await user.click(within(dialog).getByRole('button', { name: new RegExp(`^${label}`) }));
+  await user.click(within(await screen.findByRole('listbox', { name: 'Hora' })).getByRole('option', { name: hour }));
+  await user.click(within(screen.getByRole('listbox', { name: 'Minuto' })).getByRole('option', { name: '00' }));
+}
 
 describe('regras do bloqueio', () => {
   it('diz quando vale em linguagem simples', () => {
@@ -71,7 +77,7 @@ describe('regras do bloqueio', () => {
 
 describe('bloqueios na agenda', () => {
   // Sem medidas de tela, no jsdom, o FullCalendar não desenha o fundo: a grade é conferida no navegador.
-  it('pede a semana à vista e lista cada bloqueio uma vez, dizendo o que a grade não mostra', async () => {
+  it('pede a semana à vista e lista cada bloqueio uma vez', async () => {
     const { calls } = open();
     await list();
     expect(calls.find(({ url }) => url.startsWith('/api/schedule-blocks'))?.url).toBe('/api/schedule-blocks?from=2026-12-20&to=2026-12-26');
@@ -79,7 +85,8 @@ describe('bloqueios na agenda', () => {
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent('Toda semana, de segunda a sexta');
     expect(items[0]).not.toHaveTextContent('Não aparece na grade');
-    expect(items[2]).toHaveTextContent(/Dedetização.*Sábado, 26\/12\/2026, o dia inteiro\. Não aparece na grade/);
+    expect(items[2]).toHaveTextContent('Sábado, 26/12/2026, o dia inteiro.');
+    expect(items[2]).not.toHaveTextContent('Não aparece na grade');
   });
 
   it('respeita o filtro de profissional', async () => {
@@ -219,6 +226,112 @@ describe('agendamentos do período à vista', () => {
   });
 });
 
+describe('dias e horas que a grade desenha', () => {
+  // Semana de domingo, 20/12, a sábado, 26/12. Horários da clínica, em UTC-3.
+  const at = (day: string, hour: string) => new Date(`2026-12-${day}T${hour}:00-03:00`).toISOString();
+  const visit = (id: string, day: string, from: string, to: string, extra: object = {}) => ({ ...appointment, id, startsAt: at(day, from), endsAt: at(day, to), ...extra });
+  const sunday = (extra: Partial<BlockOccurrence> = {}) => occurrence('b8', 'Dedetização', { startsOn: '2026-12-20', endsOn: '2026-12-20', date: '2026-12-20', startMinute: 0, endMinute: 1440, startsAt: at('20', '00:00'), endsAt: at('21', '00:00'), ...extra });
+  const days = () => [...document.querySelectorAll('.fc-col-header-cell')].map((cell) => cell.getAttribute('data-date')!.slice(8)).join(' ');
+  const hours = () => { const rows = [...document.querySelectorAll('.fc-timegrid-slot-label')].map((row) => row.textContent!); return `${rows[0]} ${rows.at(-1)}`; };
+  const press = (name: string) => fireEvent.click(document.querySelector(`.fc-${name}-button`)!);
+  const settled = () => waitFor(() => { expect(document.querySelector('.fc')).not.toBeNull(); expect(document.querySelector('[aria-busy="true"]')).toBeNull(); });
+  const WEEK = '21 22 23 24 25 26', WITH_SUNDAY = `20 ${WEEK}`;
+  async function grid(appointments: object[], blocks: object[] = []) {
+    const session = open('reception', { 'GET /api/appointments': () => appointments, 'GET /api/schedule-blocks': () => blocks });
+    await settled();
+    return session;
+  }
+
+  it('sem nada marcado, vai de segunda a sábado, das 7h às 21h', async () => {
+    await grid([]);
+    expect([days(), hours()]).toEqual([WEEK, '07:00 20:00']);
+  });
+
+  it('o agendamento de sábado aparece e abre', async () => {
+    const { user } = await grid([visit('a1', '26', '09:00', '10:00')]);
+    await user.click(await screen.findByTitle('Marina Alves · Agendado'));
+    expect(await screen.findByRole('dialog', { name: 'Editar agendamento' })).toBeInTheDocument();
+  });
+
+  it('o domingo abre com agendamento ou bloqueio pontual, não com o que se repete ou cobre a semana toda', async () => {
+    const shows = async (appointments: object[], blocks: object[]) => { await grid(appointments, blocks); const shown = days(); cleanup(); return shown; };
+    expect(await shows([visit('a1', '20', '09:00', '10:00')], [])).toBe(WITH_SUNDAY);
+    expect(await shows([], [sunday()])).toBe(WITH_SUNDAY);
+    expect(await shows([], [sunday({ endsOn: '2026-12-21' })])).toBe(WITH_SUNDAY);
+    expect(await shows([], [sunday({ weekdays: [0], endsOn: null })])).toBe(WEEK);
+    expect(await shows([], [sunday({ startsOn: '2026-12-14', endsOn: '2027-01-10' })])).toBe(WEEK);
+  });
+
+  it('as horas vão até a hora cheia que cobre os agendamentos; bloqueio de dia inteiro não estica', async () => {
+    await grid([visit('a1', '22', '06:30', '07:30'), visit('a2', '23', '22:00', '22:40')], [sunday()]);
+    expect(hours()).toBe('06:00 22:00');
+    expect(screen.getAllByTitle('Marina Alves · Agendado')).toHaveLength(2);
+  });
+
+  it('segue o filtro de profissional, nos dias e nas horas', async () => {
+    const rui = { professionalUserId: 'u2', professionalName: 'Dr. Rui' };
+    const { user } = await grid([visit('a1', '20', '22:00', '23:00', rui)]);
+    expect([days(), hours()]).toEqual([WITH_SUNDAY, '07:00 22:00']);
+    await user.selectOptions(await screen.findByLabelText('Mostrar agenda de'), 'u1');
+    expect([days(), hours()]).toEqual([WEEK, '07:00 20:00']);
+    await user.selectOptions(screen.getByLabelText('Mostrar agenda de'), 'u2');
+    expect([days(), hours()]).toEqual([WITH_SUNDAY, '07:00 22:00']);
+  });
+
+  it('o que cruza a meia-noite aparece inteiro no dia em que começa e, no seguinte, o resto', async () => {
+    const { calls } = await grid([visit('a1', '23', '23:00', '23:59', { endsAt: at('24', '01:30') })]);
+    // A madrugada fica na mesma coluna, e não conta como mais um dia no título.
+    expect(hours()).toBe('07:00 01:00');
+    expect(document.querySelector('.fc-toolbar-title')).toHaveTextContent(/^21 – 26 de dez\. de 2026$/);
+    expect(screen.getAllByTitle('Marina Alves · Agendado')).toHaveLength(1);
+    press('timeGridDay'); press('next'); await settled();
+    await waitFor(() => expect([days(), hours()]).toEqual(['24', '00:00 20:00']));
+    expect(screen.getByTitle('Marina Alves · Agendado')).toBeInTheDocument();
+    // Pede desde a véspera: a API devolve pelo horário em que o agendamento começa.
+    expect(calls.some(({ url }) => url.startsWith('/api/appointments?from=2026-12-23'))).toBe(true);
+  });
+
+  it('a visão Dia passa por sábado e domingo, e abre na segunda depois de avançar a semana', async () => {
+    await grid([]);
+    press('timeGridDay');
+    const seen = [days()];
+    for (let index = 0; index < 5; index++) { press('next'); seen.push(days()); }
+    expect(seen).toEqual(['23', '24', '25', '26', '27', '28']);
+    press('timeGridWeek'); press('next'); await settled(); press('timeGridDay');
+    await waitFor(() => expect(days()).toBe('04'));
+  });
+
+  it('num domingo, abre mostrando hoje', async () => {
+    vi.setSystemTime(new Date('2026-12-20T12:00:00Z'));
+    await grid([]);
+    expect(days()).toBe(WITH_SUNDAY);
+  });
+
+  it('enquanto carrega, a grade não muda de tamanho', async () => {
+    const session = open('reception', { 'GET /api/schedule-blocks': () => [], 'GET /api/appointments': () => /from=2026-12-(19|20)/.test(session.calls.at(-1)!.url) ? [visit('a1', '20', '22:00', '23:00')] : [] });
+    await waitFor(() => expect([days(), hours()]).toEqual([WITH_SUNDAY, '07:00 22:00']));
+    press('next');
+    expect(await screen.findByText('Carregando a agenda…')).toBeInTheDocument();
+    expect([days(), hours()]).toEqual(['27 28 29 30 31 01 02', '07:00 22:00']);
+    await waitFor(() => expect([days(), hours()]).toEqual(['28 29 30 31 01 02', '07:00 20:00']));
+  });
+
+  it('marca no domingo mesmo sem ele aberto na grade', async () => {
+    const { user, called } = open('reception', { 'POST /api/appointments': () => ({ id: 'a2' }) }, '/');
+    await user.click(await screen.findByRole('button', { name: 'Novo agendamento' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Novo agendamento' });
+    await user.click(within(dialog).getByRole('combobox', { name: 'Paciente' }));
+    await user.click(await screen.findByRole('option', { name: 'Marina Alves' }));
+    await user.click(within(dialog).getByRole('button', { name: /^Data/ }));
+    await user.click(await screen.findByRole('button', { name: /27 de dezembro/ }));
+    await pickTime(user, dialog, 'Início', '22');
+    await pickTime(user, dialog, 'Fim', '23');
+    await user.click(within(dialog).getByRole('checkbox', { name: /Peeling/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Agendar' }));
+    await waitFor(() => expect(called('POST', '/api/appointments')[0]?.body).toMatchObject({ startsAt: at('27', '22:00'), endsAt: at('27', '23:00') }));
+  });
+});
+
 describe('pagamento que entrou antes de a confirmação falhar', () => {
   const followup = (paid: boolean) => ({ id: 'f1', patientId: 'p1', offerType: 'plan', offerName: 'Plano Pele', status: 'active', priceCents: 10000, payments: paid ? [{ id: 'pg1', amountCents: 5000, method: 'pix', receivedAt: '2026-12-23T12:00:00Z' }] : [], contracts: [], anamneses: [], items: [{ id: 'fi1', procedureId: 'pr1', procedureName: 'Peeling', sessionsTotal: 2, sessionsPerformed: 0 }] });
   const planned = { ...appointment, items: [{ ...appointment.items[0], followupId: 'f1', followupItemId: 'fi1' }] };
@@ -272,13 +385,6 @@ describe('pagamento que entrou antes de a confirmação falhar', () => {
 });
 
 describe('encaixe', () => {
-  /** O horário escolhido na lista aberta pelo campo `label`. */
-  async function pickTime(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement, label: string, hour: string) {
-    await user.click(within(dialog).getByRole('button', { name: new RegExp(`^${label}`) }));
-    await user.click(within(await screen.findByRole('listbox', { name: 'Hora' })).getByRole('option', { name: hour }));
-    await user.click(within(screen.getByRole('listbox', { name: 'Minuto' })).getByRole('option', { name: '00' }));
-  }
-
   it('ao criar, mostra o motivo e reenvia o mesmo agendamento como encaixe', async () => {
     const { user, called } = open('reception', { 'POST /api/appointments': (body) => encaixe(body) ? { id: 'a2' } : blocked }, '/');
     await user.click(await screen.findByRole('button', { name: 'Novo agendamento' }));

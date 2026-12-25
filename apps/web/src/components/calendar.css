@@ -53,7 +53,6 @@
 .appt strong { display: flex; align-items: center; gap: 3px; font: 700 12px 'DM Sans', sans-serif; }
 .appt b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .appt svg { flex: none; width: 13px; height: 13px; }
-@media (max-width: 560px) { .appt { padding-inline: 4px 2px; } }
 .appt span { font-size: 11px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .appt .appt-tag { width: fit-content; max-width: 100%; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 10.5px; font-weight: 700; opacity: 1; }
 .appt-neutral { --appt-accent: #26785f; --appt-bg: #e8f2ed; --appt-ink: #194d40; }
@@ -74,6 +73,14 @@
 /* Com o foco do teclado no nome, o bloqueio vem para a frente do agendamento que o cobre. */
 .calendar-wrap .fc .fc-timegrid-col-bg:has(:focus-visible) { z-index: 4; }
 @media (max-width: 560px) {
+  .calendar-wrap .fc .fc-timegrid-slot-label-cushion { padding: 0 4px; }
+  .calendar-wrap .fc .fc-col-header-cell-cushion { padding-inline: 1px; letter-spacing: 0; }
+  /* Em seis ou sete colunas não cabe um nome por linha: ele quebra em duas, em vez de sobrarem duas letras. */
+  .appt { padding: 3px 1px 3px 3px; border-left-width: 2px; }
+  .appt strong { align-items: flex-start; gap: 1px; font-size: 10.5px; line-height: 1.15; }
+  .appt b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
+  .appt svg { width: 11px; height: 11px; }
+  .appt span { font-size: 10px; }
   .agenda-block button { gap: 2px; padding-inline: 3px 2px; }
   .appt .appt-tag { padding: 0 2px; font-size: 9.5px; }
 }

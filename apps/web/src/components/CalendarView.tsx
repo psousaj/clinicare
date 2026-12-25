@@ -1,7 +1,7 @@
-import type { DateSelectArg, EventClickArg, EventContentArg, EventInput } from '@fullcalendar/core';
+import type { CalendarOptions, DateSelectArg, EventClickArg, EventContentArg, EventInput } from '@fullcalendar/core';
 import ptBrLocale from '@fullcalendar/core/locales/pt-br';
 import { CircleCheckBig, Lock, UserCheck } from 'lucide-react';
-import { useCallback, type MouseEvent } from 'react';
+import { useCallback, useMemo, type MouseEvent } from 'react';
 import type { DateClickArg } from '@fullcalendar/interaction';
 import interactionPlugin from '@fullcalendar/interaction';
 import FullCalendar from '@fullcalendar/react';
@@ -9,12 +9,17 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import './calendar.css';
 import { clinicToday } from '@/lib/finance';
 import type { Tone } from '@/lib/format';
-import { blockHours, blockOwner, GRID, type BlockOccurrence, type PlacedBlock } from '@/lib/schedule-blocks';
+import { blockHours, blockOwner, type AgendaGrid, type BlockOccurrence, type PlacedBlock } from '@/lib/schedule-blocks';
 
 export type CalendarEntry = EventInput & { extendedProps: { patient: string; procedure: string; statusLabel: string; tone: Tone; performed: boolean; patientConfirmed: boolean; fitIn: boolean } };
 export type VisiblePeriod = { from: string; to: string };
 
 const gridTime = (hour: number) => `${String(hour).padStart(2, '0')}:00:00`;
+/** Com a grade passando da meia-noite, o título do calendário contaria a madrugada como mais um dia. */
+const titleUntil = (hour: number, month: 'short' | 'long'): Pick<CalendarOptions, 'titleFormat'> => hour <= 24 ? {} : {
+  titleFormat: ({ start, end }) => new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month, year: 'numeric', timeZone: 'UTC' })
+    .formatRange(start!.marker, new Date(end!.marker.getTime() - (hour - 24) * 3_600_000)),
+};
 const PATIENT_CONFIRMED = 'Confirmado pelo paciente';
 
 function renderEvent({ event, timeText }: EventContentArg) {
@@ -51,11 +56,12 @@ function BlockMark({ placed: { block, left, width }, onOpen }: { placed: PlacedB
 type CalendarViewProps = {
   events: CalendarEntry[];
   blocks: PlacedBlock[];
+  grid: AgendaGrid;
   /** Faltam dados do período à vista: a grade esmaece, para um horário vazio não parecer livre. */
   loading: boolean;
   incomplete: boolean;
   onOpenBlock: (block: BlockOccurrence) => void;
-  /** Os dias da semana ou do dia à vista, com o fim de semana, que a grade não desenha. */
+  /** Os dias da semana ou do dia à vista, com o domingo, mesmo fechado. */
   onPeriodChange: (period: VisiblePeriod) => void;
   onSelect: (selection: DateSelectArg) => void;
   onDateClick: (click: DateClickArg) => void;
@@ -63,7 +69,7 @@ type CalendarViewProps = {
   onOpen: (event: EventClickArg) => void;
 };
 
-export function CalendarView({ events, blocks, loading, incomplete, onOpenBlock, onPeriodChange, onSelect, onDateClick, onSlotClick, onOpen }: CalendarViewProps) {
+export function CalendarView({ events, blocks, grid, loading, incomplete, onOpenBlock, onPeriodChange, onSelect, onDateClick, onSlotClick, onOpen }: CalendarViewProps) {
   const handleFallbackSlotClick = useCallback((event: MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     const lane = target.closest<HTMLElement>('.fc-timegrid-slot-lane[data-time]');
@@ -76,6 +82,11 @@ export function CalendarView({ events, blocks, loading, incomplete, onOpenBlock,
     if (!Number.isNaN(slot.getTime())) onSlotClick(slot);
   }, [onSlotClick]);
 
+  // Só a Semana esconde o domingo: na visão Dia se passa por ele.
+  const views = useMemo(() => ({
+    timeGridWeek: { hiddenDays: grid.sunday ? [] : [0], ...titleUntil(grid.end, 'short') },
+    timeGridDay: titleUntil(grid.end, 'long'),
+  }), [grid.sunday, grid.end]);
   const blockEvents: EventInput[] = blocks.map((placed) => ({ id: `bloqueio-${placed.block.id}-${placed.block.date}`, display: 'background', start: placed.block.startsAt, end: placed.block.endsAt, extendedProps: { placed } }));
   return (
     <div className="calendar-wrap" data-blocks={blocks.length > 0 || undefined} data-incomplete={loading || incomplete || undefined} aria-busy={loading} onClick={handleFallbackSlotClick}>
@@ -84,6 +95,7 @@ export function CalendarView({ events, blocks, loading, incomplete, onOpenBlock,
       <FullCalendar
         plugins={[timeGridPlugin, interactionPlugin]}
         initialView="timeGridWeek"
+        views={views}
         locale={ptBrLocale}
         buttonText={{ today: 'Hoje', week: 'Semana', day: 'Dia' }}
         headerToolbar={{ left: 'prev,next today', center: 'title', right: 'timeGridWeek,timeGridDay' }}
@@ -92,20 +104,26 @@ export function CalendarView({ events, blocks, loading, incomplete, onOpenBlock,
         eventTimeFormat={{ hour: '2-digit', minute: '2-digit', hour12: false }}
         slotDuration="01:00:00"
         snapDuration="01:00:00"
-        slotMinTime={gridTime(GRID.start)}
-        slotMaxTime={gridTime(GRID.end)}
+        slotMinTime={gridTime(grid.start)}
+        slotMaxTime={gridTime(grid.end)}
         allDaySlot={false}
         selectable
         selectMirror
         events={[...events, ...blockEvents]}
         eventContent={(content) => content.event.display === 'background' ? <BlockMark placed={content.event.extendedProps.placed as PlacedBlock} onOpen={onOpenBlock} /> : renderEvent(content)}
-        datesSet={({ view }) => onPeriodChange({ from: clinicToday(view.currentStart), to: clinicToday(new Date(view.currentEnd.getTime() - 1)) })}
+        datesSet={({ view }) => {
+          onPeriodChange({ from: clinicToday(view.currentStart), to: clinicToday(new Date(view.currentEnd.getTime() - 1)) });
+          // Mudar de semana para no domingo. Se ele está fechado, a visão Dia abre na segunda, o primeiro dia da grade.
+          const date = view.calendar.getDate();
+          if (view.type !== 'timeGridWeek' || grid.sunday || date.getDay() !== 0) return;
+          date.setDate(date.getDate() + 1);
+          view.calendar.gotoDate(date);
+        }}
         select={onSelect}
         dateClick={onDateClick}
         eventClick={(click) => { if (click.event.display !== 'background') onOpen(click); }}
         height="auto"
         nowIndicator
-        weekends={false}
       />
     </div>
   );

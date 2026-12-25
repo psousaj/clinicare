@@ -179,13 +179,13 @@ export const appointmentsSinceQuery = (date: string) => queryOptions({
   },
 });
 /**
- * O período à vista na agenda, por datas civis com as duas pontas. Pede em UTC com folga: cobre o dia inteiro da clínica,
- * e a grade ignora o que sobra.
+ * O período à vista na agenda, por datas civis com as duas pontas. Pede em UTC com folga, e a grade ignora o que sobra. Começa
+ * na véspera: a API devolve pelo horário de início, e o que cruzou a meia-noite começou no dia anterior.
  */
 export const appointmentsBetweenQuery = ({ from, to }: { from: string; to: string }) => queryOptions({
   queryKey: [...keys.appointments, 'between', from, to] as const,
   queryFn: () => {
-    const range = new URLSearchParams({ from: new Date(`${from}T00:00:00Z`).toISOString(), to: new Date(Date.parse(`${to}T00:00:00Z`) + 2 * 86_400_000).toISOString() });
+    const range = new URLSearchParams({ from: new Date(Date.parse(`${from}T00:00:00Z`) - 86_400_000).toISOString(), to: new Date(Date.parse(`${to}T00:00:00Z`) + 2 * 86_400_000).toISOString() });
     return api(`/api/appointments?${range}`, { schema: z.array(appointmentSchema), fallbackError: 'Não foi possível carregar os agendamentos.' });
   },
 });

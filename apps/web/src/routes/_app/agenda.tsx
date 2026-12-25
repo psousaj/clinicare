@@ -13,7 +13,7 @@ import { ScheduleBlockList } from '@/components/agenda/ScheduleBlockList';
 import { QueryError } from '@/components/QueryState';
 import { ApiError } from '@/lib/api';
 import { timeIn } from '@/lib/civilDate';
-import { CLINIC_TIME_ZONE } from '@/lib/finance';
+import { CLINIC_TIME_ZONE, clinicToday } from '@/lib/finance';
 import { statusLabel, statusTone } from '@/lib/format';
 import { Field } from '@/components/Field';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -25,7 +25,7 @@ import { NO_PROFESSIONAL, useProfessionals } from '@/lib/professionals';
 import { ARRIVAL_REGISTERED, appointmentsBetweenQuery, appointmentsQuery, appointmentsSinceQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
 import { useUndoArrival } from '@/lib/reception';
 import type { Appointment } from '@/lib/schemas';
-import { blocksFor, placeBlocks, scheduleBlocksQuery, type ScheduleBlock } from '@/lib/schedule-blocks';
+import { agendaGrid, blocksFor, placeBlocks, scheduleBlocksQuery, type ScheduleBlock } from '@/lib/schedule-blocks';
 
 export const Route = createFileRoute('/_app/agenda')({
   staticData: { access: 'schedule' },
@@ -70,6 +70,8 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
   const [period, setPeriod] = useState<VisiblePeriod | null>(null);
   const onScreen = useQuery({ ...appointmentsBetweenQuery(period ?? { from: '', to: '' }), enabled: !!period });
   const blocks = useQuery({ ...scheduleBlocksQuery(period ?? { from: '', to: '' }), enabled: !!period });
+  const loading = onScreen.isPending || blocks.isPending, today = clinicToday();
+  const [grid, setGrid] = useState(() => agendaGrid({ from: today, to: today }, [], [], today));
   const [blockDialog, setBlockDialog] = useState<{ block: ScheduleBlock | null } | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   function registerNoShow(id: string) {
@@ -92,7 +94,8 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
   const inFilter = (appointment: Appointment) => activeFilter === 'all' || (appointment.professionalUserId ?? 'none') === activeFilter;
   const shown = (appointments.data ?? []).filter(inFilter);
   // Até o período chegar, a grade mostra os que já se conhecem, com o aviso de que faltam.
-  const events = (onScreen.data ?? appointments.data ?? []).filter(inFilter).map((appointment) => ({
+  const visible = (onScreen.data ?? appointments.data ?? []).filter(inFilter);
+  const events = visible.map((appointment) => ({
     id: appointment.id,
     title: patientName(appointment.patientId),
     start: appointment.startsAt,
@@ -100,6 +103,9 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
     extendedProps: { patient: patientName(appointment.patientId), procedure: procedureNames(appointment.items).join(', ') || 'Procedimento', statusLabel: statusLabel(appointment.status), tone: statusTone(appointment.status), performed: appointment.status === 'confirmed', patientConfirmed: !!appointment.patientConfirmedAt && ['planned', 'rescheduled'].includes(appointment.status), fitIn: appointment.fitIn === true },
   }));
   const shownBlocks = blocksFor(blocks.data ?? [], activeFilter);
+  // Enquanto carrega, a grade fica do tamanho em que estava; muda uma vez só, com tudo na mão.
+  const fitted = loading || !period ? grid : agendaGrid(period, visible, shownBlocks, today);
+  if (fitted.start !== grid.start || fitted.end !== grid.end || fitted.sunday !== grid.sunday) setGrid(fitted);
   // Quem atende costuma bloquear a própria agenda; quem filtrou a de alguém, a dela.
   const ownId = account.data?.role === 'professional' ? account.data.user.id : undefined;
   const blockFor = professionals.list.find(({ id }) => id === (activeFilter === 'all' ? ownId : activeFilter))?.id ?? '';
@@ -146,7 +152,8 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
       <CalendarView
         events={events}
         blocks={placeBlocks(shownBlocks)}
-        loading={onScreen.isPending || blocks.isPending}
+        grid={fitted}
+        loading={loading}
         incomplete={onScreen.isError || blocks.isError}
         onOpenBlock={(block) => setBlockDialog({ block })}
         onPeriodChange={(next) => setPeriod((current) => current?.from === next.from && current.to === next.to ? current : next)}
@@ -155,7 +162,7 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
         onSlotClick={(date) => { const end = new Date(date.getTime() + 60 * 60000); setOpenId(null); setSelection({ start: date.toISOString(), end: end.toISOString() }); }}
         onOpen={(event) => setOpenId(event.event.id)}
       />
-      <ScheduleBlockList occurrences={shownBlocks} title={period?.from === period?.to ? 'Bloqueios do dia' : 'Bloqueios da semana'} onOpen={(block) => setBlockDialog({ block })} />
+      <ScheduleBlockList occurrences={shownBlocks} grid={fitted} title={period?.from === period?.to ? 'Bloqueios do dia' : 'Bloqueios da semana'} onOpen={(block) => setBlockDialog({ block })} />
       {blockDialog && <ScheduleBlockDialog block={blockDialog.block} professionalId={blockFor} headingId={HEADING} onClose={() => setBlockDialog(null)} />}
       <AppointmentDialog open={!!selection || !!opened} selection={selection} appointment={opened} patients={patients.data ?? []} followups={followups.data ?? []} procedures={procedures.data ?? []} onClose={() => { setSelection(null); setOpenId(null); }} />
     </section>
