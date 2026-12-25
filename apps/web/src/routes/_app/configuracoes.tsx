@@ -1,21 +1,32 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { BadgeCheck, FileText, History, PenLine, Settings2, Stamp, UserRound } from 'lucide-react';
+import { BadgeCheck, Building2, FileText, History, MessageCircle, PenLine, QrCode, Settings2, Stamp, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
+import { ClinicProfilePanel } from '@/components/ClinicProfilePanel';
+import { ClinicSiteShortcut } from '@/components/clinic-site/ClinicSiteShortcut';
 import { Field } from '@/components/Field';
+import { IdentityImages } from '@/components/IdentityImages';
+import { PixSettingsPanel } from '@/components/pix/PixSettingsPanel';
+import { MessageTemplatesPanel } from '@/components/whatsapp/MessageTemplatesPanel';
 import { Button } from '@/components/ui/button';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { TeamPanel } from '@/components/team/TeamPanel';
 import { useEntitlements } from '@/lib/entitlements';
-import { defaultSignatureQuery, professionalProfileQuery, accountQuery, sessionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
+import { usePermissions } from '@/lib/permissions';
+import { defaultSignatureQuery, professionalProfileQuery, sessionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
+
+const settingsTabs = ['account', 'clinic', 'identity', 'signature', 'team', 'pix', 'messages'] as const;
+type SettingsTab = (typeof settingsTabs)[number];
 
 export const Route = createFileRoute('/_app/configuracoes')({
+  staticData: { access: 'member' },
   validateSearch: z.object({
-    tab: z.enum(['account', 'identity', 'signature']).optional(),
+    tab: z.enum(settingsTabs).optional().catch(undefined),
     emailChange: z.enum(['done']).optional().catch(undefined),
     error: z.string().optional().catch(undefined),
   }),
@@ -44,8 +55,12 @@ function Settings() {
     if (emailChange === 'done') return { kind: 'success', message: 'E-mail de acesso alterado. Use o novo endereço no próximo login.' };
     return null;
   });
-  const canSign = useEntitlements().has('contracts.patient_signatures');
-  const profile = useQuery(professionalProfileQuery);
+  const { can } = usePermissions();
+  // Registro no conselho e assinatura padrão só existem para quem atende (a API recusa a recepção).
+  const hasIdentity = can('professional.self'), canManageClinic = can('clinic.manage');
+  const hasSignatures = useEntitlements().has('contracts.patient_signatures');
+  const canSign = hasIdentity && hasSignatures;
+  const profile = useQuery({ ...professionalProfileQuery, enabled: hasIdentity });
   const session = useQuery(sessionQuery);
   const defaultSignature = useQuery({ ...defaultSignatureQuery, enabled: canSign });
   const saveDefaultSignature = useSaveDefaultSignature();
@@ -80,18 +95,32 @@ function Settings() {
   }
 
   const stampLine = council && number.trim() ? `${council} ${number.trim()}${state ? `/${state}` : ''}` : null;
-  const activeTab = tab === 'signature' && !canSign ? 'identity' : tab ?? 'identity';
+  const visibleTabs: Record<SettingsTab, boolean> = { account: true, clinic: canManageClinic, identity: hasIdentity, signature: canSign, team: canManageClinic, pix: canManageClinic, messages: canManageClinic };
+  const defaultTab: SettingsTab = hasIdentity ? 'identity' : 'account';
+  const activeTab = tab && visibleTabs[tab] ? tab : defaultTab;
+  // No celular a lista de abas rola na horizontal: a ativa precisa estar à vista ao abrir por link.
+  const tabsList = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabsList.current?.querySelector('[data-state=active]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activeTab, canSign]);
 
   return (
-    <Tabs value={activeTab} onValueChange={(value) => { void navigate({ search: { tab: value as 'account' | 'identity' | 'signature' } }); }} className="items-stretch">
-      <TabsList aria-label="Seções de configurações">
-        <TabsTrigger value="account"><Settings2 aria-hidden="true" /> Clínica e conta</TabsTrigger>
-        <TabsTrigger value="identity"><UserRound aria-hidden="true" /> Identidade profissional</TabsTrigger>
+    <Tabs value={activeTab} onValueChange={(value) => { void navigate({ search: { tab: value as SettingsTab } }); }} className="items-stretch">
+      <TabsList ref={tabsList} aria-label="Seções de configurações">
+        <TabsTrigger value="account"><Settings2 aria-hidden="true" /> {canManageClinic ? 'Clínica e conta' : 'Minha conta'}</TabsTrigger>
+        {canManageClinic && <TabsTrigger value="clinic"><Building2 aria-hidden="true" /> Dados da clínica</TabsTrigger>}
+        {hasIdentity && <TabsTrigger value="identity"><UserRound aria-hidden="true" /> Identidade profissional</TabsTrigger>}
         {canSign && <TabsTrigger value="signature"><PenLine aria-hidden="true" /> Assinatura</TabsTrigger>}
+        {canManageClinic && <TabsTrigger value="team"><UsersRound aria-hidden="true" /> Equipe</TabsTrigger>}
+        {canManageClinic && <TabsTrigger value="pix"><QrCode aria-hidden="true" /> Pix</TabsTrigger>}
+        {canManageClinic && <TabsTrigger value="messages"><MessageCircle aria-hidden="true" /> Mensagens</TabsTrigger>}
       </TabsList>
 
       <TabsContent value="account">
-        <ClinicAccountPanel emailChangeNotice={emailChangeNotice} />
+        <div className="grid gap-4">
+          <IdentityImages />
+          <ClinicAccountPanel emailChangeNotice={emailChangeNotice} />
+        </div>
       </TabsContent>
 
       {canSign && <TabsContent value="signature">
@@ -111,7 +140,12 @@ function Settings() {
       </section>
       </TabsContent>}
 
-      <TabsContent value="identity">
+      {canManageClinic && <TabsContent value="clinic"><div className="grid gap-4"><ClinicProfilePanel /><ClinicSiteShortcut /></div></TabsContent>}
+      {canManageClinic && <TabsContent value="team"><TeamPanel /></TabsContent>}
+      {canManageClinic && <TabsContent value="pix"><PixSettingsPanel /></TabsContent>}
+      {canManageClinic && <TabsContent value="messages"><MessageTemplatesPanel /></TabsContent>}
+
+      {hasIdentity && <TabsContent value="identity">
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
       <section className="panel grid gap-4">
         <div className="panel-header">
@@ -175,14 +209,15 @@ function Settings() {
         <p className="m-0 text-xs text-muted-foreground">É assim que sua identificação sai impressa no contrato do paciente.</p>
       </aside>
       </div>
-      </TabsContent>
+      </TabsContent>}
     </Tabs>
   );
 }
 
-// Clínica e conta: identidade da clínica e credenciais do administrador autenticado.
+// Conta da pessoa logada (nome e credenciais) e, para quem gerencia, o nome da clínica.
 function ClinicAccountPanel({ emailChangeNotice }: { emailChangeNotice: EmailChangeNotice | null }) {
-  const account = useQuery(accountQuery);
+  const { account, can } = usePermissions();
+  const canManageClinic = can('clinic.manage');
   const save = useUpdateAccount();
   const changeEmail = useChangeAccountEmail();
   const changePassword = useChangeAccountPassword();
@@ -204,7 +239,7 @@ function ClinicAccountPanel({ emailChangeNotice }: { emailChangeNotice: EmailCha
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    await save.mutateAsync({ name: adminName.trim(), clinicName: clinicName.trim() });
+    await save.mutateAsync({ name: adminName.trim(), ...(canManageClinic && { clinicName: clinicName.trim() }) });
   }
 
   async function submitEmail(event: FormEvent<HTMLFormElement>) {
@@ -221,15 +256,15 @@ function ClinicAccountPanel({ emailChangeNotice }: { emailChangeNotice: EmailCha
   }
 
   return (
-    <section className="panel grid gap-4" aria-label="Clínica e conta">
+    <section className="panel grid gap-4" aria-label={canManageClinic ? 'Clínica e conta' : 'Minha conta'}>
       <div className="panel-header">
         <div>
-          <div className="section-kicker">CLÍNICA E CONTA</div>
-          <h2>Nome da clínica e do responsável</h2>
+          <div className="section-kicker">{canManageClinic ? 'CLÍNICA E CONTA' : 'MINHA CONTA'}</div>
+          <h2>{canManageClinic ? 'Nome da clínica e do responsável' : 'Seu nome'}</h2>
         </div>
       </div>
       <p className="section-note m-0">
-        Estes nomes aparecem no topo do painel, nos contratos e no carimbo profissional.
+        {canManageClinic ? 'Estes nomes aparecem no topo do painel, nos contratos e no carimbo profissional.' : 'É como a equipe vê você no painel e na agenda. O nome da clínica é alterado por um administrador.'}
       </p>
       <QueryError query={account} />
       {emailChangeNotice && (
@@ -237,12 +272,12 @@ function ClinicAccountPanel({ emailChangeNotice }: { emailChangeNotice: EmailCha
       )}      {account.isSuccess && (
         <form className="grid gap-4" onSubmit={(event) => submit(event).catch(() => undefined)}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Nome da clínica" name="clinicName" required minLength={2} value={clinicName} onChange={(event) => setClinicName(event.target.value)} placeholder="Ex.: Espaço Vida" />
-            <Field label="Nome do responsável" name="adminName" required minLength={2} value={adminName} onChange={(event) => setAdminName(event.target.value)} placeholder="Ex.: Dra. Ana Souza" />
+            {canManageClinic && <Field label="Nome da clínica" name="clinicName" required minLength={2} value={clinicName} onChange={(event) => setClinicName(event.target.value)} placeholder="Ex.: Espaço Vida" />}
+            <Field label={canManageClinic ? 'Nome do responsável' : 'Seu nome'} name="adminName" required minLength={2} value={adminName} onChange={(event) => setAdminName(event.target.value)} placeholder="Ex.: Dra. Ana Souza" />
           </div>
           <div>
             <Button type="submit" disabled={save.isPending} className="transition-transform duration-150 ease-out active:scale-[0.97]">
-              {save.isPending ? 'Salvando…' : 'Salvar nomes'}
+              {save.isPending ? 'Salvando…' : canManageClinic ? 'Salvar nomes' : 'Salvar nome'}
             </Button>
           </div>
         </form>

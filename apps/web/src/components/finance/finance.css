@@ -1,0 +1,44 @@
+/* Gráfico dos 12 meses: barras em HTML, para o texto não encolher no celular. */
+.finance-chart {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 2px;
+}
+.finance-chart-month {
+  display: grid;
+  grid-template-rows: 180px auto;
+  gap: 6px;
+  padding-bottom: 5px;
+  border-radius: 8px;
+  color: #5b6862;
+  font-size: 11px;
+  text-align: center;
+}
+.finance-chart-month[data-selected='true'] { background: #e8f2ed; color: #194d40; font-weight: 700; }
+.finance-chart-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid #c9d3cc; }
+.finance-chart-bars > span { flex: 0 1 12px; min-width: 0; border-radius: 3px 3px 0 0; }
+.finance-chart-received { background: #26785f; }
+.finance-chart-expenses { background: #e0a94a; }
+
+/* Folha de impressão (recibo e demonstrativo do repasse). Na tela, uma folha dentro da página; no papel, só ela. */
+.print-sheet { background: #fff; color: #25312d; overflow-wrap: anywhere; }
+
+@media print {
+  /* Tudo o que não leva à folha sai do papel: menu, topo, avisos, rodapé e os botões da própria tela. */
+  body:has(.print-sheet) > :not(#root),
+  .app-shell:has(.print-sheet) :is(.sidebar, .topbar, .mobile-dock),
+  .content-wrap:has(.print-sheet) > :not(:has(.print-sheet)),
+  .content-wrap:has(.print-sheet) .print-hidden,
+  #root:has(.print-sheet) [data-sonner-toaster] { display: none !important; }
+
+  html:has(.print-sheet), body:has(.print-sheet) { min-width: 0; min-height: 0; background: #fff; }
+  .app-shell:has(.print-sheet), .app-shell:has(.print-sheet) .main-area { display: block; min-height: 0; margin: 0; }
+  .content-wrap:has(.print-sheet) { padding: 0; }
+  /* A quebra de página dentro de grid põe o rodapé por cima das últimas linhas: no papel tudo é bloco. */
+  .content-wrap:has(.print-sheet) :has(.print-sheet), .print-sheet[data-sheet='statement'] { display: block; }
+  .print-sheet[data-sheet='statement'] > * + * { margin-top: 24px; }
+  .print-sheet { max-width: none !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; }
+  .print-sheet[data-sheet='receipt'] { padding: 18mm !important; }
+  .print-sheet[data-sheet='statement'] { padding: 0 !important; }
+  .print-sheet tr, .print-sheet .keep-together { break-inside: avoid; }
+}

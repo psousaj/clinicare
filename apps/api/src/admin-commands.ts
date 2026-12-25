@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import {
   closeDatabase,
   getDatabase,
@@ -131,7 +131,8 @@ export async function createClinicAdministrator(input: CreateAdministratorInput)
 
 export async function listAdministrators(tenantId?: string) {
   const database = getDatabase();
-  const where = tenantId ? eq(userTenantMemberships.tenantId, requireText(tenantId, 'Tenant')) : undefined;
+  // Profissionais e recepção não são administradores, mesmo sendo membros da clínica.
+  const where = and(eq(userTenantMemberships.role, 'admin'), tenantId ? eq(userTenantMemberships.tenantId, requireText(tenantId, 'Tenant')) : undefined);
   return database.select({
     id: authUsers.id,
     name: authUsers.name,
@@ -146,6 +147,9 @@ export async function listAdministrators(tenantId?: string) {
 async function administratorByEmail(email: string) {
   const [user] = await getDatabase().select().from(authUsers).where(eq(authUsers.email, normalizeEmail(email)));
   if (!user) throw new Error('Administrador não encontrado.');
+  // Os comandos de administrador não alcançam contas de profissional ou recepção.
+  const memberships = await getDatabase().select({ role: userTenantMemberships.role }).from(userTenantMemberships).where(eq(userTenantMemberships.userId, user.id));
+  if (memberships.length && !memberships.some(({ role }) => role === 'admin')) throw new Error('Administrador não encontrado.');
   return user;
 }
 

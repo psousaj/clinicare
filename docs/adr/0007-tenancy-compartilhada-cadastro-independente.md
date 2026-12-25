@@ -2,6 +2,7 @@
 
 - **Status:** Aceito para a evolução SaaS; implementação pendente.
 - **Data:** 2026-11-25.
+- **Substituído em parte:** convites, equipes e papéis operacionais, adiados aqui, foram decididos no [ADR 0011](0011-equipe-papeis-fixos-e-convites.md). A tenancy compartilhada, o isolamento por `tenant_id` e a ausência de seleção entre várias clínicas continuam valendo.
 
 Cada clínica é um tenant; a identidade da pessoa é independente de qualquer clínica. Por correção explícita do usuário, a relação usuário–tenant será muitos-para-muitos desde esta migração, por tabela de vínculos que identifica usuário, tenant e papel naquele tenant. Uma conta pode existir sem vínculos. Não manter `user.tenant_id` como fonte final de autorização nem adicionar unicidade global de usuário ou tenant na tabela de vínculos; cada par usuário–tenant é único.
 

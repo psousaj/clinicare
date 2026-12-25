@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter, createQueryClient } from '../router';
@@ -301,32 +301,80 @@ describe('patient signature workspace', () => {
     expect(await screen.findByText(/Retorno validado e incorporado/i)).toBeInTheDocument();
   });
 
-  it('shows the readable history with revisions, events and neutral notice', async () => {
+  const mockHistory = (history: () => { ok: boolean; status: number; json: () => Promise<unknown> }) => {
     globalThis.fetch = vi.fn(async (url: string) => {
       if (url === '/public/signatures/test-token') return { ok: true, status: 200, json: async () => signatureResponse() };
-      if (url === '/public/signatures/test-token/history') {
-        return {
-          ok: true, status: 200,
-          json: async () => ({
-            process: { id: 'p1', status: 'completed', statusLabel: 'Concluído', followupContractId: 'c1' },
-            participants: [{ roleLabel: 'Paciente', statusLabel: 'Assinada', signedAt: '2026-10-06T10:00:00.000Z' }],
-            document: { revisions: [{ id: 'r1', version: 1, originLabel: 'Original', createdAt: '2026-10-06T09:00:00.000Z', downloadUrl: '/public/signatures/test-token/revisions/r1/pdf', promotedBy: null }] },
-            events: [{ id: 'e1', label: 'Assinatura confirmada', occurredAt: '2026-10-06T10:00:00.000Z', method: 'Manuscrita local', revision: 'revisão 2', actor: { role: 'patient', name: 'Paciente Teste' } }],
-            notice: 'Assinatura eletrônica simples. Este histórico não constitui certificado ICP-Brasil.',
-          }),
-        };
-      }
+      if (url === '/public/signatures/test-token/history') return history();
       return { ok: true, status: 200, json: async () => ({}) };
     }) as unknown as typeof fetch;
+  };
+  const historyResponse = () => ({
+    process: { id: 'p1', status: 'pending', statusLabel: 'Pendente', followupContractId: 'c1' },
+    participants: [
+      { id: 'participant-1', roleLabel: 'Paciente', status: 'pending', statusLabel: 'Pendente', signedAt: null },
+      { id: 'participant-2', roleLabel: 'Representante da clínica', status: 'signed', statusLabel: 'Assinada', signedAt: '2026-10-06T10:00:00.000Z' },
+    ],
+    document: {
+      currentRevisionId: 'r2',
+      revisions: [
+        { id: 'r1', version: 1, originLabel: 'Original', createdAt: '2026-10-06T09:00:00.000Z', downloadUrl: '/public/signatures/test-token/revisions/r1/pdf', promotedBy: null },
+        { id: 'r2', version: 2, originLabel: 'Manuscrita local', createdAt: '2026-10-06T10:00:00.000Z', downloadUrl: '/public/signatures/test-token/revisions/r2/pdf', promotedBy: { methodLabel: 'Manuscrita local' } },
+      ],
+    },
+    events: [{ id: 'e1', label: 'Assinatura confirmada', occurredAt: '2026-10-06T10:00:00.000Z', method: 'Manuscrita local', revision: 'revisão 2', actor: { role: 'professional', name: 'Representante da clínica' } }],
+    notice: 'Assinatura eletrônica simples. Este histórico não constitui certificado ICP-Brasil.',
+  });
 
+  // O jsdom não tira da árvore acessível o conteúdo de um <details> fechado.
+  const visibleDownloads = () => screen.getAllByRole('link', { name: /baixar/i }).filter((link) => {
+    const details = link.closest('details');
+    return !details || details.open;
+  });
+
+  it('shows a single current document with who signed and keeps the revisions collapsed', async () => {
+    mockHistory(() => ({ ok: true, status: 200, json: async () => historyResponse() }));
     renderPage();
-    expect(await screen.findByRole('heading', { name: 'Contrato de teste' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Ver histórico da assinatura' }));
-    await userEvent.click(await screen.findByRole('button', { name: /^ver histórico$/i }));
-    expect(await screen.findByText(/Assinatura confirmada/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Manuscrita local/i)).toBeInTheDocument();
-    expect(await screen.findByText(/Baixar PDF desta revisão/i)).toBeInTheDocument();
-    expect(await screen.findByText(/não constitui certificado ICP-Brasil/i)).toBeInTheDocument();
+
+    const current = await screen.findByRole('region', { name: 'Documento atual' });
+    expect(await within(current).findByText('Já assinou: Representante da clínica. Falta assinar: você.')).toBeInTheDocument();
+    expect(within(current).getByRole('link', { name: 'Baixar PDF' })).toHaveAttribute('href', '/public/signatures/test-token/pdf');
+    // Fechado, o histórico não oferece nenhum outro PDF.
+    expect(visibleDownloads()).toHaveLength(1);
+    expect(screen.getByText('Ver histórico de revisões').closest('details')).not.toHaveAttribute('open');
+    expect(screen.getByText(/Assinatura confirmada/)).not.toBeVisible();
+  });
+
+  it('opens the history with the previous revisions, events and neutral notice', async () => {
+    mockHistory(() => ({ ok: true, status: 200, json: async () => historyResponse() }));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByText('Ver histórico de revisões'));
+    const revisions = await screen.findByRole('list', { name: 'Revisões preservadas' });
+    const [original, latest] = within(revisions).getAllByRole('listitem');
+    expect(original).toHaveTextContent('Revisão 1 · Original');
+    expect(within(original!).getByRole('link', { name: 'Baixar PDF da revisão 1' })).toHaveAttribute('href', '/public/signatures/test-token/revisions/r1/pdf');
+    expect(latest).toHaveTextContent(/Revisão 2 · Manuscrita local.*Documento atual/);
+    expect(within(latest!).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Participantes' })).getAllByRole('listitem')).toHaveLength(2);
+    expect(visibleDownloads()).toHaveLength(2);
+    expect(screen.getByText(/Assinatura confirmada · Manuscrita local · revisão 2/)).toBeVisible();
+    expect(screen.getByText(/não constitui certificado ICP-Brasil/i)).toBeVisible();
+  });
+
+  it('keeps the current document downloadable when the history fails and retries on demand', async () => {
+    let fail = true;
+    mockHistory(() => fail
+      ? { ok: false, status: 500, json: async () => ({ error: 'falhou' }) }
+      : { ok: true, status: 200, json: async () => historyResponse() });
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText('Não foi possível verificar quem já assinou.', {}, { timeout: 5_000 })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Baixar PDF' })).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByText('Ver histórico de revisões'));
+    expect(await screen.findByRole('link', { name: 'Baixar PDF da revisão 1' })).toBeInTheDocument();
   });
 
   it('warns against covering previous external signatures', async () => {
@@ -348,6 +396,6 @@ describe('patient signature workspace', () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Contrato de teste' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Prefere o GOV\.BR\?/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ver histórico da assinatura' })).toBeInTheDocument();
+    expect(screen.getByText('Ver histórico de revisões')).toBeInTheDocument();
   });
 });

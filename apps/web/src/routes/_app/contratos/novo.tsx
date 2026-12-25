@@ -2,7 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { ContractFormPage } from '@/components/ContractFormPage';
 import { useCreateContract } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/contratos/novo')({ component: NewContract });
+export const Route = createFileRoute('/_app/contratos/novo')({ staticData: { access: 'catalog.write' }, component: NewContract });
 
 function NewContract() {
   const navigate = useNavigate();

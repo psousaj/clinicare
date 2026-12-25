@@ -1,14 +1,60 @@
+import { drizzle } from 'drizzle-orm/node-postgres';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
-import { closeDatabase, getDatabase, getDatabasePool } from './index'
+import { Client } from 'pg';
+import { closeDatabase, getDatabasePool, getDatabaseUrl } from './index'
 import { quoteIdentifier } from './database-config';
 
-export async function migrateDatabase() {
+/**
+ * A migration pode rodar com o sistema em uso. Sem limite, um `ALTER TABLE` esperaria para sempre e todo acesso à
+ * tabela faria fila atrás dele. Por isso cada espera por trava é curta e a migration inteira é tentada de novo.
+ * No pior caso (todas as tentativas esgotam a espera numa só trava) a subida leva cerca de 30 s até falhar.
+ */
+export const MIGRATION_LOCK_TIMEOUT_MS = 3_000;
+export const MIGRATION_RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
+/** `lock_not_available` (estouro do `lock_timeout`) e `deadlock_detected`. Qualquer outro erro falha na hora. */
+const RETRYABLE_CODES = new Set(['55P03', '40P01']);
+
+export type MigrateOptions = { lockTimeoutMs?: number; retryDelaysMs?: readonly number[] };
+
+/** O drizzle embrulha o erro do `pg`, que é quem tem o código. */
+function postgresCode(error: unknown): string | undefined {
+  for (let current = error; current instanceof Error; current = current.cause) {
+    const { code } = current as { code?: unknown };
+    if (typeof code === 'string') return code;
+  }
+  return undefined;
+}
+
+export async function migrateDatabase({ lockTimeoutMs = MIGRATION_LOCK_TIMEOUT_MS, retryDelaysMs = MIGRATION_RETRY_DELAYS_MS }: MigrateOptions = {}) {
   const migrationsFolder = process.env.MIGRATIONS_FOLDER ?? new URL('../drizzle', import.meta.url).pathname;
   const applicationSchema = await resolveApplicationSchema(getDatabasePool());
-  const migrationsSchema = applicationSchema;
-  await getDatabasePool().query(`SET search_path TO ${quoteIdentifier(applicationSchema)}`);
-  await ensurePgTrgmExtension()
-  await migrate(getDatabase(), { migrationsFolder, migrationsSchema });
+  const attempts = retryDelaysMs.length + 1;
+  for (let attempt = 1; ; attempt += 1) {
+    // Conexão só da migration: o `lock_timeout` não passa para o pool que atende a API.
+    const client = new Client({ connectionString: getDatabaseUrl() });
+    try {
+      await client.connect();
+      await client.query(`SET lock_timeout = ${Math.trunc(lockTimeoutMs)}`);
+      await client.query(`SET search_path TO ${quoteIdentifier(applicationSchema)}`);
+      await ensurePgTrgmExtension(client)
+      // As migrations pendentes vão todas numa só transação: o que falha não deixa nada pela metade.
+      await migrate(drizzle(client), { migrationsFolder, migrationsSchema: applicationSchema });
+      return;
+    } catch (error) {
+      const code = postgresCode(error);
+      if (!code || !RETRYABLE_CODES.has(code)) throw error;
+      const reason = code === '55P03' ? 'could not get a table lock in time' : 'deadlock with another transaction';
+      const delay = retryDelaysMs[attempt - 1];
+      if (delay === undefined) {
+        console.error(`Migration failed after ${attempts} attempts: ${reason} (${code}). Nothing was applied. Stop the other application using this database and start again.`);
+        throw error;
+      }
+      console.warn(`Migration attempt ${attempt} of ${attempts}: ${reason} (${code}). Rolled back; retrying in ${delay} ms.`);
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    } finally {
+      await client.end().catch(() => undefined);
+    }
+  }
 }
 
 export async function resolveApplicationSchema(pool: Pick<ReturnType<typeof getDatabasePool>, 'query'>): Promise<string> {
@@ -168,17 +214,16 @@ async function schemaExists(pool: Pick<ReturnType<typeof getDatabasePool>, 'quer
   return result.rows[0]?.exists ?? false;
 }
 
-async function ensurePgTrgmExtension() {
-  const pool = getDatabasePool()
-  const result = await pool.query<{ schema_name: string; owner_name: string }>(`select n.nspname as schema_name, r.rolname as owner_name from pg_extension e join pg_namespace n on n.oid = e.extnamespace join pg_roles r on r.oid = e.extowner where e.extname = 'pg_trgm'`)
+async function ensurePgTrgmExtension(client: Client) {
+  const result = await client.query<{ schema_name: string; owner_name: string }>(`select n.nspname as schema_name, r.rolname as owner_name from pg_extension e join pg_namespace n on n.oid = e.extnamespace join pg_roles r on r.oid = e.extowner where e.extname = 'pg_trgm'`)
   const currentSchema = result.rows[0]?.schema_name
   if (!currentSchema) {
-    await pool.query('create extension if not exists pg_trgm schema public')
+    await client.query('create extension if not exists pg_trgm schema public')
   } else if (currentSchema !== 'public') {
-    if (result.rows[0]?.owner_name !== (await pool.query<{ current_user: string }>('select current_user')).rows[0]?.current_user) {
+    if (result.rows[0]?.owner_name !== (await client.query<{ current_user: string }>('select current_user')).rows[0]?.current_user) {
       throw new Error('pg_trgm is installed outside public and is not owned by the migration user; move it to public explicitly before migrating.')
     }
-    await pool.query(`alter extension pg_trgm set schema public`)
+    await client.query(`alter extension pg_trgm set schema public`)
   }
 }
 

@@ -56,6 +56,44 @@ export function renderVerificationEmail({ name, url, purpose, expiresInHours }: 
   const text = copy[purpose];
   const greeting = firstName(name) ? `Olá, ${firstName(name)}.` : 'Olá.';
   const expiry = `O link expira em ${expiresInHours} ${expiresInHours === 1 ? 'hora' : 'horas'}.`;
+  return renderActionEmail({ ...text, greeting, expiry, url });
+}
+
+export function renderPasswordResetEmail({ name, url }: { name: string; url: string }) {
+  return renderActionEmail({
+    subject: 'Redefinir sua senha — Clínicare',
+    heading: 'Redefinir senha',
+    greeting: firstName(name) ? `Olá, ${firstName(name)}.` : 'Olá.',
+    intro: 'Recebemos um pedido para redefinir a senha da sua conta na Clínicare.',
+    expiry: 'O link expira em 1 hora e só pode ser usado uma vez.',
+    button: 'Redefinir senha',
+    url,
+    reason: 'Se você não fez este pedido, ignore esta mensagem: a senha continua a mesma.',
+  });
+}
+
+const invitationRoles = { admin: 'administração', professional: 'profissional', reception: 'recepção' } as const;
+
+/** Convite de equipe. Não há nome de quem é convidado: a conta pode ainda não existir. */
+export function renderInvitationEmail({ clinicName, role, url, expiresInDays }: { clinicName: string; role: keyof typeof invitationRoles; url: string; expiresInDays: number }) {
+  // O nome da clínica é texto livre: sem quebras de linha, para não sair do assunto.
+  const clinic = clinicName.replace(/\s+/g, ' ').trim();
+  return renderActionEmail({
+    subject: `Convite para a equipe de ${clinic} — Clínicare`,
+    heading: 'Você foi convidado para uma equipe',
+    greeting: 'Olá.',
+    intro: `A clínica ${clinic} convidou este e-mail para entrar na equipe na Clínicare, com o perfil ${invitationRoles[role]}.`,
+    expiry: `O link expira em ${expiresInDays} dias e só pode ser usado uma vez.`,
+    button: 'Aceitar convite',
+    url,
+    reason: 'Se você não esperava este convite, ignore esta mensagem: nenhuma conta será criada.',
+  });
+}
+
+type ActionEmail = { subject: string; heading: string; greeting: string; intro: string; expiry: string; button: string; url: string; reason: string };
+
+function renderActionEmail(content: ActionEmail) {
+  const { greeting, expiry, url, ...text } = content;
   const safeUrl = escapeHtml(url);
 
   const html = `<!doctype html>

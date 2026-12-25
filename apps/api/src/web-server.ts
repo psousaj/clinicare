@@ -29,7 +29,8 @@ export function createWebApp({ apiOrigin, assetRoot = './apps/web/dist', indexPa
     } catch (error) {
       logger.error('web.proxy.api_unavailable', {
         method: request.method,
-        path: url.pathname,
+        // O terceiro segmento das rotas públicas é o token do link.
+        path: url.pathname.replace(/^(\/public\/[^/]+\/)[^/]+/, '$1:token'),
         errorName: error instanceof Error ? error.name : 'UnknownError',
       });
       return Response.json({ error: 'API indisponível. Tente novamente em instantes.' }, { status: 502 });
@@ -39,6 +40,8 @@ export function createWebApp({ apiOrigin, assetRoot = './apps/web/dist', indexPa
   return new Hono()
     .all('/api/*', (c) => proxyToApi(c.req.raw))
     .all('/public/*', (c) => proxyToApi(c.req.raw))
+    // Site público das clínicas (`/c/:slug`): HTML pronto da API.
+    .all('/c/*', (c) => proxyToApi(c.req.raw))
     .use('/*', createWebAssetMiddleware(assetRoot))
     .get('*', createSpaFallback(indexPath));
 }

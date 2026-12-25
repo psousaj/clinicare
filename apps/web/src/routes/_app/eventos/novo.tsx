@@ -16,7 +16,7 @@ import { anamnesesQuery, combosQuery, contractsQuery, eventsQuery, proceduresQue
 import { useEntitlements, useFeatureTitle } from '@/lib/entitlements';
 import type { Anamnesis, Combo, EventOffer, Procedure } from '@/lib/schemas';
 
-export const Route = createFileRoute('/_app/eventos/novo')({ validateSearch: z.object({ eventId: z.string().optional() }), component: NewEvent });
+export const Route = createFileRoute('/_app/eventos/novo')({ staticData: { access: 'catalog.write' }, validateSearch: z.object({ eventId: z.string().optional() }), component: NewEvent });
 
 // Dia da clínica com Procedimentos do evento: nome, data civil, procedimentos/combos (combo entra fechado) e contratos exigidos.
 // O valor não aparece aqui de propósito — só nasce da baixa do que for realizado.

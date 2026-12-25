@@ -6,6 +6,9 @@ const reais = (label: string, min = 0) => z.coerce.number({ error: `${label} inv
 const optionalReais = z.string().trim().transform((value) => (value ? Math.round(Number(value) * 100) : null)).refine((value) => value === null || Number.isFinite(value), 'Valor promocional inválido.');
 const optionalInt = z.string().trim().transform((value) => Number(value) || null);
 
+/** Limite da API para o intervalo de retorno de um procedimento. */
+export const MAX_RETURN_INTERVAL_DAYS = 1095;
+
 export const patientForm = z.object({
   fullName: text('Nome'),
   birthDate: optionalText,
@@ -20,6 +23,8 @@ export const procedureForm = z.object({
   baseSessions: optionalInt,
   durationMinutes: z.coerce.number().int('Duração inválida.').min(1, 'Informe a duração em minutos.'),
   price: reais('Preço'),
+  returnIntervalDays: z.string().trim().default('').transform((value) => (value ? Number(value) : null))
+    .refine((value) => value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_RETURN_INTERVAL_DAYS), `O aviso de retorno vai de 1 a ${MAX_RETURN_INTERVAL_DAYS} dias. Deixe vazio para não avisar.`),
 });
 export const anamnesisForm = z.object({ title: text('Nome do formulário') });
 export const comboForm = z.object({

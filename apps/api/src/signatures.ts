@@ -8,6 +8,7 @@ import { createIncrementalSignaturePdf, validatePlacement, type PdfPlacement } f
 import { normalizeEvidence } from './signature-evidence';
 import { loadTrustedRootFiles, loadTrustedRootsFromEnv, revalidateEmbeddedSignatures, validateExternalReturn, type ExpectedSigner } from './external-validation';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObjectBytes } from './storage';
+import { permissionError } from './permissions';
 
 const previewExpiry = () => new Date(Date.now() + 15 * 60_000);
 
@@ -99,12 +100,13 @@ async function professionalSnapshot(executor: any, actor: ClinicSignatureActor) 
 }
 
 /** Issues a one-time plaintext token. The database stores only its SHA-256 hash. */
-export async function issueSignatureToken(tenantId: string, participantId: string) {
+export async function issueSignatureToken(tenantId: string, participantId: string, { representative = false } = {}) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
     await tx.execute(sql`select id from signature_participants where tenant_id = ${tenantId} and id = ${participantId} for update`);
     const participant = (await tx.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.id, participantId))))[0];
     if (!participant) throw invalid('Participante não encontrado.', 404);
+    if (participant.role === 'professional' && !representative) throw permissionError();
     const process = (await tx.select().from(signatureProcesses).where(and(eq(signatureProcesses.tenantId, tenantId), eq(signatureProcesses.id, participant.processId))))[0];
     const contract = process && (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, process.followupContractId))))[0];
     const followup = contract && (await tx.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, contract.followupId))))[0];
@@ -129,6 +131,8 @@ async function lockedTokenContext(tx: any, rawToken: string, allowConsumed = fal
   const candidate = await tokenParticipant(tx, rawToken, true);
   const [tenant] = await tx.select({ active: tenants.active }).from(tenants).where(eq(tenants.id, candidate.participant.tenantId));
   if (!tenant?.active) throw invalid('Link inválido, expirado ou revogado.', 404);
+  // O representante age pela clínica: só pela sessão com `clinic.manage`, nunca por link público (ADR 0011).
+  if (candidate.participant.role === 'professional') throw invalid('O representante deve acessar pelo painel autenticado da clínica.', 403);
   const tenantId = candidate.participant.tenantId;
   const processBefore = (await tx.select().from(signatureProcesses).where(and(eq(signatureProcesses.tenantId, tenantId), eq(signatureProcesses.id, candidate.participant.processId))))[0];
   const contractBefore = processBefore && (await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, processBefore.followupContractId))))[0];
@@ -248,7 +252,6 @@ export async function verifySignaturePhone(token: string, phoneLast4: unknown) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
     const found = await lockedTokenContext(tx, token);
-    if (found.participant.role !== 'patient') return { verified: true };
     if (found.token.phoneVerifiedAt) return { verified: true, participantId: found.participant.id };
     if (found.token.phoneLockedUntil && found.token.phoneLockedUntil > new Date()) throw invalid('Muitas tentativas. Tente novamente mais tarde.', 429);
     const snapshot = found.participant.identitySnapshot as { phoneLast4Hash?: unknown } | null;
@@ -279,9 +282,9 @@ export async function readSignatureToken(token: string) {
   });
 }
 
-export async function refreshSignatureToken(tenantId: string, participantId: string) {
+export async function refreshSignatureToken(tenantId: string, participantId: string, options: { representative?: boolean } = {}) {
   if (!uuid.test(participantId)) throw invalid('Participante inválido.');
-  return issueSignatureToken(tenantId, participantId);
+  return issueSignatureToken(tenantId, participantId, options);
 }
 
 function operationInput(input: unknown) {
@@ -626,6 +629,24 @@ export async function listPendingSignatures(tenantId: string) {
     : [];
   const signedSet = new Set(signedProcessIds);
   return values.map((row: any) => ({ participantId: row.participant.id, role: row.participant.role, status: row.participant.status, followupId: row.contract.followupId, contractId: row.contract.id, title: row.contract.titleSnapshot, blocking: row.participant.role === 'patient' && row.contract.required, hasSignature: Boolean((row.contract.patientSignedAt ?? row.contract.professionalSignedAt ?? null) || row.contract.status === 'signed' || signedSet.has(row.contract.id)), contractStatus: row.contract.status, patient: { id: row.patient.id, fullName: row.patient.fullName } }));
+}
+
+/**
+ * Contratos esperando o representante da clínica. Mesmo recorte de `listPendingSignatures`, contado no banco: um por
+ * acompanhamento e contrato, ainda que haja mais de uma aplicação.
+ */
+export async function countPendingRepresentativeSignatures(tenantId: string) {
+  const [row] = await getDatabase().select({ count: sql<string>`count(distinct (${followupContracts.followupId}, ${followupContracts.contractId}))` })
+    .from(signatureParticipants)
+    .innerJoin(signatureProcesses, and(eq(signatureProcesses.tenantId, signatureParticipants.tenantId), eq(signatureProcesses.id, signatureParticipants.processId)))
+    .innerJoin(followupContracts, and(eq(followupContracts.tenantId, signatureProcesses.tenantId), eq(followupContracts.id, signatureProcesses.followupContractId)))
+    .innerJoin(followups, and(eq(followups.tenantId, followupContracts.tenantId), eq(followups.id, followupContracts.followupId)))
+    .innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId)))
+    .where(and(
+      eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.role, 'professional'), eq(signatureParticipants.status, 'pending'),
+      eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`,
+    ));
+  return Number(row!.count);
 }
 
 /* ------------------------------------------------------------------ */

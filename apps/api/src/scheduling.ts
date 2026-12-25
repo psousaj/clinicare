@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   buildProtectedAad, decryptValue, encryptValue, getDatabase,
@@ -6,11 +6,15 @@ import {
 } from '@clinicare/db';
 import { downloadUrl, uploadUrl } from './storage';
 import { civilDateOf } from './civil-date';
+import { memberNames, requireAttendingMember } from './professionals';
+import { patientConfirmations, revokeAppointmentConfirmation } from './appointment-confirmations';
 
 const invalid = (message: string) => Object.assign(new Error(message), { status: 400 });
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
 const conflict = (message: string) => Object.assign(new Error(message), { status: 409 });
 const activeAppointmentStatuses = ['planned', 'confirmed', 'rescheduled'] as const;
+/** Só o que ainda vai acontecer segura sessão: a do agendamento confirmado já está em `sessionsPerformed`. */
+export const reservingStatuses = ['planned', 'rescheduled'] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const idShape = (row: any) => ({ ...row, _id: row.id });
 const photoShape = (tenantId: string, row: any) => ({ id: row.id, _id: row.id, attendanceId: row.attendanceId, objectKey: row.objectKey, contentHash: row.contentHash, phase: row.phase, notes: unprotect(row, tenantId, 'attendance_photos', row.id, 'notes'), createdAt: row.createdAt });
@@ -39,26 +43,41 @@ function unprotect(row: any, tenantId: string, table: string, id: string, column
   return value;
 }
 
-function appointmentResponse(row: any, items: any[]) {
-  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes'), items: items.map(idShape) };
+// `notes` é dado clínico: quem não tem a permissão recebe a resposta sem o campo (nem chega a ser decifrado).
+function appointmentResponse(row: any, items: any[], extras: { names: Map<string, string>; confirmed: Map<string, Date> }, includeNotes = true) {
+  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, professionalUserId: row.professionalUserId, professionalName: extras.names.get(row.professionalUserId) ?? null, patientConfirmedAt: extras.confirmed.get(row.id) ?? null, startsAt: row.startsAt, endsAt: row.endsAt, status: row.status, noShowReason: row.noShowReason, deletedAt: row.deletedAt, createdAt: row.createdAt, updatedAt: row.updatedAt, ...(includeNotes ? { notes: unprotect(row, row.tenantId, 'appointments', row.id, 'notes') } : {}), items: items.map(idShape) };
+}
+/** Acompanhamentos que são só o registro de cobrança de um avulso (ADR 0018). */
+async function standaloneCharges(executor: any, tenantId: string, followupIds: Array<string | null>): Promise<Set<string>> {
+  const ids = [...new Set(followupIds.filter((id): id is string => !!id))];
+  if (!ids.length) return new Set();
+  const rows = await executor.select({ id: followups.id }).from(followups)
+    .where(and(eq(followups.tenantId, tenantId), eq(followups.offerType, 'procedure'), inArray(followups.id, ids)));
+  return new Set(rows.map((row: { id: string }) => row.id));
 }
 function attendanceShape(row: any) {
-  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, followupId: row.followupId, followupItemId: row.followupItemId, appointmentId: row.appointmentId, procedureId: row.procedureId, procedureName: row.procedureName, performedAt: row.performedAt, durationMinutes: row.durationMinutes, status: row.status, cancellationReason: row.cancellationReason, createdAt: row.createdAt, updatedAt: row.updatedAt };
+  return { id: row.id, _id: row.id, tenantId: row.tenantId, patientId: row.patientId, followupId: row.followupId, followupItemId: row.followupItemId, appointmentId: row.appointmentId, performedByUserId: row.performedByUserId, procedureId: row.procedureId, procedureName: row.procedureName, performedAt: row.performedAt, durationMinutes: row.durationMinutes, status: row.status, cancellationReason: row.cancellationReason, createdAt: row.createdAt, updatedAt: row.updatedAt };
 }
-async function attendanceResponse(row: any, executor = getDatabase(), includePhotoUrls = true, includeCustomFields = true) {
+async function appointmentExtras(executor: any, tenantId: string, rows: any[]) {
+  return { names: await memberNames(executor, rows.map((row) => row.professionalUserId)), confirmed: await patientConfirmations(executor, tenantId, rows) };
+}
+async function attendanceResponse(row: any, executor = getDatabase(), includePhotoUrls = true, includeCustomFields = true, names?: Map<string, string>, charges?: Set<string>) {
+  // Avulso é o atendimento sem acompanhamento: com o registro de cobrança, ou antigo, sem nenhum.
+  const standalone = !row.followupId || (charges ?? await standaloneCharges(executor, row.tenantId, [row.followupId])).has(row.followupId);
+  const performedByName = (names ?? await memberNames(executor, [row.performedByUserId])).get(row.performedByUserId) ?? null;
   const photos = await executor.select().from(attendancePhotos)
     .where(and(eq(attendancePhotos.tenantId, row.tenantId), eq(attendancePhotos.attendanceId, row.id), isNull(attendancePhotos.deletedAt)))
     .orderBy(asc(attendancePhotos.createdAt));
-  return { ...attendanceShape(row), ...(includeCustomFields ? { schemaSnapshot: row.schemaSnapshot, data: unprotect(row, row.tenantId, 'attendances', row.id, 'data') } : {}), notes: unprotect(row, row.tenantId, 'attendances', row.id, 'notes'), photos: await Promise.all(photos.map(async (photo: any) => ({ ...photoShape(row.tenantId, photo), ...(includePhotoUrls ? { url: await downloadUrl(photo.objectKey) } : {}) }))) };
+  return { ...attendanceShape(row), standalone, performedByName, ...(includeCustomFields ? { schemaSnapshot: row.schemaSnapshot, data: unprotect(row, row.tenantId, 'attendances', row.id, 'data') } : {}), notes: unprotect(row, row.tenantId, 'attendances', row.id, 'notes'), photos: await Promise.all(photos.map(async (photo: any) => ({ ...photoShape(row.tenantId, photo), ...(includePhotoUrls ? { url: await downloadUrl(photo.objectKey) } : {}) }))) };
 }
 
-async function readAppointment(tenantId: string, id: string, executor: any) {
+async function readAppointment(tenantId: string, id: string, executor: any, includeNotes = true) {
   const row = (await executor.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)))).at(0);
   if (!row) return null;
   const items = await executor.select().from(appointmentItems)
     .where(and(eq(appointmentItems.tenantId, tenantId), eq(appointmentItems.appointmentId, id)))
     .orderBy(asc(appointmentItems.createdAt));
-  return appointmentResponse(row, items);
+  return appointmentResponse(row, items, await appointmentExtras(executor, tenantId, [row]), includeNotes);
 }
 
 async function lockAppointment(tx: any, tenantId: string, id: string) {
@@ -74,24 +93,25 @@ async function reservationCount(tx: any, tenantId: string, itemId: string, exclu
     .innerJoin(appointments, and(eq(appointments.tenantId, appointmentItems.tenantId), eq(appointments.id, appointmentItems.appointmentId)))
     .where(and(
       eq(appointmentItems.tenantId, tenantId), eq(appointmentItems.followupItemId, itemId),
-      inArray(appointments.status, [...activeAppointmentStatuses]), isNull(appointments.deletedAt),
+      inArray(appointments.status, [...reservingStatuses]), isNull(appointments.deletedAt),
       sql`${appointmentItems.confirmationStatus} <> 'deselected'`,
       excludeAppointmentId ? sql`${appointments.id} <> ${excludeAppointmentId}` : sql`true`,
     ));
   return Number(rows[0]?.total ?? 0);
 }
 
-export async function listAppointments(tenantId: string, from: Date, to: Date) {
+export async function listAppointments(tenantId: string, from: Date, to: Date, includeNotes = true) {
   if (!Number.isFinite(from.getTime()) || !Number.isFinite(to.getTime()) || to <= from) throw invalid('Período de agendamentos inválido.');
   const rows = await getDatabase().select().from(appointments).where(and(
     eq(appointments.tenantId, tenantId), sql`${appointments.startsAt} >= ${from}`, sql`${appointments.startsAt} < ${to}`,
     isNull(appointments.deletedAt), inArray(appointments.status, [...activeAppointmentStatuses]),
   )).orderBy(asc(appointments.startsAt));
   const items = rows.length ? await getDatabase().select().from(appointmentItems).where(and(eq(appointmentItems.tenantId, tenantId), inArray(appointmentItems.appointmentId, rows.map((row) => row.id)))) : [];
-  return rows.map((row) => appointmentResponse(row, items.filter((item) => item.appointmentId === row.id)));
+  const extras = await appointmentExtras(getDatabase(), tenantId, rows);
+  return rows.map((row) => appointmentResponse(row, items.filter((item) => item.appointmentId === row.id), extras, includeNotes));
 }
 
-export async function createAppointment(tenantId: string, input: any) {
+export async function createAppointment(tenantId: string, input: any, includeNotes = true) {
   if (!validUuid(input?.patientId) || !Array.isArray(input?.items) || !input.items.length) throw invalid('Agendamento inválido.');
   const startsAt = new Date(input.startsAt), endsAt = new Date(input.endsAt);
   if (!Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt) throw invalid('Agendamento inválido.');
@@ -128,9 +148,10 @@ export async function createAppointment(tenantId: string, input: any) {
     const capacity = Math.round((endsAt.getTime() - startsAt.getTime()) / 60000);
     if (minutes > capacity) throw conflict(`Os procedimentos somam ${minutes} min e o agendamento tem ${capacity} min.`);
     const id = crypto.randomUUID();
-    await tx.insert(appointments).values({ id, tenantId, patientId: input.patientId, startsAt, endsAt, status: 'planned', ...protect(tenantId, 'appointments', id, 'notes', input.notes) });
+    const professionalUserId = input.professionalUserId == null ? null : await requireAttendingMember(tx, tenantId, input.professionalUserId);
+    await tx.insert(appointments).values({ id, tenantId, patientId: input.patientId, professionalUserId, startsAt, endsAt, status: 'planned', ...protect(tenantId, 'appointments', id, 'notes', includeNotes ? input.notes : null) });
     await tx.insert(appointmentItems).values(normalized.map((item) => ({ ...item, appointmentId: id })));
-    return readAppointment(tenantId, id, tx);
+    return readAppointment(tenantId, id, tx, includeNotes);
   });
 }
 
@@ -180,7 +201,33 @@ async function recomputeFollowup(tx: any, tenantId: string, followupId: string) 
   }).where(and(eq(followups.tenantId, tenantId), eq(followups.id, followupId)));
 }
 
-export async function updateAppointment(tenantId: string, id: string, input: any) {
+/**
+ * Cancelar o avulso cancela o registro de cobrança, em vez de reabri-lo como sessão a fazer. Os pagamentos ficam,
+ * como no cancelamento de um acompanhamento. Devolve `false` se o acompanhamento não tem a forma do registro do
+ * avulso (um item, de uma sessão, sem outra realizada): um `procedure` anterior à 2.0 não é cancelado por aqui.
+ */
+async function cancelStandaloneCharge(tx: any, tenantId: string, followupId: string, reason: string) {
+  const rows = await tx.update(followups)
+    .set({ status: 'cancelled', cancellationReason: reason, cancelledAt: new Date(), completedAt: null, updatedAt: new Date() })
+    .where(and(
+      eq(followups.tenantId, tenantId), eq(followups.id, followupId), eq(followups.offerType, 'procedure'), ne(followups.status, 'cancelled'),
+      sql`(select count(*) = 1 and bool_and(i.sessions_total = 1 and i.sessions_performed = 0) from followup_items i where i.tenant_id = ${followups.tenantId} and i.followup_id = ${followups.id})`,
+    )).returning({ id: followups.id });
+  return rows.length > 0;
+}
+
+const itemsSignature = (items: any[]) => items.map((item) => `${item?.followupItemId ?? item?.procedureId}:${item?.quantity ?? 1}`).sort().join('|');
+
+/** O pedido muda algo do agendamento gravado? Campo ausente não conta. */
+function changesAppointment(existing: any, items: any[], input: any) {
+  const moved = (value: unknown, current: Date) => value !== undefined && new Date(value as string).getTime() !== current.getTime();
+  return (input?.status !== undefined && input.status !== existing.status)
+    || moved(input?.startsAt, existing.startsAt) || moved(input?.endsAt, existing.endsAt)
+    || (input?.professionalUserId !== undefined && input.professionalUserId !== existing.professionalUserId)
+    || (input?.items !== undefined && (!Array.isArray(input.items) || itemsSignature(input.items) !== itemsSignature(items)));
+}
+
+export async function updateAppointment(tenantId: string, id: string, input: any, includeNotes = true) {
   return getDatabase().transaction(async (tx) => {
     if (!validUuid(id) || !(await lockAppointment(tx, tenantId, id))) return null;
     const existing = (await tx.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)))).at(0);
@@ -188,16 +235,20 @@ export async function updateAppointment(tenantId: string, id: string, input: any
     const status = input?.status;
     if (status === 'no_show' && (typeof input?.reason !== 'string' || !input.reason.trim())) throw invalid('Informe o motivo do não comparecimento.');
     if (status && !['planned', 'confirmed', 'rescheduled', 'cancelled', 'no_show'].includes(status)) throw invalid('Status de agendamento inválido.');
+    // `confirmed` é atendimento realizado: o agendamento não muda mais, para nenhum papel. Reenviar o que já está gravado não grava nada.
+    if (existing.status === 'confirmed') {
+      if (status === 'cancelled') throw conflict('Atendimentos confirmados não podem ser excluídos ou cancelados.');
+      const items = input?.items === undefined ? [] : await tx.select().from(appointmentItems).where(and(eq(appointmentItems.tenantId, tenantId), eq(appointmentItems.appointmentId, id)));
+      if (changesAppointment(existing, items, input)) throw conflict('Agendamento já confirmado: status, horário, itens e profissional não podem mais ser alterados.');
+      return readAppointment(tenantId, id, tx, includeNotes);
+    }
     // Confirmation creates attendances and advances contracted sessions atomically. It
     // must go through /confirm rather than being smuggled into a generic PATCH.
     if (status === 'confirmed') throw conflict('Use a rota de confirmação para confirmar o agendamento.');
     if (status === 'no_show' && existing.endsAt > new Date()) throw conflict('Um agendamento só pode ser marcado como falta depois do horário final.');
-    if (status === 'confirmed' && existing.status === 'confirmed') throw conflict('Agendamento já confirmado.');
-    if (status === 'confirmed' && !['planned', 'rescheduled'].includes(existing.status)) throw conflict('Somente agendamentos planejados ou remarcados podem ser confirmados.');
-    if (existing.status === 'confirmed' && status === 'cancelled') throw conflict('Atendimentos confirmados não podem ser excluídos ou cancelados.');
     if (['cancelled', 'no_show'].includes(existing.status) && status && status !== existing.status) throw conflict('Agendamento já encerrado.');
     if (status === 'cancelled' && ['cancelled', 'no_show'].includes(existing.status)) throw conflict('Agendamento já encerrado.');
-    if (status === 'no_show' && ['cancelled', 'no_show', 'confirmed'].includes(existing.status)) throw conflict('Estado do agendamento não permite marcar falta.');
+    if (status === 'no_show' && ['cancelled', 'no_show'].includes(existing.status)) throw conflict('Estado do agendamento não permite marcar falta.');
     const startsAt = input?.startsAt ? new Date(input.startsAt) : existing.startsAt;
     const endsAt = input?.endsAt ? new Date(input.endsAt) : existing.endsAt;
     if (!(endsAt > startsAt)) throw invalid('O fim deve ser depois do início.');
@@ -212,15 +263,25 @@ export async function updateAppointment(tenantId: string, id: string, input: any
         if (!row || item.quantity > row.sessionsTotal - row.sessionsPerformed - await reservationCount(tx, tenantId, item.followupItemId!, id)) throw conflict('Sessões insuficientes para o reagendamento.');
       }
     }
-    await tx.update(appointments).set({ startsAt, endsAt, ...(status ? { status, noShowReason: status === 'no_show' ? input.reason.trim() : null } : {}), updatedAt: new Date() }).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)));
-    return readAppointment(tenantId, id, tx);
+    // Só a troca é validada: remarcar um agendamento antigo não exige que o profissional dele continue ativo.
+    const requested = input?.professionalUserId;
+    const changesProfessional = requested !== undefined && requested !== existing.professionalUserId;
+    if (changesProfessional && ['cancelled', 'no_show'].includes(existing.status)) throw conflict('Agendamento encerrado: o profissional não pode mais ser trocado.');
+    const professionalUserId = !changesProfessional ? undefined
+      : requested === null ? null : await requireAttendingMember(tx, tenantId, requested);
+    // Horário novo, cancelamento ou falta invalidam o link e a confirmação do paciente; trocar o profissional não.
+    if (startsAt.getTime() !== existing.startsAt.getTime() || status === 'cancelled' || status === 'no_show') await revokeAppointmentConfirmation(tx, tenantId, id);
+    await tx.update(appointments).set({ startsAt, endsAt, ...(professionalUserId !== undefined ? { professionalUserId } : {}), ...(status ? { status, noShowReason: status === 'no_show' ? input.reason.trim() : null } : {}), updatedAt: new Date() }).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, id)));
+    return readAppointment(tenantId, id, tx, includeNotes);
   });
 }
-export async function deleteAppointment(tenantId: string, id: string) { return updateAppointment(tenantId, id, { status: 'cancelled' }); }
+export async function deleteAppointment(tenantId: string, id: string, includeNotes = true) { return updateAppointment(tenantId, id, { status: 'cancelled' }, includeNotes); }
 
 export async function listAttendances(tenantId: string, includePhotoUrls = true, includeCustomFields = true) {
   const rows = await getDatabase().select().from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'))).orderBy(desc(attendances.performedAt));
-  return Promise.all(rows.map((row) => attendanceResponse(row, getDatabase(), includePhotoUrls, includeCustomFields)));
+  const names = await memberNames(getDatabase(), rows.map((row) => row.performedByUserId));
+  const charges = await standaloneCharges(getDatabase(), tenantId, rows.map((row) => row.followupId));
+  return Promise.all(rows.map((row) => attendanceResponse(row, getDatabase(), includePhotoUrls, includeCustomFields, names, charges)));
 }
 
 export async function getAttendance(tenantId: string, id: string, includePhotoUrls = true, includeCustomFields = true) {
@@ -229,12 +290,21 @@ export async function getAttendance(tenantId: string, id: string, includePhotoUr
   return row ? attendanceResponse(row, getDatabase(), includePhotoUrls, includeCustomFields) : null;
 }
 
+const isPlainObject = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
+
+/** O que o registro e a edição do atendimento aceitam no corpo. `null` vale como campo vazio. */
+function assertAttendanceFields(input: unknown) {
+  if (!isPlainObject(input)) throw invalid('Dados do atendimento inválidos.');
+  const { durationMinutes, data, notes } = input as Record<string, unknown>;
+  if (durationMinutes != null && (!Number.isInteger(durationMinutes) || (durationMinutes as number) < 1 || (durationMinutes as number) > 1440)) throw invalid('A duração deve estar entre 1 e 1440 minutos.');
+  if (data != null && !isPlainObject(data)) throw invalid('Dados do atendimento inválidos.');
+  if (notes != null && typeof notes !== 'string') throw invalid('Observações do atendimento inválidas.');
+}
+
 export async function updateAttendance(tenantId: string, id: string, input: any, includePhotoUrls = true, includeCustomFields = true) {
   if (!validUuid(id)) throw notFound('Atendimento não encontrado.');
-  const duration = input?.durationMinutes;
-  if (duration !== undefined && duration !== null && (!Number.isInteger(duration) || duration < 1 || duration > 1440)) throw invalid('A duração deve estar entre 1 e 1440 minutos.');
-  if (input?.data !== undefined && input.data !== null && (typeof input.data !== 'object' || Array.isArray(input.data))) throw invalid('Dados do atendimento inválidos.');
-  if (input?.notes !== undefined && input.notes !== null && typeof input.notes !== 'string') throw invalid('Observações do atendimento inválidas.');
+  assertAttendanceFields(input);
+  const duration = input.durationMinutes;
   return getDatabase().transaction(async (tx) => {
     await tx.execute(sql`select id from attendances where tenant_id = ${tenantId} and id = ${id} for update`);
     const existing = (await tx.select().from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.id, id)))).at(0);
@@ -249,9 +319,34 @@ export async function updateAttendance(tenantId: string, id: string, input: any,
   });
 }
 
-async function perform(tx: any, tenantId: string, appointmentId: string | null, selected: string[] | undefined, input: any, returnAttendance = false, includePhotoUrls = true, includeCustomFields = true) {
-  if (input?.durationMinutes !== undefined && input.durationMinutes !== null && (!Number.isInteger(input.durationMinutes) || input.durationMinutes < 1 || input.durationMinutes > 1440)) throw invalid('A duração deve estar entre 1 e 1440 minutos.');
-  if (input?.performedAt !== undefined && !Number.isFinite(new Date(input.performedAt).getTime())) throw invalid('Data do atendimento inválida.');
+/** Item de um avulso registrado direto, sem agendamento: as mesmas exigências do agendamento. */
+async function directStandaloneItem(tx: any, tenantId: string, patientId: string, procedureId: string) {
+  const patient = (await tx.select({ id: patients.id }).from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, patientId), isNull(patients.deletedAt)))).at(0);
+  if (!patient) throw notFound('Paciente não encontrado.');
+  const procedure = (await tx.select().from(procedures).where(and(eq(procedures.tenantId, tenantId), eq(procedures.id, procedureId), eq(procedures.active, true)))).at(0);
+  if (!procedure || !procedure.standalone) throw notFound('Procedimento não encontrado.');
+  return { id: null, followupItemId: null, procedureId, procedureName: procedure.name, minutesEach: procedure.durationMinutes, quantity: 1 };
+}
+
+/**
+ * Registro interno de cobrança de um avulso realizado (ADR 0018): uma sessão já feita, com nome e preço do
+ * procedimento congelados agora. Nasce concluído, então não oferece sessão nem disputa a oferta em aberto.
+ */
+async function chargeStandalone(tx: any, tenantId: string, patientId: string, procedure: typeof procedures.$inferSelect, performedAt: Date, durationMinutes: number) {
+  const followupId = randomUUID(), followupItemId = randomUUID();
+  await tx.insert(followups).values({
+    id: followupId, tenantId, patientId, offerType: 'procedure', offerId: procedure.id, status: 'completed', completedAt: performedAt,
+    offerNameSnapshot: procedure.name, priceCents: procedure.priceCents,
+  });
+  await tx.insert(followupItems).values({
+    id: followupItemId, tenantId, followupId, procedureId: procedure.id, procedureName: procedure.name, sessionsTotal: 1, sessionsPerformed: 1,
+    durationMinutes, priceCents: procedure.priceCents, sessionSchema: procedure.sessionSchema,
+  });
+  return { followupId, followupItemId };
+}
+
+/** `input` do registro já vem validado por `createAttendance`; a confirmação só informa o profissional. */
+async function perform(tx: any, tenantId: string, appointmentId: string | null, selected: string[] | undefined, input: any, actorUserId: string, returnAttendance = false, includePhotoUrls = true, includeCustomFields = true) {
   let appointment = appointmentId ? (await tx.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId)))).at(0) : null;
   if (appointmentId && (!appointment || !(await lockAppointment(tx, tenantId, appointmentId)))) throw notFound('Agendamento não encontrado.');
   if (appointmentId) appointment = (await tx.select().from(appointments).where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId)))).at(0);
@@ -262,6 +357,10 @@ async function perform(tx: any, tenantId: string, appointmentId: string | null, 
     : input?.followupItemId ? [{ id: null, followupItemId: input.followupItemId, quantity: 1 }] : [];
   const directPatientId = appointment?.patientId ?? input?.patientId;
   if (!validUuid(directPatientId)) throw invalid('Paciente é obrigatório.');
+  if (!appointmentId && !input?.followupItemId) items.push(await directStandaloneItem(tx, tenantId, directPatientId, input.procedureId));
+  // Quem realizou: o profissional do agendamento; sem ele, o informado; sem ele, a pessoa logada.
+  const informed = input?.professionalUserId == null ? null : await requireAttendingMember(tx, tenantId, input.professionalUserId);
+  const performedByUserId = appointment?.professionalUserId ?? informed ?? actorUserId;
   if (selected) {
     if (!selected.length || selected.some((id) => !validUuid(id)) || new Set(selected).size !== selected.length) throw notFound('Item de agendamento não encontrado.');
     const ids = new Set(items.map((item) => item.id));
@@ -279,9 +378,8 @@ async function perform(tx: any, tenantId: string, appointmentId: string | null, 
   let firstAttendance: any = null;
   for (const item of chosen) {
     const current = item.followupItemId ? (await tx.select({ item: followupItems, followup: followups }).from(followupItems).innerJoin(followups, and(eq(followups.tenantId, followupItems.tenantId), eq(followups.id, followupItems.followupId))).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.id, item.followupItemId), eq(followups.patientId, directPatientId)))).at(0) : null;
-    const procedureSchema = !current && item.procedureId
-      ? (await tx.select({ sessionSchema: procedures.sessionSchema }).from(procedures)
-          .where(and(eq(procedures.tenantId, tenantId), eq(procedures.id, item.procedureId))))[0]?.sessionSchema
+    const procedure = !item.followupItemId
+      ? (await tx.select().from(procedures).where(and(eq(procedures.tenantId, tenantId), eq(procedures.id, item.procedureId))))[0]
       : null;
     if (item.followupItemId && (!current || current.followup.status !== 'active')) throw notFound('Procedimento não pertence ao paciente deste atendimento.');
     if (current?.item.cancelledAt) throw conflict(`${current.item.procedureName}: não será realizado neste evento.`);
@@ -289,8 +387,13 @@ async function perform(tx: any, tenantId: string, appointmentId: string | null, 
     const repetitions = item.quantity ?? 1;
     for (let occurrence = 0; occurrence < repetitions; occurrence++) {
       if (current && current.item.sessionsPerformed + 1 > current.item.sessionsTotal) throw conflict(`${current.item.procedureName}: todas as sessões já foram realizadas.`);
-      const aid = crypto.randomUUID();
-      const [createdAttendance] = await tx.insert(attendances).values({ id: aid, tenantId, patientId: directPatientId, followupId: current?.item.followupId ?? null, followupItemId: current?.item.id ?? null, appointmentId, procedureId: current?.item.procedureId ?? item.procedureId, procedureName: current?.item.procedureName ?? item.procedureName, performedAt: input?.performedAt ? new Date(input.performedAt) : new Date(), durationMinutes: input?.durationMinutes ?? current?.item.durationMinutes ?? item.minutesEach, schemaSnapshot: current?.item.sessionSchema ?? procedureSchema ?? {}, status: 'performed', ...protect(tenantId, 'attendances', aid, 'data', input?.data ?? null), ...protect(tenantId, 'attendances', aid, 'notes', input?.notes ?? null) }).returning();
+      const aid = input?.id ?? crypto.randomUUID();
+      const performedAt = input?.performedAt ? new Date(input.performedAt) : new Date();
+      const durationMinutes = input?.durationMinutes ?? current?.item.durationMinutes ?? item.minutesEach;
+      const link = current
+        ? { followupId: current.item.followupId, followupItemId: current.item.id }
+        : await chargeStandalone(tx, tenantId, directPatientId, procedure, performedAt, item.minutesEach);
+      const [createdAttendance] = await tx.insert(attendances).values({ id: aid, tenantId, patientId: directPatientId, ...link, appointmentId, performedByUserId, procedureId: current?.item.procedureId ?? item.procedureId, procedureName: current?.item.procedureName ?? item.procedureName, performedAt, durationMinutes, schemaSnapshot: current?.item.sessionSchema ?? procedure?.sessionSchema ?? {}, status: 'performed', ...protect(tenantId, 'attendances', aid, 'data', input?.data ?? null), ...protect(tenantId, 'attendances', aid, 'notes', input?.notes ?? null) }).returning();
       firstAttendance ??= createdAttendance;
       if (current) {
         await tx.update(followupItems).set({ sessionsPerformed: sql`${followupItems.sessionsPerformed} + 1` }).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.id, current.item.id)));
@@ -304,12 +407,54 @@ async function perform(tx: any, tenantId: string, appointmentId: string | null, 
   return appointmentId ? readAppointment(tenantId, appointmentId, tx) : null;
 }
 
-export async function createAttendance(tenantId: string, input: any, includePhotoUrls = true, includeCustomFields = true) {
-  if (!input?.appointmentId && !validUuid(input?.followupItemId)) throw notFound('Procedimento contratado não encontrado.');
-  return getDatabase().transaction((tx) => perform(tx, tenantId, input.appointmentId ?? null, undefined, input, true, includePhotoUrls, includeCustomFields));
+// O mesmo texto para todo caso: não revela se o id é de outra clínica.
+const attendanceIdConflict = () => Object.assign(new Error('Não foi possível registrar. Confira no histórico se o atendimento já está lá antes de salvar de novo.'), { status: 409, code: 'ATTENDANCE_ID_CONFLICT' });
+const sameText = (sent: unknown, stored: unknown) => (typeof sent === 'string' && sent.trim() ? sent : null) === stored;
+
+/** O atendimento já gravado com este id, se o envio é a repetição dele. A trava põe envios iguais em fila. */
+async function replayedStandalone(tx: any, tenantId: string, id: string, input: any, actorUserId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`attendance:${id}`}, 0))`);
+  const row = (await tx.select().from(attendances).where(eq(attendances.id, id))).at(0);
+  if (!row) return null;
+  // A duração do item é a padrão do dia do primeiro envio: mudar o catálogo depois não quebra o reenvio.
+  const charge = row.tenantId === tenantId && row.followupItemId
+    ? (await tx.select({ durationMinutes: followupItems.durationMinutes }).from(followupItems)
+        .innerJoin(followups, and(eq(followups.tenantId, followupItems.tenantId), eq(followups.id, followupItems.followupId)))
+        .where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.id, row.followupItemId), eq(followups.offerType, 'procedure')))).at(0)
+    : null;
+  // Campo omitido vale o que a API usaria: a pessoa logada e a duração padrão.
+  const same = !!charge && row.status === 'performed' && !row.appointmentId
+    && row.patientId === String(input.patientId).toLowerCase() && row.procedureId === input.procedureId.toLowerCase()
+    && row.performedByUserId === (input.professionalUserId ?? actorUserId)
+    && row.durationMinutes === (input.durationMinutes ?? charge.durationMinutes)
+    && (input.performedAt == null || row.performedAt.getTime() === new Date(input.performedAt).getTime())
+    && sameText(input.notes, unprotect(row, tenantId, 'attendances', id, 'notes'))
+    && JSON.stringify(input.data ?? null) === JSON.stringify(unprotect(row, tenantId, 'attendances', id, 'data'));
+  if (!same) throw attendanceIdConflict();
+  return row;
 }
-export async function confirmAppointment(tenantId: string, id: string, selected?: string[]) {
-  return getDatabase().transaction((tx) => perform(tx, tenantId, id, selected, {}));
+
+/**
+ * Registro direto: sessão de acompanhamento (`followupItemId`) ou avulso (`procedureId`). No avulso o `id` pode vir
+ * do navegador: repetir o envio devolve o atendimento já gravado, sem segunda cobrança.
+ */
+export async function createAttendance(tenantId: string, input: any, actorUserId: string, includePhotoUrls = true, includeCustomFields = true) {
+  assertAttendanceFields(input);
+  if (input.performedAt != null && (typeof input.performedAt !== 'string' || !Number.isFinite(Date.parse(input.performedAt)))) throw invalid('Data do atendimento inválida.');
+  const standalone = !input.appointmentId && !input.followupItemId;
+  const target = standalone ? input.procedureId : input.followupItemId;
+  if (!input.appointmentId && !validUuid(target)) throw notFound('Procedimento contratado não encontrado.');
+  if (standalone && input.id != null && !validUuid(input.id)) throw invalid('Identificador do atendimento inválido.');
+  // O id escolhido pelo navegador só vale no avulso direto.
+  const id = standalone && input.id != null ? (input.id as string).toLowerCase() : undefined;
+  return getDatabase().transaction(async (tx) => {
+    const existing = id ? await replayedStandalone(tx, tenantId, id, input, actorUserId) : null;
+    if (existing) return attendanceResponse(existing, tx as any, includePhotoUrls, includeCustomFields);
+    return perform(tx, tenantId, input.appointmentId ?? null, undefined, { ...input, id }, actorUserId, true, includePhotoUrls, includeCustomFields);
+  });
+}
+export async function confirmAppointment(tenantId: string, id: string, actorUserId: string, selected?: string[], professionalUserId?: unknown) {
+  return getDatabase().transaction((tx) => perform(tx, tenantId, id, selected, { professionalUserId }, actorUserId));
 }
 export async function presignAttendancePhoto(tenantId: string, attendanceId: string, contentType: string, contentHash: string | null) {
   if (!validUuid(attendanceId) || !/^image\/(jpeg|png|webp)$/.test(contentType)) throw invalid('Imagem inválida.');
@@ -354,7 +499,7 @@ export async function cancelAttendance(tenantId: string, id: string, reason: str
       await tx.execute(sql`select id from followup_items where tenant_id = ${tenantId} and id = ${row.followupItemId} for update`);
       const performed = (await tx.select({ count: sql<number>`count(*)` }).from(attendances).where(and(eq(attendances.tenantId, tenantId), eq(attendances.followupItemId, row.followupItemId), eq(attendances.status, 'performed')))).at(0);
       await tx.update(followupItems).set({ sessionsPerformed: Number(performed?.count ?? 0) }).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.id, row.followupItemId)));
-      if (row.followupId) await recomputeFollowup(tx, tenantId, row.followupId);
+      if (row.followupId && !await cancelStandaloneCharge(tx, tenantId, row.followupId, reason.trim())) await recomputeFollowup(tx, tenantId, row.followupId);
     }
     return attendanceResponse(changed, tx, includePhotoUrls, includeCustomFields);
   });

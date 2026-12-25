@@ -81,7 +81,7 @@ export async function resetClinicAdministratorPassword(input: { adminId: string;
   const administrator = await getDatabase().transaction(async (tx) => {
     const [member] = await tx.select({ id: authUsers.id, name: authUsers.name, email: authUsers.email })
       .from(userTenantMemberships).innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
-      .where(and(eq(userTenantMemberships.tenantId, input.tenantId), eq(userTenantMemberships.userId, userId), eq(userTenantMemberships.role, 'admin')));
+      .where(and(eq(userTenantMemberships.tenantId, input.tenantId), eq(userTenantMemberships.userId, userId), eq(userTenantMemberships.role, 'admin'), eq(userTenantMemberships.active, true)));
     if (!member) throw new AdminError('Administrador não encontrado nesta clínica.', 404);
     // Duas redefinições simultâneas ficam em fila: a senha devolvida por último é a que vale.
     await tx.select({ id: authUsers.id }).from(authUsers).where(eq(authUsers.id, member.id)).for('update');

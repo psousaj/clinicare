@@ -60,6 +60,30 @@ export type PaymentInput = {
   receivedAt?: string | Date;
 };
 
+type Transaction = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
+
+/** Trava o acompanhamento da clínica: é o que põe em fila quem lê o saldo para receber ou cobrar. */
+export async function lockFollowup(tx: Transaction, tenantId: string, followupId: string) {
+  const locked = await tx.execute(sql`select id, status, price_cents, offer_type from followups where tenant_id = ${tenantId} and id = ${followupId} for update`);
+  if (!locked.rows?.length) throw notFound('Acompanhamento não encontrado.');
+  return locked.rows[0] as { id: string; status: string; price_cents: number; offer_type: string };
+}
+
+/** O estado do acompanhamento travado aceita receber este valor? Vale para o registro do pagamento e para a cobrança. */
+export async function assertPaymentAllowed(tx: Transaction, tenantId: string, followup: { id: string; status: string; price_cents: number; offer_type: string }, amountCents: number) {
+  // O registro do avulso não é acompanhamento (ADR 0018): a recusa não o chama assim.
+  const standalone = followup.offer_type === 'procedure';
+  if (followup.status === 'cancelled') throw conflict(standalone ? 'Atendimento avulso cancelado não aceita pagamentos.' : 'Acompanhamento cancelado não aceita pagamentos.');
+  if (!['idle', 'active', 'completed'].includes(followup.status)) throw conflict('Estado do acompanhamento não aceita pagamentos.');
+
+  const paidRows = await tx.select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)` }).from(payments).where(and(
+    eq(payments.tenantId, tenantId), eq(payments.followupId, followup.id), isNull(payments.deletedAt),
+  ));
+  const balance = Number(followup.price_cents) - Number(paidRows[0]?.total ?? 0);
+  if (balance <= 0) throw conflict(standalone ? 'Atendimento avulso não possui saldo disponível.' : 'Acompanhamento não possui saldo disponível.');
+  if (amountCents > balance) throw conflict('O pagamento excede o saldo disponível.');
+}
+
 /**
  * Records a payment while holding the followup row lock. The balance is read
  * only after that lock, so concurrent requests cannot both spend the same
@@ -75,8 +99,7 @@ export async function createPayment(tenantId: string, input: PaymentInput) {
 
   return getDatabase().transaction(async (tx) => {
     // The followup lock is the serialization point for all payment attempts.
-    const locked = await tx.execute(sql`select id, status, price_cents from followups where tenant_id = ${tenantId} and id = ${input.followupId} for update`);
-    if (!locked.rows?.length) throw notFound('Acompanhamento não encontrado.');
+    const followup = await lockFollowup(tx, tenantId, input.followupId);
 
     if (key) {
       const existing = (await tx.select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.idempotencyKey, key))).orderBy(desc(payments.createdAt)))[0];
@@ -88,17 +111,7 @@ export async function createPayment(tenantId: string, input: PaymentInput) {
       }
     }
 
-    const followup = locked.rows[0] as { status: string; price_cents: number };
-    if (followup.status === 'cancelled') throw conflict('Acompanhamento cancelado não aceita pagamentos.');
-    if (!['idle', 'active', 'completed'].includes(followup.status)) throw conflict('Estado do acompanhamento não aceita pagamentos.');
-
-    const paidRows = await tx.select({ total: sql<number>`coalesce(sum(${payments.amountCents}), 0)` }).from(payments).where(and(
-      eq(payments.tenantId, tenantId), eq(payments.followupId, input.followupId), isNull(payments.deletedAt),
-    ));
-    const paidCents = Number(paidRows[0]?.total ?? 0);
-    const balance = Number(followup.price_cents) - paidCents;
-    if (balance <= 0) throw conflict('Acompanhamento não possui saldo disponível.');
-    if (input.amountCents > balance) throw conflict('O pagamento excede o saldo disponível.');
+    await assertPaymentAllowed(tx, tenantId, followup, input.amountCents);
 
     const id = crypto.randomUUID();
     const receivedAt = input.receivedAt instanceof Date ? input.receivedAt : input.receivedAt ? new Date(input.receivedAt) : new Date();

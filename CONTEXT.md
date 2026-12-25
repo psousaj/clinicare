@@ -23,10 +23,14 @@ A gestão de pacientes, documentos e agenda relacionados aos procedimentos esté
 _Avoid_: escopo completo, prontuário generalista
 
 **Tenant**:
-Limite de isolamento dos dados de uma clínica cliente do SaaS. Cada clínica é um tenant próprio; todos os pacientes, profissionais, procedimentos e documentos pertencem a exatamente um tenant. A identidade da pessoa existe independentemente das clínicas: pode não ter vínculo ou ter vínculos com várias clínicas, com papel próprio em cada uma. Nesta entrega, o cadastro cria uma clínica e seu vínculo administrativo; equipes e operação entre várias clínicas são jornadas futuras. Clínicas e contas existentes mantêm suas identidades e seus históricos; o tenant inicial do protótipo não é a identidade padrão de novos cadastros.
+Limite de isolamento dos dados de uma clínica cliente do SaaS. Cada clínica é um tenant próprio; todos os pacientes, profissionais, procedimentos e documentos pertencem a exatamente um tenant. A identidade da pessoa existe independentemente das clínicas: pode não ter vínculo ou ter vínculos com várias clínicas, com papel próprio em cada uma. O cadastro cria uma clínica e seu vínculo administrativo; o administrador monta a equipe por convite (ADR 0011). Operar várias clínicas com a mesma conta continua sendo uma jornada futura. Clínicas e contas existentes mantêm suas identidades e seus históricos; o tenant inicial do protótipo não é a identidade padrão de novos cadastros.
 
 **Vínculo com clínica**:
-Associação de uma pessoa a uma clínica, com um papel naquela organização. Uma pessoa pode ser administradora numa clínica e colaboradora em outra; o papel de um vínculo não concede acesso às demais clínicas. Não há dois vínculos distintos para o mesmo par pessoa–clínica.
+Associação de uma pessoa a uma clínica, com um papel naquela organização — administrador, profissional ou recepção — e uma situação: ativo ou inativo. Um vínculo inativo não dá acesso algum, mas é preservado, porque o histórico (quem atendeu, quem agiu) aponta para ele; a pessoa desativada não volta ao onboarding nem ganha outra clínica. A modelagem admite uma pessoa em várias clínicas, com papel próprio em cada uma, mas hoje uma conta só pode entrar numa equipe se não tiver outro vínculo. O papel de um vínculo não concede acesso às demais clínicas. Não há dois vínculos distintos para o mesmo par pessoa–clínica.
+
+**Convite**:
+Chamado do administrador para que um e-mail entre na equipe com um papel, disponível nos planos pagos. Vale sete dias, é de uso único, há no máximo um pendente por e-mail e clínica e pode ser reenviado ou cancelado. O link enviado por e-mail prova a posse do endereço e cria a conta já confirmada; o link que o administrador copia cria a conta e exige a confirmação normal do e-mail. Quem já tem conta precisa entrar com o mesmo e-mail para aceitar.
+_Avoid_: cadastro (quando significar o cadastro autônomo de uma clínica), token público
 
 **Isolamento do tenant**:
 Regra de que uma operação, busca ou vínculo só pode acessar dados pertencentes ao mesmo tenant. O isolamento vale para entidades principais e seus dados dependentes; um registro de um tenant nunca pode ser associado a um registro de outro. O administrador da clínica só pode operar o tenant vinculado à sua conta; o administrador da plataforma pode provisionar tenants e administrar suas credenciais, mas não recebe acesso operacional automático aos dados clínicos de cada tenant nem pode entrar como um administrador da clínica.
@@ -55,8 +59,20 @@ HMAC-SHA-256 calculado sobre o `tenant_id`, o nome da tabela, o nome do campo, a
 _Avoid_: hash simples, criptografia determinística
 
 **Administrador**:
-Pessoa responsável pela clínica que possui a única conta administrativa daquela clínica no MVP. O administrador é o dono e operador da clínica, tem acesso completo ao sistema, configura a operação, realiza procedimentos e usa a agenda única. Também pode configurar no próprio perfil autenticado os dados profissionais usados na autoria e materialização de contratos, incluindo nome profissional e registro profissional. O MVP não oferece funcionários nem múltiplas contas por clínica.
+Pessoa com vínculo de administrador na clínica: tem acesso completo, cuida da equipe, da assinatura e dos dados da clínica, e também pode atender. A clínica tem pelo menos um administrador ativo, e ninguém altera o próprio papel nem se desativa. Pode configurar no próprio perfil autenticado os dados profissionais usados na autoria e materialização de contratos, incluindo nome profissional e registro profissional. A assinatura em nome da clínica é exclusiva do administrador.
 _Avoid_: usuário compartilhado, dono (quando se referir apenas à permissão sem mencionar a pessoa responsável pela clínica)
+
+**Administrador principal**:
+Entre os administradores ativos com e-mail confirmado, o de vínculo mais antigo (desempate pelo identificador da pessoa); se nenhum confirmou, o ativo mais antigo. Só tem efeito quando o plano não inclui equipe: é o único que continua entrando. Não é um papel nem é escolhido: se o vínculo for desativado, o próximo ocupa o lugar.
+_Avoid_: dono, superadministrador
+
+**Remoção da equipe**:
+Exclusão do vínculo de quem nunca confirmou o e-mail e não tem histórico na clínica, como um convite aceito com o endereço errado. A conta continua existindo e o e-mail pode ser convidado de novo. Quem confirmou o e-mail ou tem histórico só pode ser desativado. Independe do plano.
+_Avoid_: excluir usuário, desativação (que preserva o vínculo)
+
+**Redefinição de senha**:
+Troca da senha por quem a esqueceu, pelo link de uso único enviado ao e-mail da conta, válido por uma hora, em qualquer plano e papel. Encerra as sessões, mas não confirma o e-mail, não faz login e não devolve acesso que o vínculo, a clínica ou o plano não dão.
+_Avoid_: senha temporária (a que o operador da plataforma gera para um administrador)
 
 **Profissional**:
 Pessoa com uma conta autenticada vinculada ao tenant e marcada como profissional da clínica. A relação entre conta e profissional é um-para-um opcional em cada lado: uma conta pode não ter ou ter uma única entidade profissional, e cada entidade profissional pertence a uma única conta. A entidade profissional representa os dados profissionais da pessoa, enquanto o nome exibido em contratos vem da conta autenticada relacionada. No MVP, o administrador da clínica pode indicar no dashboard se sua própria conta também é profissional e, nesse caso, cadastrar seu tipo, número e estado opcional de registro. Um profissional pode ser desativado logicamente: deixa de ser elegível para novas aplicações, mas permanece preservado como responsável histórico de contratos aplicados e seus snapshots. A modelagem permite que futuras contas e papéis tenham seus próprios vínculos profissionais, sem transformar todo administrador em profissional automaticamente.
@@ -67,7 +83,7 @@ Identificação profissional de uma entidade profissional, composta por um tipo 
 _Avoid_: CPF, registro do paciente, papel de acesso, múltiplos registros
 
 **Perfis de acesso**:
-A distinção entre administrador, recepção e profissional, incluindo múltiplas contas, roles, permissões e RBAC, fica fora do MVP e será adicionada posteriormente.
+Os três papéis fixos de um vínculo e o que cada um pode fazer: **administrador** (tudo); **profissional** (pacientes, dado clínico, documentos, agenda e consulta ao catálogo); **recepção** (pacientes, agenda, consulta ao catálogo, pagamentos e CRM, sem dado clínico). A matriz é definida pelo produto, não editada pela clínica, e o servidor nega o que não foi declarado. Equipe e papéis são de plano pago (`team.members`): sem o recurso entra só o **administrador principal**, e os demais vínculos, inclusive de outros administradores, ficam preservados até ele voltar.
 _Avoid_: níveis de usuário (como termo oficial)
 
 ## Jornada do paciente
@@ -107,7 +123,7 @@ _Avoid_: chave de cifragem, SHA simples
 Registro técnico que pode conter request, tenant, ator, operação, entidade, ID técnico, resultado, duração e classe de erro, mas nunca valores pessoais, clínicos, termos de busca, plaintext protegido, ciphertext, nonce, índices HMAC completos ou chaves. Auditoria de negócio preserva eventos nas tabelas próprias sem copiar conteúdo sensível para logs.
 
 **Procedimento**:
-Oferta individual de uma intervenção estética, com duração e preço por sessão e um mínimo opcional de sessões. Sem mínimo acima de uma sessão, pode ser realizado avulso; com mínimo de duas ou mais, só pode ser incluído em combo, plano ou evento. O mínimo também é a quantidade inicial sugerida para o item de combo, plano ou evento, que pode ser aumentada mas não reduzida abaixo dele. Um atendimento avulso corresponde a uma sessão, é cobrado e segue as regras de anamnese e validade; ao ser agendado ou registrado, gera internamente um registro de cobrança próprio, exibido como "Atendimento avulso" e não como acompanhamento.
+Oferta individual de uma intervenção estética, com duração e preço por sessão e um mínimo opcional de sessões. Sem mínimo acima de uma sessão, pode ser realizado avulso; com mínimo de duas ou mais, só pode ser incluído em combo, plano ou evento. O mínimo também é a quantidade inicial sugerida para o item de combo, plano ou evento, que pode ser aumentada mas não reduzida abaixo dele. Um atendimento avulso corresponde a uma sessão, é cobrado e segue as regras de anamnese e validade; ao ser realizado (nunca só por ser agendado), gera internamente um registro de cobrança próprio, com o nome e o preço do procedimento naquele momento, exibido como "Atendimento avulso" e não como acompanhamento. Cancelar o atendimento cancela a cobrança e mantém os pagamentos já registrados. Avulsos anteriores a essa regra continuam sem cobrança.
 _Avoid_: sessão, combo
 
 **Acompanhamento**:
@@ -150,6 +166,14 @@ _Avoid_: plano atual, edição retroativa, versão de contrato congelada no cat�
 **Atendimento**:
 Realização de um procedimento, registrada pelo profissional, pertencente a um acompanhamento (combo ou plano) ou avulsa (com registro de cobrança próprio de uma sessão), e opcionalmente relacionada a um agendamento. Cada procedimento realizado gera seu próprio atendimento, mesmo quando vários fazem parte do mesmo agendamento. Não existe atendimento parcialmente realizado. No código o registro se chama `Attendance` (`/api/attendances`).
 _Avoid_: consulta, sessão parcial
+
+**Mapa de aplicações**:
+Registro, num atendimento, de onde foi aplicado, qual produto e quanto, em desenhos do rosto (frente e perfis) e do corpo (frente e costas). Reúne os pontos de aplicação numa ordem e os totais por produto e unidade; unidades diferentes nunca se somam. É dado clínico: a recepção não o vê, nem sabe que existe. Segue a edição e o cancelamento do atendimento, e gravar depende do plano; o que já foi registrado continua legível. **Sessão anterior** é o último mapa do paciente entre os atendimentos realizados antes, para comparar ou copiar os pontos. A lista de **produtos da clínica** só agiliza a escolha, não controla estoque, e o ponto guarda o nome como era (ADR 0017).
+_Avoid_: prontuário, ficha do atendimento, estoque
+
+**Ponto de aplicação**:
+Um lugar do mapa: a vista, a posição relativa ao desenho, o produto, a quantidade em decimal exato, a unidade (U, ml, mg ou ampola) e, se houver, lote e observação. O lado é sempre o do paciente.
+_Avoid_: marcação, pino, dose (quando significar o ponto inteiro)
 
 **Sessão**:
 Tempo em que o paciente está com o profissional, correspondente a um agendamento; nela podem ser realizados vários atendimentos (procedimentos) até o limite de minutos do horário.
@@ -266,6 +290,18 @@ _Avoid_: disponibilidade de sala (controle futuro separado)
 Controle de salas, recursos e conflitos de espaço para agendamentos. Fica fora do MVP e pode ser considerado futuramente.
 _Avoid_: agenda do profissional (são recursos distintos)
 
+**Confirmação pelo paciente**:
+Resposta do paciente, pelo link da véspera, de que vai comparecer. É um dado próprio do agendamento, distinto do status e da confirmação de atendimento: não prova presença nem consome sessão. Vale para o horário em que o link foi gerado; remarcar, cancelar, marcar falta ou excluir a invalida (ADR 0012).
+_Avoid_: agendamento confirmado, atendimento confirmado, check-in
+
+**Link de confirmação**:
+Endereço público de uso do paciente, gerado em "Confirmar próximos" para um agendamento do dia a confirmar (amanhã ou, sem ninguém amanhã, o próximo dia com agenda, até 7 dias), válido até o início do atendimento. Gerar outro invalida o anterior. Abrir o link não confirma.
+_Avoid_: convite
+
+**Modelo de mensagem**:
+Texto de WhatsApp da clínica para confirmação, cobrança, retorno ou recuperação, com variáveis de uma lista fechada e um padrão embutido. O envio é sempre manual, pelo `wa.me`.
+_Avoid_: template (como termo oficial), notificação, disparo
+
 **Status do agendamento**:
 Estado operacional de um agendamento, como planejado, confirmado, remarcado, cancelado ou não compareceu. O status não prova que uma sessão foi realizada.
 _Avoid_: status da sessão
@@ -341,9 +377,33 @@ _Avoid_: método financeiro
 Pagamento em cartão de crédito cuja quantidade de parcelas é informada pelo profissional ao registrar o valor recebido. O sistema não processa o cartão nem acompanha parcelas junto à operadora no MVP.
 _Avoid_: sessão parcelada, plano parcelado
 
+**Cobrança por Pix**:
+Código "copia e cola" (e o QR dele) do Pix estático da clínica, com o valor que a pessoa quer cobrar até o saldo do acompanhamento. Não é um registro de pagamento e o sistema não sabe se foi pago: quem cobra confere no banco e registra o recebimento (ADR 0012). Disponível nos planos pagos.
+_Avoid_: cobrança automática, boleto, gateway
+
+**Chave Pix da clínica**:
+Chave cadastrada por quem gerencia a clínica, com o nome e a cidade do recebedor como aparecem no código. Fica cifrada; quem apenas cobra só sabe que está configurada.
+_Avoid_: conta bancária
+
 **Saldo do acompanhamento**:
 Diferença entre o preço contratado e a soma dos pagamentos registrados. Permite acompanhar valores pendentes sem processar cobranças ou parcelas automaticamente.
 _Avoid_: saldo do tratamento, saldo de sessões, saldo do atendimento
+
+**Despesa**:
+Gasto da própria clínica, com descrição, categoria de uma lista fechada (aluguel, materiais, equipe, equipamentos, marketing, impostos, serviços e outros), valor, vencimento e, depois de paga, a data do pagamento. Vencida é a que passou do vencimento sem ser paga. É excluída com motivo e deixa de aparecer e de contar, sem ser apagada. Só o administrador vê (planos com o financeiro completo).
+_Avoid_: conta a pagar, saída de caixa, custo do procedimento
+
+**Percentual de repasse**:
+Fração do valor liberado de cada sessão que cabe a quem a realizou, definida pelo administrador por pessoa, com data de início. Vale o de início mais recente até o dia do atendimento.
+_Avoid_: comissão de venda, salário
+
+**Repasse**:
+Quanto cabe a um profissional num mês pelo que o paciente pagou das sessões que ele realizou: recebe conforme o paciente paga. Metade do combo paga libera metade do valor das sessões já feitas, inclusive de meses anteriores; o percentual é o do dia do atendimento. É um número gerencial, refeito a cada consulta; não é um pagamento e não fecha o mês (ADR 0013).
+_Avoid_: folha de pagamento, acerto, comissão paga
+
+**Recibo**:
+Documento de um pagamento registrado, para imprimir: dados da clínica e do paciente, oferta, valor em número e por extenso, forma, parcelas, data e um número curto do pagamento. Não é nota fiscal; pagamento excluído não tem recibo.
+_Avoid_: nota fiscal, comprovante do Pix, fatura
 
 **Gateway de pagamento**:
 Integração futura com serviço externo para processar cobranças e receber confirmações. Fica fora do MVP.
@@ -363,6 +423,50 @@ Prazo em meses (padrão 12) definido no formulário de anamnese durante o qual u
 **Execução do procedimento**:
 Realização prática de um procedimento por meio de sessões, combinada entre o profissional e o paciente depois de iniciado o acompanhamento. A execução não altera as condições comerciais já registradas.
 _Avoid_: venda
+
+**Exportação do paciente**:
+Cópia dos dados de um paciente, gerada pelo administrador para atender o direito de acesso da LGPD: um ZIP com os dados, um resumo legível e os arquivos. Não leva segredos do sistema nem dados de terceiros (de quem atendeu, só o nome), marca o que foi cancelado ou excluído, avisa o que não pôde ser lido e fica na auditoria da clínica.
+_Avoid_: backup, relatório do paciente, exportação da clínica
+
+## Funil comercial
+
+**Oportunidade**:
+Pessoa que demonstrou interesse e ainda está sendo acompanhada pela clínica até fechar ou desistir. Tem nome, contato, origem, interesse, valor estimado e uma posição no quadro. Pode não ser paciente; quando é, aponta para o cadastro. A que vem do site não tem autor. Excluir é lógico.
+_Avoid_: lead (na interface), paciente (antes da conversão), acompanhamento
+
+**Etapa**:
+Coluna do quadro em que a oportunidade está, de uma lista fixa: novo, em contato, avaliação marcada, orçamento, fechado e perdido. Perdido exige um motivo. A última movimentação é a criação ou a troca de etapa; reordenar dentro da coluna não conta.
+_Avoid_: status, fase, coluna (no domínio)
+
+**Conversão**:
+Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo de mesmo nome que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um ou o nome é outro e só cria cadastro quando não há nenhum. Paciente desativado não é vinculado. Não muda a etapa.
+_Avoid_: venda, fechamento (que é a etapa fechado), importação
+
+**Radar de recuperação**:
+Listas do que a clínica ainda pode recuperar, calculadas na hora: risco de falta (agendamentos do dia a confirmar sem a confirmação do paciente), orçamento parado (etapa orçamento sem movimento há 3 dias), retorno vencido (último atendimento há mais dias que o intervalo de retorno do procedimento, sem nada agendado) e saldo em aberto (acompanhamento com sessão realizada e saldo). Cada item traz o valor em jogo, quando há um registrado (ADR 0015).
+_Avoid_: régua de cobrança, campanha, fila de tarefas
+
+**Ação de recuperação**:
+O que a equipe registrou sobre um item do radar: chamado, recuperado (com o valor) ou dispensado. Dispensado some por 30 dias; recuperado sai até a situação acontecer de novo, e é o que soma no valor recuperado do mês. Só a última ação de um item se desfaz.
+_Avoid_: tarefa, baixa (o pagamento continua sendo registrado no acompanhamento), envio (a mensagem sai pelo WhatsApp da pessoa)
+
+**Chamados recentes**:
+Itens do radar cuja última ação é chamado, feito nos últimos 30 dias, e que já saíram das listas porque a pessoa agendou, pagou ou confirmou. É onde a clínica marca o recuperado ou dispensa depois; o que for marcado ali vale para a ocorrência em que a pessoa foi chamada.
+_Avoid_: quinta lista, histórico de contatos
+
+**Painel do dia**:
+A tela inicial: a agenda de hoje, o dinheiro do dia e o **que fazer agora**, no dia civil da clínica. Cada pessoa recebe só o que o seu acesso alcança: recebido hoje e somas são totais da clínica e ficam com o administrador; a lista de quem foi atendido hoje e deve fica com quem cobra. O que não pôde ser lido é avisado, nunca mostrado como zero.
+_Avoid_: dashboard, visão geral, relatório (o financeiro é outra coisa)
+
+## Site da clínica
+
+**Site da clínica**:
+Página pública de uma clínica do plano Pró, escrita por quem a administra: apresentação, procedimentos escolhidos do catálogo, fotos, contato e o formulário de interesse, que cria uma oportunidade no funil. Está **no ar** quando está publicada, a clínica está ativa e o recurso está no plano; fora disso, o endereço responde como se nunca tivesse existido. Há uma só versão do conteúdo: num site no ar, salvar vale na hora, e a **prévia** mostra o que ainda não foi salvo (ADR 0016).
+_Avoid_: landing page, portal (o portal do paciente é outra coisa), rascunho publicado
+
+**Endereço do site**:
+A parte própria da clínica em `/c/…`, única entre todas as clínicas. Depois de ter ido ao ar, continua da clínica mesmo se ela o trocar: o antigo deixa de abrir a página e nunca passa para outra.
+_Avoid_: domínio, subdomínio, link permanente
 
 ## Documentos e coleta
 
@@ -479,7 +583,7 @@ Experiência futura autenticada na qual o paciente poderá consultar seus dados,
 _Avoid_: link do paciente (o portal pressupõe login e acesso recorrente)
 
 **Administrador da clínica**:
-Identidade única do responsável por uma clínica cliente no MVP. Cada administrador da clínica pertence a uma única clínica e cada clínica possui uma única conta administrativa. A conta representa o dono e operador da clínica, não um funcionário ou perfil de acesso separado. Ela é criada pelo administrador da plataforma durante o provisionamento do tenant; não há cadastro público. O nome do administrador pertence à conta, enquanto o nome da clínica pertence ao tenant; esses dados não são o mesmo conceito nem precisam ser duplicados. O administrador pode habilitar um vínculo de profissional para sua conta e configurar o registro profissional pelo dashboard; isso não significa que todo administrador seja profissional automaticamente.
+Pessoa com vínculo de administrador numa clínica cliente. A primeira conta é criada no cadastro autônomo ou pelo administrador da plataforma no provisionamento; os demais administradores entram por convite. O nome da pessoa pertence à conta, enquanto o nome da clínica pertence ao tenant; esses dados não são o mesmo conceito nem precisam ser duplicados. O administrador pode habilitar um vínculo de profissional para sua conta e configurar o registro profissional pelo dashboard; isso não significa que todo administrador seja profissional automaticamente.
 _Avoid_: usuário compartilhado, conta da clínica (quando significar a identidade da pessoa)
 
 **Administrador da plataforma**:

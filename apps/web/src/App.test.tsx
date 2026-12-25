@@ -8,6 +8,7 @@ import { paragraph, testDocx } from './components/contract-editor/test-docx';
 import { CONTRACT_VARIABLES } from './components/contract-editor/variables';
 import { sha256Hex } from './lib/sha256';
 import { createAppRouter, createQueryClient } from './router';
+import { accountFor, rolePermissions } from './test-session';
 import { planEntitlements, subscriptionFor } from './test-subscription';
 
 // O editor Eigenpal real não roda no jsdom: o componente lazy vira um stub que expõe a mesma API.
@@ -55,6 +56,7 @@ beforeEach(async () => {
   routes = {
     'GET /api/auth/get-session': () => ({ user: { id: 'u1', tenantId: 't1' } }),
     'GET /api/account/state': () => ({ kind: 'clinic' }),
+    'GET /api/auth/me': () => accountFor('admin'),
     'GET /api/saas/subscription': () => (subscriptionFor('pro')),
     'GET /api/patients': () => [marina],
   };
@@ -98,10 +100,10 @@ describe('Clinic dashboard', () => {
     ];
     renderAt('/');
     expect(await screen.findByRole('link', { name: /novo paciente/i })).toHaveAttribute('href', '/pacientes/novo');
-    expect(await screen.findByText(/Gestão de pacientes, procedimentos e cuidados/i)).toBeInTheDocument();
-    const row = await screen.findByRole('link', { name: /Marina Alves/ });
-    expect(row).toHaveAttribute('href', '/pacientes/p1');
-    expect(row).toHaveTextContent('Peeling · 29/09/2026');
+    expect(screen.getByRole('heading', { name: 'Hoje' })).toBeInTheDocument();
+    const recent = await screen.findByRole('region', { name: 'Atendidos recentemente' });
+    expect(within(recent).getByRole('link', { name: 'Marina Alves' })).toHaveAttribute('href', '/pacientes/p1');
+    expect(recent).toHaveTextContent('Peeling, 29/09/2026');
     expect(screen.getAllByRole('link', { name: /Marina Alves/ })).toHaveLength(1);
   });
 
@@ -109,14 +111,16 @@ describe('Clinic dashboard', () => {
     routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/signature-pending'] = () => [{ participantId: 'premium', role: 'patient', status: 'pending', followupId: 'f1', contractId: 'c1', title: 'Contrato', blocking: true, patient: { id: 'p1', fullName: 'Marina Alves' } }];
     renderAt('/');
-    expect(await screen.findByRole('heading', { name: 'Próximas sessões' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Hoje' })).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((call) => call.url === '/api/dashboard/today')).toBe(true));
     expect(screen.queryByRole('heading', { name: 'Documentos que precisam de atenção' })).not.toBeInTheDocument();
     expect(calls.some((call) => call.url === '/api/signature-pending')).toBe(false);
   });
 
   it('only lists patients with a performed attendance as recently attended', async () => {
     renderAt('/');
-    expect(await screen.findByText(/Nenhum atendimento realizado ainda/)).toBeInTheDocument();
+    await waitFor(() => expect(calls.some((call) => call.url === '/api/attendances')).toBe(true));
+    expect(screen.queryByRole('heading', { name: 'Atendidos recentemente' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Marina Alves/ })).not.toBeInTheDocument();
   });
 
@@ -161,7 +165,7 @@ describe('Finance', () => {
     routes['GET /api/followups'] = () => [{ _id: 'f1', patientId: 'p1', offerName: 'Combo facial', priceCents: 10000, payments: [{ amountCents: 2500 }], items: [], contracts: [], anamneses: [] }];
     const user = userEvent.setup();
     renderAt('/financeiro');
-    expect(await screen.findByRole('heading', { name: 'Financeiro' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Recebimentos' })).toBeInTheDocument();
     expect(await screen.findByText('Parcial')).toBeInTheDocument();
     expect(screen.getAllByText('Recebido').length).toBeGreaterThan(0);
     expect(screen.getByText('Falta receber')).toBeInTheDocument();
@@ -971,7 +975,7 @@ describe('Anamnesis edit and versions', () => {
     expect(within(preview).getByText(/equipe da clínica a conhecer seu histórico/)).toBeInTheDocument();
     expect(within(preview).getByText('Campo 1')).toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
-    await user.click(within(preview).getByRole('button', { name: /fechar/i }));
+    await user.click(within(preview).getByRole('button', { name: 'Fechar' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /pré-visualização/i })).not.toBeInTheDocument());
   });
 
@@ -1072,7 +1076,7 @@ describe('Agenda', () => {
     routes['GET /api/followups'] = () => [followup];
     const user = userEvent.setup();
     renderAt('/agenda');
-    await user.click(await screen.findByTitle('Marina Alves · Confirmado'));
+    await user.click(await screen.findByTitle('Marina Alves · Atendimento realizado'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).queryByRole('button', { name: /excluir agendamento/i })).not.toBeInTheDocument();
   });
@@ -1403,7 +1407,7 @@ describe('Acompanhamentos', () => {
     renderAt('/pacientes/p1');
     const list = await screen.findByRole('list', { name: 'Contratos de Combo pele' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
-    expect(within(list).getByRole('button', { name: /histórico de assinaturas/i })).toBeInTheDocument();
+    expect(within(list).getByRole('button', { name: 'Histórico de Contrato padrão' })).toBeInTheDocument();
   });
 
   it('disables attendance registration while the followup is idle', async () => {
@@ -1643,7 +1647,7 @@ describe('Atendimento avulso', () => {
     const user = userEvent.setup();
     renderAt('/pacientes/p1');
     expect(await screen.findByRole('heading', { name: 'Atendimentos avulsos' })).toBeInTheDocument();
-    expect(screen.getAllByText(/Anamnese pendente/).length).toBeGreaterThan(0);
+    expect(screen.getByRole('region', { name: 'Anamneses pendentes' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /novo agendamento/i }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/anamnese pendente/i);
@@ -1875,7 +1879,7 @@ describe('Relacionamento do paciente', () => {
   it('shows attendances, total time, paid and pending values', async () => {
     routes['GET /api/patients/p1/relationship'] = () => report();
     renderAt('/pacientes/p1/relacionamento');
-    expect(await screen.findByText('2 de 4')).toBeInTheDocument();
+    expect(await screen.findByText('2 de 4 sessões contratadas')).toBeInTheDocument();
     expect(screen.getByText('2h 15min')).toBeInTheDocument();
     expect(screen.getAllByText(/R\$\s*150,00/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/R\$\s*250,00/).length).toBeGreaterThan(0);
@@ -1884,8 +1888,8 @@ describe('Relacionamento do paciente', () => {
     expect(screen.getByRole('heading', { name: 'Atendimentos por mês' })).toBeInTheDocument();
   });
 
-  it('explains when the patient has no followups yet', async () => {
-    routes['GET /api/patients/p1/relationship'] = () => report({ totals: { ...report().totals, followups: 0 } });
+  it('explains when the patient has no followups nor attendances yet', async () => {
+    routes['GET /api/patients/p1/relationship'] = () => report({ totals: { ...report().totals, followups: 0, attendancesPerformed: 0, paidCents: 0 } });
     renderAt('/pacientes/p1/relacionamento');
     expect(await screen.findByText(/ainda não tem acompanhamentos/)).toBeInTheDocument();
   });
@@ -1934,7 +1938,7 @@ describe('Configurações', () => {
   it('requests email confirmation and changes the password from account settings', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'declined' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     routes['POST /api/auth/change-email'] = () => ({ email: 'nova@example.com', status: 'verification-sent' });
@@ -1962,7 +1966,7 @@ describe('Configurações', () => {
   it('tells the user when the new login email was confirmed', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'nova@example.com', initialPasswordChoice: 'declined' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     renderAt('/configuracoes?tab=account&emailChange=done');
@@ -1972,7 +1976,7 @@ describe('Configurações', () => {
   it('tells the user when the email confirmation link expired', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'declined' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     renderAt('/configuracoes?tab=account&emailChange=done&error=TOKEN_EXPIRED');
@@ -1983,7 +1987,7 @@ describe('Configurações', () => {
     let choice = 'pending';
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: choice },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['POST /api/auth/initial-password-choice'] = (init) => {
       choice = (JSON.parse(init?.body as string) as { choice: string }).choice;
@@ -1996,13 +2000,13 @@ describe('Configurações', () => {
     await waitFor(() => expect(calls.some((call) => call.url === '/api/auth/initial-password-choice')).toBe(true));
     expect(calls.find((call) => call.url === '/api/auth/initial-password-choice')?.body).toEqual({ choice: 'declined' });
     await waitFor(() => expect(screen.queryByText(/Você está usando a senha inicial da clínica/i)).not.toBeInTheDocument());
-    expect(screen.getByRole('heading', { name: 'Sua clínica, em um só lugar.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Hoje' })).toBeInTheDocument();
   });
 
   it('takes an administrator who accepts the password suggestion directly to the password form', async () => {
     routes['GET /api/auth/me'] = () => ({
       user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com', initialPasswordChoice: 'pending' },
-      tenant: { id: 't1', name: 'Clínica Essenza' },
+      tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin,
     });
     routes['GET /api/auth/professional-profile'] = () => null;
     routes['POST /api/auth/initial-password-choice'] = () => ({ choice: 'accepted' });
@@ -2046,7 +2050,7 @@ describe('Documentos', () => {
 
 describe('Conta', () => {
   it('shows the logged user and clinic in the sidebar', async () => {
-    routes['GET /api/auth/me'] = () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Essenza' } });
+    routes['GET /api/auth/me'] = () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Essenza' }, role: 'admin', permissions: rolePermissions.admin });
     routes['GET /api/auth/professional-profile'] = () => ({ id: 'prof1', userId: 'u1', registrationType: 'CRM', registrationNumber: '123456', registrationState: 'SP', active: true });
     renderAt('/');
     expect((await screen.findAllByText('Dra. Paula')).length).toBeGreaterThanOrEqual(1);

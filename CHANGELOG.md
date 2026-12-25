@@ -1,0 +1,55 @@
+# Changelog
+
+Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A versão vale para o monorepo inteiro e fica no `package.json` da raiz e de cada workspace.
+
+Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
+
+## [2.0.0] - Não lançado
+
+### Adicionado
+- Versionamento do monorepo e este changelog.
+- Equipe com acessos separados (planos Standard e Pró; sem o recurso entra só o administrador mais antigo de e-mail confirmado, e o acesso dos demais volta junto com o plano): papéis de administrador, profissional e recepção, convites por e-mail ou link, gestão de papéis e desativação, e auditoria da clínica. A API nega por padrão e não entrega dado clínico à recepção nem valores recebidos ou a receber ao profissional.
+- Quem atende: agendamentos aceitam o profissional e cada atendimento registra quem o realizou.
+- Recuperação de senha por e-mail, com link de uso único que vale uma hora.
+- Remoção da equipe de quem nunca confirmou o e-mail e não tem histórico na clínica.
+- Logo da clínica, enviada por quem administra, e foto de cada pessoa, em todos os planos: PNG, JPEG ou WebP de até 2 MB e 2048 px por lado, guardados em storage privado e servidos pela API.
+- Cobrança por Pix (planos Standard e Pró): chave da clínica cifrada, QR de teste para conferir o recebedor e copia e cola do saldo de um acompanhamento, sem provedor e sem baixa automática.
+- Mensagens prontas de WhatsApp para confirmação, cobrança, retorno e recuperação, com texto editável pela gestão e envio manual pelo `wa.me`.
+- Confirmação pelo paciente na véspera (planos Standard e Pró): lista dos agendamentos do próximo dia com agenda, link público de confirmação e a resposta na agenda, sem mudar o status do agendamento.
+- Agendamentos e atendimentos informam o nome de quem atende ou atendeu, mesmo com a pessoa desativada.
+- O convite avisa, antes do formulário, quando a clínica está sem o recurso de equipe.
+- Exportação dos dados do paciente (LGPD): o administrador baixa um ZIP com `dados.json`, um `resumo.html` que abre sem internet, as fotos e os contratos. O que foi cancelado ou excluído sai marcado, o que não pôde ser lido é avisado e cada exportação fica na auditoria da clínica.
+- Financeiro completo (plano Pró): despesas com categoria, vencimento, pagamento e exclusão com motivo; relatório mensal com recebido, despesas pagas, sobra, comparação com o mês anterior, série de 12 meses, o que há a receber e as despesas em aberto.
+- Repasse por profissional (plano Pró): percentual por pessoa com data de início, calculado sobre o que o paciente já pagou das sessões realizadas, sem gerar pagamento.
+- Recibo do pagamento com valor por extenso, em todos os planos.
+- CNPJ, endereço e telefone da clínica editáveis por quem a administra.
+- CRM em Kanban (plano Pró), em Oportunidades: quadro para arrastar ou mover pelo menu, com etapas fixas, ordem definida pelo cartão vizinho, motivo de perda, histórico e conversão em paciente que reaproveita o cadastro existente. A exportação dos dados do paciente passa a incluir as oportunidades ligadas a ele.
+- Radar de recuperação (plano Pró): risco de falta, orçamento parado, retorno vencido e saldo em aberto, com o que foi chamado, recuperado ou dispensado e o valor recuperado no mês. Procedimentos ganham o intervalo de retorno em dias, e a exportação dos dados do paciente inclui as ações do radar.
+- Chamados recentes no radar: quem foi chamado nos últimos 30 dias e já saiu das listas continua à mão para marcar o recuperado ou dispensar.
+- Painel do dia na tela inicial: agenda de hoje com quem atende e a confirmação do paciente, recebido e a receber do dia e o que fazer agora, cada pessoa vendo só o que o seu acesso alcança.
+- Site da clínica (plano Pró), com editor e prévia: endereço próprio em `/c/…`, procedimentos, seis paletas de cor, até 8 fotos sem metadados e formulário “Tenho interesse” que funciona sem JavaScript e cria uma oportunidade no CRM.
+- Mapa de aplicações (plano Pró), em cinco desenhos na tela do atendimento: onde foi aplicado, qual produto e quanto em cada atendimento, com totais por produto e unidade, lista de produtos da clínica e o mapa da sessão anterior. Aparece no histórico do paciente e na exportação dos dados dele; a recepção não vê, e sem o recurso os mapas já feitos ficam só para leitura.
+- Atualização sobre banco em uso: a migration espera pouco por cada trava, tenta de novo e, se não conseguir, a API não sobe e o banco fica como estava. A 1.x deve ser parada, com backup, antes de subir a 2.0.
+- Limites de acesso por IP no site público, retirada dos metadados também da logo e da foto de perfil, e arquivos acima de 50 MB listados, com o motivo, em vez de entrarem na exportação de dados do paciente.
+
+### Alterado
+- Na ficha, cada contrato do acompanhamento é uma linha: título, quem falta assinar e uma ação em destaque; o histórico abre em um clique e as ações raras ficam num menu. O estado deixa de dizer "Assinado" quando só o paciente assinou.
+- Telas de assinatura e histórico de assinaturas na ficha mostram um único documento atual, com um só download; as revisões anteriores ficam num histórico recolhido. O que é guardado não muda (#70).
+- A tela inicial mostra o que fazer hoje, no lugar dos contadores, da busca de pacientes e do painel de assinaturas.
+- O menu lateral põe o uso diário primeiro e agrupa Cadastros e Clínica; no celular, a barra leva também a Oportunidades e Financeiro, conforme o acesso.
+- Sair da conta com alterações por salvar pede confirmação.
+- Agendamento confirmado não pode mais ser remarcado nem ter o profissional trocado; agendamento cancelado ou com falta não troca de profissional.
+- Criar acompanhamento com contrato a gerar sem perfil profissional é recusado na hora, em vez de deixar o contrato com falha.
+- O estado da conta e a conclusão do cadastro devolvem da clínica apenas o identificador e o nome.
+- O histórico do paciente devolve dos agendamentos apenas os campos usados, sem as colunas cifradas das notas.
+- Todo atendimento avulso novo, ao ser realizado, gera uma cobrança com o preço do procedimento: entra no a receber, aceita pagamento, Pix e recibo, aparece no radar e passa a ter valor no repasse. Cancelar o atendimento cancela a cobrança e mantém o que já foi pago no recebido. Os avulsos anteriores ficam como estão.
+
+### Corrigido
+- Item de evento com atendimento cancelado pode ser deixado de fora, mesmo com o agendamento já confirmado.
+- Sessão já realizada não conta mais também como reservada: dá para agendar todas as sessões contratadas de um combo ou plano.
+- Pagamento não é registrado em dobro quando a conexão cai: sem rede o envio falha na hora, em vez de sair depois sem aviso, e repetir a mesma tentativa, mesmo depois de fechar o diálogo, não lança outro pagamento.
+- Registrar um atendimento avulso pela ficha do paciente, sem agendamento, era recusado pela API.
+
+## 1.x
+
+Versões anteriores à 2.0 não foram numeradas. A base da 2.0 é o commit `a3b64b4`, de 2026-12-21.

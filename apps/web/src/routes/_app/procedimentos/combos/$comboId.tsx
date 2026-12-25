@@ -4,7 +4,7 @@ import { ComboFormPage } from '@/components/ComboForm';
 import { QueryError } from '@/components/QueryState';
 import { combosQuery } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/procedimentos/combos/$comboId')({ component: EditCombo });
+export const Route = createFileRoute('/_app/procedimentos/combos/$comboId')({ staticData: { access: 'catalog.write' }, component: EditCombo });
 
 function EditCombo() {
   const { comboId } = Route.useParams();

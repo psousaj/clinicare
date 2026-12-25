@@ -1,7 +1,8 @@
 import { Link } from '@tanstack/react-router';
-import { ChevronDown, FileSignature, Lock } from 'lucide-react';
+import { ChevronDown, Lock, QrCode } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { ContractSignatureHistory } from '@/components/ContractSignatureHistory';
+import { ContractRow, ContractSignatureHistory } from '@/components/ContractSignatureHistory';
+import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -9,6 +10,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { currency } from '@/lib/format';
 import { offerFeature, useEntitlements } from '@/lib/entitlements';
+import { followupBalance, isStandaloneCharge, useCanChargePix } from '@/lib/payments';
+import { usePermissions } from '@/lib/permissions';
 import { useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
 
@@ -21,7 +24,12 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
   const cancelItem = useCancelFollowupItem();
   const cancelFollowup = useCancelFollowup();
   const { has } = useEntitlements();
-  const [cancelOpen, setCancelOpen] = useState(false);
+  // Registrar, retirar item e cancelar são de quem atende; a recepção só acompanha.
+  const canAct = usePermissions().can('clinical');
+  const [cancelOpen, setCancelOpen] = useState(false), [charging, setCharging] = useState(false);
+  const canChargePix = useCanChargePix()(followup);
+  // Sem a permissão de pagamentos não há saldo: a API omite o que foi recebido.
+  const due = followupBalance(followup)?.due ?? 0;
   const open = followup.status !== 'completed' && followup.status !== 'cancelled';
   // Accordion começa aberto só para acompanhamentos em andamento; os
   // encerrados (cancelados/concluídos) nascem fechados para não poluir a ficha.
@@ -51,7 +59,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
         type="button"
         className="followup-card__head followup-card__toggle"
         aria-expanded={expanded}
-        aria-label={`${expanded ? 'Minimizar' : 'Expandir'} acompanhamento ${followup.offerName}`}
+        aria-label={`${expanded ? 'Minimizar' : 'Expandir'} ${isStandaloneCharge(followup) ? 'atendimento avulso' : 'acompanhamento'} ${followup.offerName}`}
         onClick={() => setExpanded((value) => !value)}
       >
         <span className="followup-card__title">
@@ -92,7 +100,12 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
           <strong>Anamnese pendente</strong> — responda para liberar o agendamento.
         </p>
       )}
-      {followup.offerType === 'event' && <p className="followup-card__note">Os Procedimentos do evento inteiros entram no acompanhamento. Deixe de realizar o que não for feito no dia.</p>}
+      {!canAct && state === 'active' && followup.blocked && (
+        <p className="followup-alert" role="status">
+          <strong>Aguardando liberação</strong> — quem atende precisa concluir uma pendência antes do agendamento.
+        </p>
+      )}
+      {canAct && followup.offerType === 'event' && <p className="followup-card__note">Os Procedimentos do evento inteiros entram no acompanhamento. Deixe de realizar o que não for feito no dia.</p>}
       {followup.items.map((item) => {
         const done = item.sessionsPerformed >= item.sessionsTotal;
         const skipped = !!item.cancelledAt;
@@ -110,7 +123,7 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
               ? <span className="text-xs font-medium text-muted-foreground">Não realizado</span>
               : done
                 ? <span className="text-xs font-medium text-primary">Concluído</span>
-                : (
+                : canAct && (
                   <span className="flex flex-wrap items-center justify-end gap-2">
                     {canRegister
                       ? (
@@ -163,12 +176,20 @@ export function FollowupCard({ followup, patientId }: { followup: Followup; pati
             <li key={contract.id ?? index} id={contract.id ? `followup-contract-${contract.id}` : undefined} className="followup-contract scroll-mt-24">
               {contract.id
                 ? <ContractSignatureHistory followupContractId={contract.id} title={contract.title ?? 'Contrato'} signedAt={contract.signedAt} status={contract.status} reprocessable={reprocessableContracts.some((item) => item.id === contract.id)} frozen={premiumFrozen} />
-                : <span className="flex flex-wrap items-center gap-2"><FileSignature className="size-3.5" /> {contract.title} · {contract.signedAt ? 'assinado' : 'assinatura pendente'}</span>}
+                : <ContractRow title={contract.title ?? 'Contrato'} state={contract.signedAt ? 'Assinado pelo paciente' : 'Assinatura pendente'} tone="neutral" />}
             </li>
           ))}
         </ul>
       )}
-      {open && (
+      {due > 0 && followup.status !== 'cancelled' && (
+        <div className="followup-actions" role="group" aria-label={`Pagamento de ${followup.offerName}`}>
+          <span className="text-sm">Falta receber <strong className="tabular-nums">{currency(due)}</strong></span>
+          <span className="followup-actions__spacer" />
+          {canChargePix && <Button type="button" size="sm" variant="outline" onClick={() => setCharging(true)}><QrCode aria-hidden="true" /> Cobrar no Pix</Button>}
+        </div>
+      )}
+      {charging && <PixChargeDialog followup={followup} onClose={() => setCharging(false)} />}
+      {canAct && open && (
         <footer className="followup-actions followup-actions--end" aria-label={`Ações de ${followup.offerName}`}>
           <Button
             type="button"

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid, foreignKey } from 'drizzle-orm/pg-core';
+import { userTenantMemberships } from './auth-schema';
 
 export const tenants = pgTable('tenants', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -7,6 +8,8 @@ export const tenants = pgTable('tenants', {
   cnpj: text('cnpj'),
   address: text('address'),
   phone: text('phone'),
+  // Chave do objeto privado: nunca vai numa resposta da API.
+  logoObjectKey: text('logo_object_key'),
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -182,8 +185,8 @@ export const patientPendingOperations = pgTable('patient_pending_operations', {
 const catalogTimestamps = { createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow() };
 
 export const procedures = pgTable('procedures', {
-  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), name: text('name').notNull(), description: text('description'), baseSessions: integer('base_sessions'), durationMinutes: integer('duration_minutes').notNull().default(60), standalone: boolean('standalone').notNull().default(true), priceCents: integer('price_cents').notNull().default(0), sessionSchema: jsonb('session_schema').notNull(), active: boolean('active').notNull().default(true), requireNewAnamnesis: boolean('require_new_anamnesis').notNull().default(false), currentVersion: integer('current_version').notNull().default(1), ...catalogTimestamps,
-}, (t) => [foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id], name: 'procedures_tenant_fk' }), unique('procedures_tenant_id_unique').on(t.tenantId, t.id), index('procedures_tenant_active_idx').on(t.tenantId, t.active), check('procedures_name_not_empty', sql`length(trim(${t.name})) >= 2`), check('procedures_duration_positive', sql`${t.durationMinutes} between 1 and 1440`), check('procedures_price_nonnegative', sql`${t.priceCents} >= 0`), check('procedures_base_sessions_positive', sql`${t.baseSessions} is null or ${t.baseSessions} >= 1`)]);
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), name: text('name').notNull(), description: text('description'), baseSessions: integer('base_sessions'), durationMinutes: integer('duration_minutes').notNull().default(60), standalone: boolean('standalone').notNull().default(true), priceCents: integer('price_cents').notNull().default(0), sessionSchema: jsonb('session_schema').notNull(), active: boolean('active').notNull().default(true), requireNewAnamnesis: boolean('require_new_anamnesis').notNull().default(false), currentVersion: integer('current_version').notNull().default(1), returnIntervalDays: integer('return_interval_days'), ...catalogTimestamps,
+}, (t) => [foreignKey({ columns: [t.tenantId], foreignColumns: [tenants.id], name: 'procedures_tenant_fk' }), unique('procedures_tenant_id_unique').on(t.tenantId, t.id), index('procedures_tenant_active_idx').on(t.tenantId, t.active), check('procedures_name_not_empty', sql`length(trim(${t.name})) >= 2`), check('procedures_duration_positive', sql`${t.durationMinutes} between 1 and 1440`), check('procedures_price_nonnegative', sql`${t.priceCents} >= 0`), check('procedures_base_sessions_positive', sql`${t.baseSessions} is null or ${t.baseSessions} >= 1`), check('procedures_return_interval_valid', sql`${t.returnIntervalDays} is null or ${t.returnIntervalDays} between 1 and 1095`)]);
 
 export const procedureVersions = pgTable('procedure_versions', {
   id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), procedureId: uuid('procedure_id').notNull(), version: integer('version').notNull(), sessionSchema: jsonb('session_schema').notNull(), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
@@ -403,18 +406,190 @@ export type RelationalFollowup = typeof followups.$inferSelect; export type Rela
 export const appointments = pgTable('appointments', {
   id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), patientId: uuid('patient_id').notNull(),
   startsAt: timestamp('starts_at', { withTimezone: true, mode: 'date' }).notNull(), endsAt: timestamp('ends_at', { withTimezone: true, mode: 'date' }).notNull(),
+  professionalUserId: text('professional_user_id'),
   status: text('status').notNull().default('planned'), noShowReason: text('no_show_reason'), notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'), deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-}, (t) => [foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id], name: 'appointments_tenant_patient_fk' }), unique('appointments_tenant_id_unique').on(t.tenantId, t.id), index('appointments_tenant_status_starts_idx').on(t.tenantId, t.status, t.startsAt), check('appointments_interval_valid', sql`${t.endsAt} > ${t.startsAt}`), check('appointments_status_valid', sql`${t.status} in ('planned','confirmed','rescheduled','cancelled','no_show')`), check('appointments_notes_protected', sql`(${t.notesCiphertext} is null and ${t.notesNonce} is null and ${t.notesKeyVersion} is null) or (${t.notesCiphertext} is not null and ${t.notesNonce} is not null and ${t.notesKeyVersion} is not null)`)]);
+}, (t) => [foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id], name: 'appointments_tenant_patient_fk' }), foreignKey({ columns: [t.professionalUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'appointments_professional_membership_fk' }), index('appointments_tenant_professional_idx').on(t.tenantId, t.professionalUserId, t.startsAt), unique('appointments_tenant_id_unique').on(t.tenantId, t.id), index('appointments_tenant_status_starts_idx').on(t.tenantId, t.status, t.startsAt), check('appointments_interval_valid', sql`${t.endsAt} > ${t.startsAt}`), check('appointments_status_valid', sql`${t.status} in ('planned','confirmed','rescheduled','cancelled','no_show')`), check('appointments_notes_protected', sql`(${t.notesCiphertext} is null and ${t.notesNonce} is null and ${t.notesKeyVersion} is null) or (${t.notesCiphertext} is not null and ${t.notesNonce} is not null and ${t.notesKeyVersion} is not null)`)]);
 
 export const appointmentItems = pgTable('appointment_items', {
   id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), appointmentId: uuid('appointment_id').notNull(), followupId: uuid('followup_id'), followupItemId: uuid('followup_item_id'), procedureId: uuid('procedure_id').notNull(), procedureName: text('procedure_name').notNull(), quantity: integer('quantity').notNull().default(1), minutesEach: integer('minutes_each').notNull(), confirmationStatus: text('confirmation_status').notNull().default('pending'), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 }, (t) => [foreignKey({ columns: [t.tenantId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.id], name: 'appointment_items_tenant_appointment_fk' }), foreignKey({ columns: [t.tenantId, t.followupId], foreignColumns: [followups.tenantId, followups.id], name: 'appointment_items_tenant_followup_fk' }), foreignKey({ columns: [t.tenantId, t.followupId, t.followupItemId], foreignColumns: [followupItems.tenantId, followupItems.followupId, followupItems.id], name: 'appointment_items_tenant_followup_item_pair_fk' }), foreignKey({ columns: [t.tenantId, t.procedureId], foreignColumns: [procedures.tenantId, procedures.id], name: 'appointment_items_tenant_procedure_fk' }), unique('appointment_items_tenant_id_unique').on(t.tenantId, t.id), index('appointment_items_followup_idx').on(t.tenantId, t.followupItemId), check('appointment_items_quantity_positive', sql`${t.quantity} >= 1`), check('appointment_items_minutes_positive', sql`${t.minutesEach} >= 1`), check('appointment_items_confirmation_valid', sql`${t.confirmationStatus} in ('pending','selected','confirmed','deselected','cancelled')`), check('appointment_items_followup_pair_valid', sql`(${t.followupId} is null and ${t.followupItemId} is null) or (${t.followupId} is not null and ${t.followupItemId} is not null)`)]);
 
+export const clinicPixSettings = pgTable('clinic_pix_settings', {
+  tenantId: uuid('tenant_id').primaryKey().references(() => tenants.id), keyType: text('key_type').notNull(),
+  keyCiphertext: text('key_ciphertext').notNull(), keyNonce: text('key_nonce').notNull(), keyKeyVersion: integer('key_key_version').notNull(),
+  merchantName: text('merchant_name').notNull(), merchantCity: text('merchant_city').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [check('clinic_pix_settings_key_type_valid', sql`${t.keyType} in ('cpf','cnpj','email','phone','random')`), check('clinic_pix_settings_merchant_name_not_empty', sql`length(trim(${t.merchantName})) > 0`), check('clinic_pix_settings_merchant_city_not_empty', sql`length(trim(${t.merchantCity})) > 0`)]);
+
+export const clinicMessageTemplates = pgTable('clinic_message_templates', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id), kind: text('kind').notNull(), body: text('body').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.kind], name: 'clinic_message_templates_pk' }), check('clinic_message_templates_kind_valid', sql`${t.kind} in ('confirmation','charge','return','recovery')`), check('clinic_message_templates_body_valid', sql`length(trim(${t.body})) > 0 and char_length(${t.body}) <= 1000`)]);
+
+export const appointmentConfirmations = pgTable('appointment_confirmations', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), appointmentId: uuid('appointment_id').notNull(),
+  tokenHash: text('token_hash').notNull(), expiresAt: timestamp('expires_at', { withTimezone: true, mode: 'date' }).notNull(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true, mode: 'date' }), revokedAt: timestamp('revoked_at', { withTimezone: true, mode: 'date' }),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [foreignKey({ columns: [t.tenantId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.id], name: 'appointment_confirmations_appointment_fk' }), unique('appointment_confirmations_token_unique').on(t.tokenHash), uniqueIndex('appointment_confirmations_active_unique').on(t.tenantId, t.appointmentId).where(sql`${t.revokedAt} is null`)]);
+
+export const clinicExpenses = pgTable('clinic_expenses', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  descriptionCiphertext: text('description_ciphertext').notNull(), descriptionNonce: text('description_nonce').notNull(), descriptionKeyVersion: integer('description_key_version').notNull(),
+  category: text('category').notNull(), amountCents: integer('amount_cents').notNull(), dueOn: date('due_on', { mode: 'string' }).notNull(), paidOn: date('paid_on', { mode: 'string' }),
+  createdByUserId: text('created_by_user_id').notNull(), deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+  deletionReasonCiphertext: text('deletion_reason_ciphertext'), deletionReasonNonce: text('deletion_reason_nonce'), deletionReasonKeyVersion: integer('deletion_reason_key_version'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [foreignKey({ columns: [t.createdByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'clinic_expenses_creator_fk' }), index('clinic_expenses_due_idx').on(t.tenantId, t.dueOn).where(sql`${t.deletedAt} is null`), index('clinic_expenses_open_idx').on(t.tenantId, t.dueOn).where(sql`${t.deletedAt} is null and ${t.paidOn} is null`), index('clinic_expenses_paid_idx').on(t.tenantId, t.paidOn).where(sql`${t.deletedAt} is null and ${t.paidOn} is not null`), check('clinic_expenses_category_valid', sql`${t.category} in ('rent','supplies','staff','equipment','marketing','taxes','services','other')`), check('clinic_expenses_amount_positive', sql`${t.amountCents} > 0`)]);
+
+export const professionalCommissions = pgTable('professional_commissions', {
+  tenantId: uuid('tenant_id').notNull().references(() => tenants.id), userId: text('user_id').notNull(), basisPoints: integer('basis_points').notNull(),
+  startsOn: date('starts_on', { mode: 'string' }).notNull(), createdByUserId: text('created_by_user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.tenantId, t.userId, t.startsOn], name: 'professional_commissions_pk' }), foreignKey({ columns: [t.userId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'professional_commissions_member_fk' }), foreignKey({ columns: [t.createdByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'professional_commissions_creator_fk' }), check('professional_commissions_basis_points_valid', sql`${t.basisPoints} between 0 and 10000`)]);
+
 export const attendances = pgTable('attendances', {
-  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), patientId: uuid('patient_id').notNull(), followupId: uuid('followup_id'), followupItemId: uuid('followup_item_id'), appointmentId: uuid('appointment_id'), procedureId: uuid('procedure_id').notNull(), procedureName: text('procedure_name').notNull(), performedAt: timestamp('performed_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), durationMinutes: integer('duration_minutes'), dataCiphertext: text('data_ciphertext'), dataNonce: text('data_nonce'), dataKeyVersion: integer('data_key_version'), schemaSnapshot: jsonb('schema_snapshot').notNull(), notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'), status: text('status').notNull().default('performed'), cancellationReason: text('cancellation_reason'), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-}, (t) => [foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id], name: 'attendances_tenant_patient_fk' }), foreignKey({ columns: [t.tenantId, t.followupId, t.patientId], foreignColumns: [followups.tenantId, followups.id, followups.patientId], name: 'attendances_tenant_followup_patient_fk' }), foreignKey({ columns: [t.tenantId, t.followupId, t.followupItemId], foreignColumns: [followupItems.tenantId, followupItems.followupId, followupItems.id], name: 'attendances_tenant_followup_item_pair_fk' }), foreignKey({ columns: [t.tenantId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.id], name: 'attendances_tenant_appointment_fk' }), unique('attendances_tenant_id_unique').on(t.tenantId, t.id), index('attendances_followup_item_idx').on(t.tenantId, t.followupItemId, t.status), index('attendances_patient_idx').on(t.tenantId, t.patientId, t.performedAt), check('attendances_duration_valid', sql`${t.durationMinutes} is null or ${t.durationMinutes} between 1 and 1440`), check('attendances_status_valid', sql`${t.status} in ('performed','cancelled')`), check('attendances_cancel_state_valid', sql`(${t.status} = 'cancelled' and ${t.cancellationReason} is not null and length(trim(${t.cancellationReason})) > 0) or (${t.status} = 'performed' and ${t.cancellationReason} is null)`), check('attendances_data_protected', sql`(${t.dataCiphertext} is null and ${t.dataNonce} is null and ${t.dataKeyVersion} is null) or (${t.dataCiphertext} is not null and ${t.dataNonce} is not null and ${t.dataKeyVersion} is not null)`), check('attendances_notes_protected', sql`(${t.notesCiphertext} is null and ${t.notesNonce} is null and ${t.notesKeyVersion} is null) or (${t.notesCiphertext} is not null and ${t.notesNonce} is not null and ${t.notesKeyVersion} is not null)`)]);
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), patientId: uuid('patient_id').notNull(), followupId: uuid('followup_id'), followupItemId: uuid('followup_item_id'), appointmentId: uuid('appointment_id'), performedByUserId: text('performed_by_user_id'), procedureId: uuid('procedure_id').notNull(), procedureName: text('procedure_name').notNull(), performedAt: timestamp('performed_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), durationMinutes: integer('duration_minutes'), dataCiphertext: text('data_ciphertext'), dataNonce: text('data_nonce'), dataKeyVersion: integer('data_key_version'), schemaSnapshot: jsonb('schema_snapshot').notNull(), notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'), status: text('status').notNull().default('performed'), cancellationReason: text('cancellation_reason'), applicationMapVersion: integer('application_map_version').notNull().default(0), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id], name: 'attendances_tenant_patient_fk' }), foreignKey({ columns: [t.performedByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'attendances_performer_membership_fk' }), index('attendances_tenant_performer_idx').on(t.tenantId, t.performedByUserId, t.performedAt), foreignKey({ columns: [t.tenantId, t.followupId, t.patientId], foreignColumns: [followups.tenantId, followups.id, followups.patientId], name: 'attendances_tenant_followup_patient_fk' }), foreignKey({ columns: [t.tenantId, t.followupId, t.followupItemId], foreignColumns: [followupItems.tenantId, followupItems.followupId, followupItems.id], name: 'attendances_tenant_followup_item_pair_fk' }), foreignKey({ columns: [t.tenantId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.id], name: 'attendances_tenant_appointment_fk' }), unique('attendances_tenant_id_unique').on(t.tenantId, t.id), index('attendances_followup_item_idx').on(t.tenantId, t.followupItemId, t.status), index('attendances_patient_idx').on(t.tenantId, t.patientId, t.performedAt), check('attendances_duration_valid', sql`${t.durationMinutes} is null or ${t.durationMinutes} between 1 and 1440`), check('attendances_status_valid', sql`${t.status} in ('performed','cancelled')`), check('attendances_cancel_state_valid', sql`(${t.status} = 'cancelled' and ${t.cancellationReason} is not null and length(trim(${t.cancellationReason})) > 0) or (${t.status} = 'performed' and ${t.cancellationReason} is null)`), check('attendances_data_protected', sql`(${t.dataCiphertext} is null and ${t.dataNonce} is null and ${t.dataKeyVersion} is null) or (${t.dataCiphertext} is not null and ${t.dataNonce} is not null and ${t.dataKeyVersion} is not null)`), check('attendances_notes_protected', sql`(${t.notesCiphertext} is null and ${t.notesNonce} is null and ${t.notesKeyVersion} is null) or (${t.notesCiphertext} is not null and ${t.notesNonce} is not null and ${t.notesKeyVersion} is not null)`)]);
 
 export const attendancePhotos = pgTable('attendance_photos', { id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull(), attendanceId: uuid('attendance_id').notNull(), objectKey: text('object_key').notNull(), contentHash: text('content_hash'), phase: text('phase').notNull(), notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'), deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow() }, (t) => [foreignKey({ columns: [t.tenantId, t.attendanceId], foreignColumns: [attendances.tenantId, attendances.id], name: 'attendance_photos_tenant_attendance_fk' }), index('attendance_photos_attendance_idx').on(t.tenantId, t.attendanceId, t.createdAt), check('attendance_photos_phase_valid', sql`${t.phase} in ('before','during','after')`), check('attendance_photos_object_key_opaque', sql`${t.objectKey} !~ '[/:]'`), check('attendance_photos_notes_protected', sql`(${t.notesCiphertext} is null and ${t.notesNonce} is null and ${t.notesKeyVersion} is null) or (${t.notesCiphertext} is not null and ${t.notesNonce} is not null and ${t.notesKeyVersion} is not null)`)]);
+
+// Mapa de aplicações (ADR 0017): um ponto por linha, com todo o conteúdo num só valor cifrado. O id vem do navegador.
+export const attendanceApplications = pgTable('attendance_applications', {
+  id: uuid('id').primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), attendanceId: uuid('attendance_id').notNull(), position: integer('position').notNull(),
+  contentCiphertext: text('content_ciphertext').notNull(), contentNonce: text('content_nonce').notNull(), contentKeyVersion: integer('content_key_version').notNull(),
+  createdByUserId: text('created_by_user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  // No banco é DEFERRABLE (conferida no fim da transação, para reordenar); o Drizzle não descreve isso.
+  unique('attendance_applications_position_unique').on(t.tenantId, t.attendanceId, t.position),
+  foreignKey({ columns: [t.tenantId, t.attendanceId], foreignColumns: [attendances.tenantId, attendances.id], name: 'attendance_applications_attendance_fk' }),
+  foreignKey({ columns: [t.createdByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'attendance_applications_author_fk' }),
+  check('attendance_applications_position_valid', sql`${t.position} between 0 and 199`),
+]);
+
+export const applicationProducts = pgTable('application_products', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), name: text('name').notNull(), nameKey: text('name_key').notNull(),
+  unit: text('unit').notNull(), active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('application_products_name_unique').on(t.tenantId, t.nameKey),
+  check('application_products_name_not_empty', sql`length(trim(${t.name})) >= 1 and length(${t.nameKey}) >= 1`),
+  check('application_products_unit_valid', sql`${t.unit} in ('U','ml','mg','ampoule')`),
+]);
+
+// CRM em Kanban (ADR 0014). `position` só ordena os cartões de uma etapa.
+export const crmOpportunities = pgTable('crm_opportunities', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), patientId: uuid('patient_id'), name: text('name').notNull(),
+  phoneCiphertext: text('phone_ciphertext'), phoneNonce: text('phone_nonce'), phoneKeyVersion: integer('phone_key_version'),
+  origin: text('origin').notNull(),
+  interestCiphertext: text('interest_ciphertext'), interestNonce: text('interest_nonce'), interestKeyVersion: integer('interest_key_version'),
+  procedureId: uuid('procedure_id'), valueCents: integer('value_cents'),
+  notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'),
+  stage: text('stage').notNull().default('new'), position: integer('position').notNull(), lostReason: text('lost_reason'),
+  lostNoteCiphertext: text('lost_note_ciphertext'), lostNoteNonce: text('lost_note_nonce'), lostNoteKeyVersion: integer('lost_note_key_version'),
+  lastMovedAt: timestamp('last_moved_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  createdByUserId: text('created_by_user_id'), deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('crm_opportunities_tenant_id_unique').on(t.tenantId, t.id),
+  foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id], name: 'crm_opportunities_patient_fk' }),
+  foreignKey({ columns: [t.tenantId, t.procedureId], foreignColumns: [procedures.tenantId, procedures.id], name: 'crm_opportunities_procedure_fk' }),
+  foreignKey({ columns: [t.createdByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'crm_opportunities_creator_fk' }),
+  index('crm_opportunities_board_idx').on(t.tenantId, t.stage, t.position).where(sql`${t.deletedAt} is null`),
+  index('crm_opportunities_movement_idx').on(t.tenantId, t.stage, t.lastMovedAt).where(sql`${t.deletedAt} is null`),
+  index('crm_opportunities_patient_idx').on(t.tenantId, t.patientId).where(sql`${t.patientId} is not null`),
+  check('crm_opportunities_name_not_empty', sql`length(trim(${t.name})) >= 2`),
+  check('crm_opportunities_origin_valid', sql`${t.origin} in ('manual','site','whatsapp','instagram','referral','other')`),
+  check('crm_opportunities_stage_valid', sql`${t.stage} in ('new','contacted','evaluation_scheduled','quote','won','lost')`),
+  check('crm_opportunities_value_nonnegative', sql`${t.valueCents} is null or ${t.valueCents} >= 0`),
+  check('crm_opportunities_lost_reason_valid', sql`${t.lostReason} in ('price','no_response','competitor','not_interested','timing','other')`),
+  check('crm_opportunities_lost_state_valid', sql`(${t.stage} = 'lost' and ${t.lostReason} is not null) or (${t.stage} <> 'lost' and ${t.lostReason} is null and ${t.lostNoteCiphertext} is null)`),
+  check('crm_opportunities_protected_values', sql`(${t.phoneCiphertext} is null) = (${t.phoneNonce} is null) and (${t.phoneCiphertext} is null) = (${t.phoneKeyVersion} is null) and (${t.interestCiphertext} is null) = (${t.interestNonce} is null) and (${t.interestCiphertext} is null) = (${t.interestKeyVersion} is null) and (${t.notesCiphertext} is null) = (${t.notesNonce} is null) and (${t.notesCiphertext} is null) = (${t.notesKeyVersion} is null) and (${t.lostNoteCiphertext} is null) = (${t.lostNoteNonce} is null) and (${t.lostNoteCiphertext} is null) = (${t.lostNoteKeyVersion} is null)`),
+]);
+
+export const crmOpportunityEvents = pgTable('crm_opportunity_events', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), opportunityId: uuid('opportunity_id').notNull(),
+  type: text('type').notNull(), fromStage: text('from_stage'), toStage: text('to_stage'), actorUserId: text('actor_user_id'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  foreignKey({ columns: [t.tenantId, t.opportunityId], foreignColumns: [crmOpportunities.tenantId, crmOpportunities.id], name: 'crm_opportunity_events_opportunity_fk' }),
+  foreignKey({ columns: [t.actorUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'crm_opportunity_events_actor_fk' }),
+  index('crm_opportunity_events_opportunity_idx').on(t.tenantId, t.opportunityId, t.createdAt),
+  check('crm_opportunity_events_shape_valid', sql`(${t.type} = 'created' and ${t.fromStage} is null and ${t.toStage} is not null) or (${t.type} = 'stage_changed' and ${t.fromStage} is not null and ${t.toStage} is not null) or (${t.type} = 'converted' and ${t.fromStage} is null and ${t.toStage} is null)`),
+]);
+
+// Site da clínica (ADR 0016): conteúdo público. A unicidade global do endereço está em `clinicSiteSlugs`.
+export const clinicSiteSlugs = pgTable('clinic_site_slugs', {
+  slug: text('slug').primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  publishedAt: timestamp('published_at', { withTimezone: true, mode: 'date' }), createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [unique('clinic_site_slugs_tenant_slug_unique').on(t.tenantId, t.slug), check('clinic_site_slugs_format', sql`length(${t.slug}) between 3 and 40 and ${t.slug} ~ '^[a-z0-9]+(-[a-z0-9]+)*$'`)]);
+
+export const clinicSites = pgTable('clinic_sites', {
+  tenantId: uuid('tenant_id').primaryKey().references(() => tenants.id), slug: text('slug').notNull(), published: boolean('published').notNull().default(false),
+  title: text('title').notNull().default(''), description: text('description').notNull().default(''), about: text('about'), theme: text('theme').notNull().default('rosa'),
+  hours: text('hours'), address: text('address'), instagram: text('instagram'), whatsapp: text('whatsapp'), logoPlate: text('logo_plate'),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('clinic_sites_slug_unique').on(t.slug),
+  foreignKey({ columns: [t.tenantId, t.slug], foreignColumns: [clinicSiteSlugs.tenantId, clinicSiteSlugs.slug], name: 'clinic_sites_slug_fk' }),
+  check('clinic_sites_lengths', sql`char_length(${t.title}) <= 80 and char_length(${t.description}) <= 200 and char_length(${t.about}) <= 2000 and char_length(${t.hours}) <= 500 and char_length(${t.address}) <= 200`),
+  check('clinic_sites_theme_valid', sql`${t.theme} in ('rosa','vinho','areia','oliva','ceu','grafite')`),
+  check('clinic_sites_instagram_valid', sql`${t.instagram} ~ '^[a-z0-9._]{1,30}$'`),
+  check('clinic_sites_whatsapp_valid', sql`${t.whatsapp} ~ '^55[0-9]{10,11}$'`),
+  check('clinic_sites_logo_plate_valid', sql`${t.logoPlate} in ('light','dark','mid')`),
+  check('clinic_sites_published_has_whatsapp', sql`not ${t.published} or ${t.whatsapp} is not null`),
+]);
+
+// No banco, a unicidade da posição é `DEFERRABLE` (o Drizzle não a declara), para a reordenação.
+export const clinicSitePhotos = pgTable('clinic_site_photos', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), position: integer('position').notNull(),
+  alt: text('alt').notNull().default(''), width: integer('width').notNull(), height: integer('height').notNull(), objectKey: text('object_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+}, (t) => [
+  unique('clinic_site_photos_tenant_id_unique').on(t.tenantId, t.id),
+  unique('clinic_site_photos_position_unique').on(t.tenantId, t.position),
+  check('clinic_site_photos_position_valid', sql`${t.position} between 0 and 7`),
+  check('clinic_site_photos_alt_length', sql`char_length(${t.alt}) <= 200`),
+  check('clinic_site_photos_size_valid', sql`${t.width} between 1 and 1600 and ${t.height} between 1 and 1600`),
+  check('clinic_site_photos_object_key_opaque', sql`${t.objectKey} !~ '[/:]'`),
+]);
+
+export const clinicSiteServices = pgTable('clinic_site_services', {
+  tenantId: uuid('tenant_id').notNull().references(() => clinicSites.tenantId), procedureId: uuid('procedure_id').notNull(),
+  position: integer('position').notNull(), showPrice: boolean('show_price').notNull().default(false),
+}, (t) => [
+  primaryKey({ columns: [t.tenantId, t.procedureId], name: 'clinic_site_services_pk' }),
+  unique('clinic_site_services_position_unique').on(t.tenantId, t.position),
+  foreignKey({ columns: [t.tenantId, t.procedureId], foreignColumns: [procedures.tenantId, procedures.id], name: 'clinic_site_services_procedure_fk' }),
+  check('clinic_site_services_position_valid', sql`${t.position} between 0 and 23`),
+]);
+
+// Radar de recuperação (ADR 0015): só o que a equipe fez com cada item. As listas são calculadas na leitura.
+export const recoveryActions = pgTable('recovery_actions', {
+  id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id),
+  type: text('type').notNull(), itemKey: text('item_key').notNull(), cycle: text('cycle').notNull(),
+  patientId: uuid('patient_id'), appointmentId: uuid('appointment_id'), opportunityId: uuid('opportunity_id'), followupId: uuid('followup_id'), procedureId: uuid('procedure_id'),
+  action: text('action').notNull(), valueCents: integer('value_cents'), actorUserId: text('actor_user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  undoneAt: timestamp('undone_at', { withTimezone: true, mode: 'date' }), undoneByUserId: text('undone_by_user_id'),
+}, (t) => [
+  foreignKey({ columns: [t.tenantId, t.patientId], foreignColumns: [patients.tenantId, patients.id], name: 'recovery_actions_patient_fk' }),
+  foreignKey({ columns: [t.tenantId, t.appointmentId], foreignColumns: [appointments.tenantId, appointments.id], name: 'recovery_actions_appointment_fk' }),
+  foreignKey({ columns: [t.tenantId, t.opportunityId], foreignColumns: [crmOpportunities.tenantId, crmOpportunities.id], name: 'recovery_actions_opportunity_fk' }),
+  foreignKey({ columns: [t.tenantId, t.followupId], foreignColumns: [followups.tenantId, followups.id], name: 'recovery_actions_followup_fk' }),
+  foreignKey({ columns: [t.tenantId, t.procedureId], foreignColumns: [procedures.tenantId, procedures.id], name: 'recovery_actions_procedure_fk' }),
+  foreignKey({ columns: [t.actorUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'recovery_actions_actor_fk' }),
+  foreignKey({ columns: [t.undoneByUserId, t.tenantId], foreignColumns: [userTenantMemberships.userId, userTenantMemberships.tenantId], name: 'recovery_actions_undoer_fk' }),
+  uniqueIndex('recovery_actions_recovered_once').on(t.tenantId, t.itemKey, t.cycle).where(sql`${t.action} = 'recovered' and ${t.undoneAt} is null`),
+  index('recovery_actions_item_idx').on(t.tenantId, t.itemKey, t.createdAt).where(sql`${t.undoneAt} is null`),
+  index('recovery_actions_month_idx').on(t.tenantId, t.createdAt).where(sql`${t.action} = 'recovered' and ${t.undoneAt} is null`),
+  index('recovery_actions_patient_idx').on(t.tenantId, t.patientId).where(sql`${t.patientId} is not null`),
+  check('recovery_actions_action_valid', sql`${t.action} in ('contacted','recovered','dismissed')`),
+  check('recovery_actions_value_valid', sql`(${t.action} = 'recovered' and ${t.valueCents} is not null and ${t.valueCents} > 0) or (${t.action} <> 'recovered' and ${t.valueCents} is null)`),
+  check('recovery_actions_reference_valid', sql`(${t.type} = 'no_show_risk' and ${t.appointmentId} is not null and ${t.patientId} is not null) or (${t.type} = 'stale_quote' and ${t.opportunityId} is not null) or (${t.type} = 'overdue_return' and ${t.patientId} is not null and ${t.procedureId} is not null) or (${t.type} = 'open_balance' and ${t.followupId} is not null and ${t.patientId} is not null)`),
+  check('recovery_actions_undo_valid', sql`(${t.undoneAt} is null) = (${t.undoneByUserId} is null)`),
+]);
 
 export type RelationalPlan = typeof plans.$inferSelect; export type RelationalPlanVersion = typeof planVersions.$inferSelect; export type RelationalAppointment = typeof appointments.$inferSelect; export type RelationalAppointmentItem = typeof appointmentItems.$inferSelect; export type RelationalAttendance = typeof attendances.$inferSelect;

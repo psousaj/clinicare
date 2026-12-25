@@ -6,12 +6,13 @@ import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { useEntitlements } from '@/lib/entitlements';
+import { usePermissions } from '@/lib/permissions';
 import { saasSubscriptionQuery, signaturePendingQuery } from '@/lib/queries';
 
 // Documentos: fila de assinaturas do lado da clínica. O representante assina
 // na página dedicada /documentos/:id/assinar; o paciente assina pelo link
 // público copiado no histórico do contrato.
-export const Route = createFileRoute('/_app/documentos')({ component: Documents });
+export const Route = createFileRoute('/_app/documentos')({ staticData: { access: 'documents' }, component: Documents });
 
 function Documents() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -24,6 +25,8 @@ function Documents() {
 
 function DocumentsContent() {
   const subscription = useQuery(saasSubscriptionQuery);
+  // Assinar em nome da clínica é só do administrador; quem atende acompanha a fila.
+  const canSign = usePermissions().can('clinic.manage');
   const canSeeDocumentTasks = useEntitlements().has('dashboard.document_tasks');
   const pending = useQuery({
     ...signaturePendingQuery,
@@ -45,18 +48,19 @@ function DocumentsContent() {
   return (
     <div className="grid gap-4">
       <section className="panel grid gap-3">
-        <div className="panel-header"><div><div className="section-kicker">SUA VEZ</div><h2>Sua assinatura</h2></div>
-          {mine.length > 0 && <span className="text-sm font-medium text-muted-foreground" role="status">{mine.length} aguardando sua assinatura</span>}
+        <div className="panel-header"><div><div className="section-kicker">{canSign ? 'SUA VEZ' : 'AGUARDANDO A CLÍNICA'}</div><h2>{canSign ? 'Sua assinatura' : 'Falta a clínica'}</h2></div>
+          {mine.length > 0 && <span className="text-sm font-medium text-muted-foreground" role="status">{mine.length} {canSign ? 'aguardando sua assinatura' : 'aguardando a clínica'}</span>}
         </div>
         <QueryError query={pending} />
-        {pending.isSuccess && mine.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhum contrato esperando sua assinatura de representante.</p>}
+        {!canSign && <p className="m-0 text-sm text-muted-foreground">Um administrador assina em nome da clínica.</p>}
+        {pending.isSuccess && mine.length === 0 && <p className="m-0 text-sm text-muted-foreground">{canSign ? 'Nenhum contrato esperando sua assinatura de representante.' : 'Nenhum contrato esperando a assinatura da clínica.'}</p>}
         {mine.map((item) => (
           <div className="procedure-row" key={item.participantId}>
             <FileSignature size={18} />
             <span className="procedure-info"><strong>{item.title}</strong><small>{item.patient.fullName}{item.blocking ? ' · bloqueia a liberação do plano' : ''}</small></span>
             <span className="flex items-center gap-2">
               <ContractReprocessButton followupContractId={item.contractId} title={item.title} disabled={Boolean(item.hasSignature)} disabledReason="Contrato já possui assinatura e não pode ser reprocessado." />
-              <Button size="sm" asChild>
+              {canSign && <Button size="sm" asChild>
                 <Link
                   to="/documentos/$followupContractId/assinar"
                   params={{ followupContractId: item.contractId }}
@@ -64,11 +68,11 @@ function DocumentsContent() {
                 >
                   Revisar e assinar
                 </Link>
-              </Button>
+              </Button>}
             </span>
           </div>
         ))}
-        {mine.length > 1 && (
+        {canSign && mine.length > 1 && (
           <div>
             <Button size="sm" variant="outline" asChild>
               <Link to="/documentos/$followupContractId/assinar" params={{ followupContractId: mine[0]!.contractId }} search={{ queue }}>

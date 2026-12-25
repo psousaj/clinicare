@@ -8,6 +8,7 @@ import { patientsQuery, useDeletePatient } from '@/lib/queries';
 import { Button } from '@/components/ui/button';
 
 export const Route = createFileRoute('/_app/pacientes/')({
+  staticData: { access: 'patients.read' },
   validateSearch: z.object({ q: z.string().optional() }),
   component: Patients,
 });

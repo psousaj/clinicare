@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory, createRootRoute, createRouter } fr
 import { cleanup, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { accountFor } from '@/test-session';
 import { planEntitlements, subscriptionFor } from '@/test-subscription';
 import { NewFollowupDialog } from './dialogs';
 import { useFeatureTitle } from '@/lib/entitlements';
@@ -23,6 +24,7 @@ type Responses = { subscription?: () => Promise<unknown> | unknown; plans?: () =
 
 function stubApi({ subscription, plans: plansResponse }: Responses) {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => accountFor('admin') };
     const handler = url === '/api/saas/subscription' ? subscription : url === '/api/saas/plans' ? plansResponse : undefined;
     if (!handler) return { ok: true, status: 200, json: async () => [] };
     try {
@@ -73,7 +75,7 @@ describe('avisos de plano', () => {
     stubApi({ subscription: () => subscriptionFor('free'), plans: () => plans });
     renderWithRouter(<StandardPlanNotice feature="catalog.combos" />);
     expect(await screen.findByText(upsellStandard)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Conheça os planos' })).toHaveAttribute('href', '/planos-saas');
+    expect(await screen.findByRole('link', { name: 'Conheça os planos' })).toHaveAttribute('href', '/planos-saas');
     expect(screen.queryByText(exceptionText)).not.toBeInTheDocument();
   });
 

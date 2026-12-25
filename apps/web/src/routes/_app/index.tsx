@@ -1,80 +1,90 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { Activity, CalendarDays, ChevronRight, Search, Sparkles, UsersRound } from 'lucide-react';
-import { useState } from 'react';
-import { matchesPatient } from '@/components/PatientRow';
+import { useEffect, useState } from 'react';
+import { FirstSteps } from '@/components/dashboard/FirstSteps';
+import { TodayAgenda } from '@/components/dashboard/TodayAgenda';
+import { TodayMoney } from '@/components/dashboard/TodayMoney';
+import { TodayTodo } from '@/components/dashboard/TodayTodo';
 import { QueryError } from '@/components/QueryState';
-import { dateTime, shortDate } from '@/lib/format';
-import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, attendancesQuery, signaturePendingQuery } from '@/lib/queries';
-import { useEntitlements } from '@/lib/entitlements';
+import { splitAgenda } from '@/lib/dashboard';
+import { shortDate } from '@/lib/format';
+import { usePermissions } from '@/lib/permissions';
+import { appointmentsQuery, attendancesQuery, dashboardQuery, patientsQuery, proceduresQuery } from '@/lib/queries';
+import type { Dashboard } from '@/lib/schemas';
+import '@/components/crm/crm.css';
+import '@/components/dashboard/dashboard.css';
 
-export const Route = createFileRoute('/_app/')({ component: Overview });
+export const Route = createFileRoute('/_app/')({ staticData: { access: 'patients.read' }, component: Today });
 
-function SignatureGroup({ title, description, items }: { title: string; description: string; items: Array<{ participantId: string; title: string; patient: { fullName: string } }> }) {
-  if (!items.length) return null;
-  return <section><h3 className="m-0 text-sm font-semibold">{title}</h3><p className="m-0 text-sm text-muted-foreground">{description}</p><ul className="m-0 mt-2 grid gap-2 pl-5">{items.map((item) => <li key={item.participantId}><strong>{item.title}</strong> · {item.patient.fullName}</li>)}</ul></section>;
+const CLOCK_MS = 30_000;
+/** O "agora" da agenda anda com o relógio, não só quando a consulta volta. */
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const timer = setInterval(() => setNow(new Date()), CLOCK_MS); return () => clearInterval(timer); }, []);
+  return now;
 }
 
-function Overview() {
-  const canSeeDocumentTasks = useEntitlements().has('dashboard.document_tasks');
-  const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), appointments = useQuery(appointmentsQuery), followups = useQuery(followupsQuery), attendances = useQuery(attendancesQuery), signatures = useQuery({ ...signaturePendingQuery, enabled: canSeeDocumentTasks });
-  const [query, setQuery] = useState('');
-  const patientList = patients.data ?? [], appointmentList = appointments.data ?? [];
-  // "Próximas" = apenas agendamentos acionáveis no futuro (planejado/remarcado
-  // e ainda não encerrado). Confirmados já viraram atendimento, e vencidos
-  // ficam para confirmação na Agenda — não podem ocupar o topo da Visão geral.
-  const now = new Date();
-  const upcomingSessions = appointmentList
-    .filter((appointment) => (appointment.status === 'planned' || appointment.status === 'rescheduled') && new Date(appointment.endsAt) >= now)
-    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime())
-    .slice(0, 4);
-  // Sessões já vêm da mais recente para a mais antiga; cada paciente aparece uma vez, na sua última sessão.
-  const recent = new Map<string, { patientId: string; procedureName: string; performedAt: string }>();
-  for (const attendance of attendances.data ?? []) if (!recent.has(attendance.patientId)) recent.set(attendance.patientId, attendance);
-  const recentPatients = [...recent.values()].map((attendance) => ({ attendance, patient: patientList.find((candidate) => candidate.id === attendance.patientId) })).filter((entry) => entry.patient && matchesPatient(entry.patient, query));
-  const stats = [
-    { heading: 'Pacientes cadastrados', icon: UsersRound, tone: 'violet', value: patientList.length, suffix: ' no total', foot: 'Base da clínica' },
-    { heading: 'Procedimentos ativos', icon: Sparkles, tone: 'peach', value: (procedures.data ?? []).length, suffix: ' cadastrados', foot: 'Catálogo da clínica' },
-    { heading: 'Agendamentos', icon: CalendarDays, tone: 'blue', value: appointmentList.length, suffix: ' marcados', foot: 'Calendário semanal' },
-    { heading: 'Acompanhamentos', icon: Activity, tone: 'mint', value: (followups.data ?? []).length, suffix: ' iniciados', foot: 'Acompanhamento' },
-  ];
+/** O que dizer quando não há pendência: o próximo paciente, se houver. */
+function calmText({ agenda }: Dashboard, now: Date) {
+  if (!agenda) return 'Nada pendente agora.';
+  const { current, next } = splitAgenda(agenda, now);
+  if (current[0]) return `Nada pendente. ${current[0].patient.name} está no horário agora.`;
+  if (next[0]) return `Nada pendente. O próximo horário é às ${next[0].time}, com ${next[0].patient.name}.`;
+  return agenda.length ? 'Nada pendente, e a agenda de hoje terminou.' : 'Nada pendente, e hoje não há horário marcado.';
+}
+
+function Today() {
+  const clinical = usePermissions().can('clinical');
+  const day = useQuery(dashboardQuery);
+  const patients = useQuery(patientsQuery), procedures = useQuery(proceduresQuery), appointments = useQuery(appointmentsQuery);
+  const attendances = useQuery({ ...attendancesQuery, enabled: clinical });
+  const now = useNow();
+  const { data } = day;
+
+  // Agendamentos só cobrem três semanas: sem eles, quem já atendeu também não é clínica nova.
+  const known = patients.isSuccess && procedures.isSuccess && appointments.isSuccess && (!clinical || attendances.isSuccess);
+  const started = { procedures: !!procedures.data?.length, patients: !!patients.data?.length, appointments: !!appointments.data?.length || !!attendances.data?.length };
+  const isNew = known && !attendances.data?.length && (!started.procedures || !started.patients || (clinical && !started.appointments));
+
   return (
     <>
-      <QueryError query={patients} />
-      {canSeeDocumentTasks && signatures.data && signatures.data.length > 0 && <section className="panel mb-4"><div className="panel-header"><div><div className="section-kicker">ASSINATURAS PENDENTES</div><h2>Documentos que precisam de atenção</h2></div><Link className="text-button" to="/documentos">Abrir documentos</Link></div><div className="grid gap-4 text-sm"><SignatureGroup title="Bloqueiam a liberação" items={signatures.data.filter((item) => item.blocking)} description="O paciente precisa confirmar estes contratos antes de o plano ficar ativo." /><SignatureGroup title="Pendências administrativas" items={signatures.data.filter((item) => !item.blocking)} description="A assinatura profissional acompanha a documentação, mas não bloqueia a execução." /></div></section>}
-      <section className="stats-grid">
-        {stats.map(({ heading, icon: Icon, tone, value, suffix, foot }) => (
-          <article className="stat-card" key={heading}>
-            <div className="stat-heading">{heading} <span className={`stat-icon ${tone}`}><Icon size={17} /></span></div>
-            <div className="stat-value">{value}<span className="stat-suffix">{suffix}</span></div>
-            <div className="stat-foot">{foot}</div>
-          </article>
-        ))}
-      </section>
-      <section className="data-grid">
-        <article className="panel">
-          <div className="panel-header"><div><div className="section-kicker">RELACIONAMENTO</div><h2>Pacientes atendidos recentemente</h2></div></div>
-          <label className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar paciente por nome ou telefone" /></label>
-          {attendances.isSuccess && recentPatients.length === 0 && <p className="text-sm text-muted-foreground">{query ? 'Nenhum paciente encontrado.' : 'Nenhum atendimento realizado ainda. Os pacientes aparecem aqui depois do primeiro acompanhamento.'}</p>}
-          {recentPatients.slice(0, 5).map(({ attendance, patient }) => (
-            <Link key={patient!.id} to="/pacientes/$patientId" params={{ patientId: patient!.id }} className="patient-row">
-              <span className="patient-initials">{patient!.fullName.slice(0, 2).toUpperCase()}</span>
-              <span className="patient-info"><strong>{patient!.fullName}</strong><small>{attendance.procedureName} · {shortDate(attendance.performedAt)}</small></span>
-              <ChevronRight size={16} />
-            </Link>
-          ))}
-        </article>
-        <article className="panel">
-          <div className="panel-header"><div><div className="section-kicker">EXECUÇÃO</div><h2>Próximas sessões</h2></div><Link className="text-button" to="/agenda">Abrir agenda</Link></div>
-          {upcomingSessions.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma sessão futura agendada.</p>}
-          {upcomingSessions.map((appointment) => (
-            <div className="procedure-row" key={appointment.id}>
-              <CalendarDays size={18} />
-              <span className="procedure-info"><strong>{patientList.find((patient) => patient.id === appointment.patientId)?.fullName ?? 'Paciente'}</strong><small>{dateTime(appointment.startsAt)} · {appointment.items.map((item) => item.procedureName).join(', ')}</small></span>
-            </div>
-          ))}
-        </article>
-      </section>
+      {data && day.isError && <p className="crm-notice" role="status">Estes dados podem estar desatualizados. {day.error.message} <button type="button" className="text-button" onClick={() => void day.refetch()}>Tentar de novo</button></p>}
+      <div className="today">
+        <div className="today-main">
+          {isNew && <FirstSteps {...started} />}
+          {data
+            ? !(isNew && data.todo.length === 0 && data.unavailable.length === 0) && <TodayTodo data={data} retrying={day.isFetching} onRetry={() => void day.refetch()} calm={calmText(data, now)} />
+            : day.isError ? <section className="panel"><QueryError query={day} /></section>
+              : <section className="today-todo" role="status" aria-label="Carregando o dia"><h2 className="today-heading">O que fazer agora</h2><div className="today-loading" /></section>}
+          {data?.payments && !isNew && <TodayMoney payments={data.payments} />}
+          {clinical && !isNew && <RecentPatients />}
+        </div>
+        {data?.agenda ? <TodayAgenda agenda={data.agenda} now={now} />
+          : data || day.isError ? <section className="panel today-agenda" aria-labelledby="agenda-title"><h2 id="agenda-title" className="today-heading">Agenda de hoje</h2><p className="today-quiet">Não foi possível carregar os horários de hoje. <Link className="text-button" to="/agenda">Abrir agenda</Link></p></section>
+            : day.isPending && <section className="panel today-agenda" role="status" aria-label="Carregando a agenda"><h2 className="today-heading">Agenda de hoje</h2><div className="today-loading" /></section>}
+      </div>
     </>
+  );
+}
+
+const RECENT = 5;
+/** Quem foi atendido por último, uma vez cada, para voltar à ficha. */
+function RecentPatients() {
+  const attendances = useQuery(attendancesQuery), patients = useQuery(patientsQuery);
+  // A lista já vem da sessão mais recente para a mais antiga.
+  const last = new Map<string, NonNullable<typeof attendances.data>[number]>();
+  for (const attendance of attendances.data ?? []) if (!last.has(attendance.patientId)) last.set(attendance.patientId, attendance);
+  const recent = [...last.values()].flatMap((attendance) => { const patient = patients.data?.find(({ id }) => id === attendance.patientId); return patient ? [{ attendance, patient }] : []; }).slice(0, RECENT);
+  if (attendances.isError) return <QueryError query={attendances} />;
+  if (!recent.length) return null;
+  return (
+    <section className="today-recent" aria-labelledby="recent-title">
+      <h2 id="recent-title" className="today-subheading">Atendidos recentemente</h2>
+      <ul className="today-days">
+        {recent.map(({ attendance, patient }) => (
+          <li key={patient.id}><Link to="/pacientes/$patientId" params={{ patientId: patient.id }}>{patient.fullName}</Link><small>{attendance.procedureName}, {shortDate(attendance.performedAt)}</small></li>
+        ))}
+      </ul>
+    </section>
   );
 }

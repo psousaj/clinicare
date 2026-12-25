@@ -6,6 +6,9 @@ import { createWebApp } from './web-server';
 
 await migrateDatabase();
 await connectPostgresDatabase();
+// Os 10 s padrão do Bun cortam o download em fluxo (exportação do paciente) enquanto um arquivo é lido do storage, e
+// no Bun da imagem o cliente recebe a resposta truncada sem erro. Vale para os dois servidores.
+const idleTimeout = 120;
 const resolvedPort = resolveApiPort(process.env.API_PORT);
 // Em produção o front tem porta própria (WEB_PORT), é a única publicada e repassa /api e /public
 // para a API interna (API_PORT). Em desenvolvimento quem serve o front é o Vite.
@@ -14,6 +17,7 @@ if (process.env.NODE_ENV === 'production') {
   Bun.serve({
     port: webPort,
     hostname: '0.0.0.0',
+    idleTimeout,
     fetch: createWebApp({ apiOrigin: `http://127.0.0.1:${resolvedPort}` }).fetch,
   });
   logger.info('web.server.started', { port: webPort });
@@ -23,5 +27,6 @@ logger.info('api.server.started', { port: resolvedPort });
 export default {
   port: resolvedPort,
   hostname: '0.0.0.0',
+  idleTimeout,
   fetch: app.fetch,
 };

@@ -4,6 +4,7 @@ import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { accountFor } from '../test-session';
 import { createAppRouter, createQueryClient } from '../router';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -13,6 +14,7 @@ describe('clinic onboarding', () => {
     let clinicCreated = false;
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (input === '/api/account/state') return new Response(JSON.stringify({ kind: clinicCreated ? 'clinic' : 'onboarding' }), { status: 200 });
+      if (input === '/api/auth/me') return new Response(JSON.stringify(accountFor('admin')), { status: 200 });
       if (input === '/api/clinics/onboarding') clinicCreated = true;
       return new Response(JSON.stringify({ tenant: { id: 'new-tenant' }, recovered: false }), { status: 201 });
     });

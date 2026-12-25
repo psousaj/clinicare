@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Field } from '@/components/Field';
+import { FormField } from '@/components/FormField';
 import { FormPage } from '@/components/FormPage';
 import { AnamnesisPicker } from '@/components/AnamnesisPicker';
 import { SchemaEditor } from '@/components/SchemaEditor';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { validateFormSchema } from '@/lib/fieldKinds';
 import { toggleId } from '@/lib/utils';
-import { parseForm, procedureForm } from '@/lib/forms';
+import { MAX_RETURN_INTERVAL_DAYS, parseForm, procedureForm } from '@/lib/forms';
 import { anamnesesQuery, useCreateProcedure, useSaveProcedureAnamneses, useUpdateProcedure } from '@/lib/queries';
 import { useEntitlements } from '@/lib/entitlements';
 import { useQuery } from '@tanstack/react-query';
@@ -19,7 +21,8 @@ const emptySchema: Record<string, unknown> = { type: 'object', properties: {} };
 export function ProcedureFormPage({ procedure }: { procedure?: Procedure }) {
   const create = useCreateProcedure(), update = useUpdateProcedure(), saveAnamneses = useSaveProcedureAnamneses();
   const forms = useQuery(anamnesesQuery).data ?? [];
-  const canConfigureSessionFields = useEntitlements().has('patient.custom_fields');
+  const { has } = useEntitlements();
+  const canConfigureSessionFields = has('patient.custom_fields'), hasRadar = has('crm.recovery');
   const [schema, setSchema] = useState<Record<string, unknown>>((procedure?.sessionSchema as Record<string, unknown> | undefined) ?? emptySchema);
   const [requireNewAnamnesis, setRequireNewAnamnesis] = useState(procedure?.requireNewAnamnesis ?? false);
   const [active, setActive] = useState(procedure?.active ?? true);
@@ -72,6 +75,12 @@ export function ProcedureFormPage({ procedure }: { procedure?: Procedure }) {
       </div>
       <Field label="Sessões base (mínimo)" name="baseSessions" type="number" min="1" placeholder="Opcional; vazio = avulso permitido" defaultValue={procedure?.baseSessions ?? (procedure?.standalone === false ? 2 : '')} />
       <p className="-mt-3 text-xs text-muted-foreground">Sem valor, o procedimento pode ser avulso e combos/planos começam em 1 sessão. Mínimo de 2 ou mais bloqueia avulso e define a quantidade inicial nos combos e planos.</p>
+      <FormField
+        label="Avisar retorno depois de quantos dias" name="returnIntervalDays" className="max-w-xl"
+        hint={`Ex.: 120 para toxina. Passado o prazo, quem fez este procedimento e não tem horário marcado aparece no Radar${hasRadar ? '' : ' (plano Pró)'}, em Retorno vencido. Deixe vazio para não avisar.`}
+      >
+        {(control) => <Input {...control} type="number" inputMode="numeric" min="1" max={MAX_RETURN_INTERVAL_DAYS} step="1" placeholder="Sem aviso" className="max-w-40" defaultValue={procedure?.returnIntervalDays ?? ''} />}
+      </FormField>
       <Label className="cursor-pointer">
         <Checkbox checked={requireNewAnamnesis} onCheckedChange={(value) => setRequireNewAnamnesis(value === true)} />
         Exigir nova anamnese a cada acompanhamento, mesmo que a última ainda esteja válida

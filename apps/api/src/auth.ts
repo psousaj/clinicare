@@ -1,30 +1,33 @@
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { authSchema, authUsers, getDatabase, tenants, userTenantMemberships } from '@clinicare/db';
 import { getTrustedOrigins } from './auth-config';
 import { markAuthRequestFailed } from './auth-request-state';
-import { renderVerificationEmail, type VerificationEmailPurpose } from './email-templates';
+import { appUrl, deliverEmail } from './email-delivery';
+import { renderPasswordResetEmail, renderVerificationEmail, type VerificationEmailPurpose } from './email-templates';
 import { logger as apiLogger } from './logger';
 
 export const SESSION_DURATION_SECONDS = 24 * 60 * 60;
 export const EMAIL_VERIFICATION_SECONDS = 24 * 60 * 60;
+export const PASSWORD_RESET_SECONDS = 60 * 60;
 const resendRateLimitKey = (email: string) => `verification-resend:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
 const signupRateLimitKey = (email: string) => `verification-signup:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
 const changeEmailRateLimitKey = (email: string) => `verification-email-change:${createHash('sha256').update(email.trim().toLowerCase()).digest('hex')}`;
 const resendWindowMs = 60 * 60 * 1000;
 const resendLimit = 3;
 
-async function reserveVerificationEmail(email: string, identifier = resendRateLimitKey(email)) {
+/** Conta uma tentativa de envio na janela de uma hora de `identifier`; devolve `false` quando o limite acabou. */
+export async function reserveEmailSend(identifier: string, limit = resendLimit) {
   const now = new Date();
   return getDatabase().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`);
     const [entry] = await tx.select().from(authSchema.verification)
       .where(eq(authSchema.verification.identifier, identifier)).limit(1);
     const attempts = entry && entry.expiresAt > now ? Number(entry.value) : 0;
-    if (attempts >= resendLimit) return false;
+    if (attempts >= limit) return false;
     const next = {
       value: String(attempts + 1),
       expiresAt: new Date(now.getTime() + resendWindowMs),
@@ -39,7 +42,8 @@ async function reserveVerificationEmail(email: string, identifier = resendRateLi
   });
 }
 
-async function releaseVerificationEmail(email: string, identifier = resendRateLimitKey(email)) {
+/** Devolve a tentativa quando o envio não chegou a acontecer. */
+export async function releaseEmailSend(identifier: string) {
   await getDatabase().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`);
     const [entry] = await tx.select().from(authSchema.verification)
@@ -53,7 +57,7 @@ async function releaseVerificationEmail(email: string, identifier = resendRateLi
 }
 
 async function reserveOrThrow(email: string) {
-  if (await reserveVerificationEmail(email)) return;
+  if (await reserveEmailSend(resendRateLimitKey(email))) return;
   throw new APIError('TOO_MANY_REQUESTS', {
     message: 'Aguarde antes de solicitar outra confirmação.',
     code: 'VERIFICATION_RESEND_LIMIT',
@@ -131,6 +135,38 @@ async function sendVerificationEmail({ user, url, purpose }: {
   });
 }
 
+const passwordResetDeliveries = new Set<Promise<void>>();
+
+/** Espera os envios de redefinição em andamento: a resposta ao pedido não os espera. */
+export async function settlePasswordResetEmails() {
+  await Promise.allSettled([...passwordResetDeliveries]);
+}
+
+async function sendPasswordReset(user: { email: string; name: string }, token: string) {
+  const identifier = `password-reset:${createHash('sha256').update(user.email.trim().toLowerCase()).digest('hex')}`;
+  if (!(await reserveEmailSend(identifier))) return;
+  const url = appUrl('/redefinir-senha');
+  url.searchParams.set('token', token);
+  if (!(await deliverEmail('password_reset', user.email, renderPasswordResetEmail({ name: user.name, url: url.toString() })))) {
+    await releaseEmailSend(identifier);
+  }
+}
+
+/** Depois de redefinir: dispensa a troca de senha inicial e invalida os outros links pedidos antes. */
+async function afterPasswordReset(userId: string) {
+  try {
+    await getDatabase().transaction(async (tx) => {
+      await tx.update(authUsers).set({ initialPasswordChoice: 'accepted', updatedAt: new Date() })
+        .where(and(eq(authUsers.id, userId), eq(authUsers.initialPasswordChoice, 'pending')));
+      await tx.delete(authSchema.verification)
+        .where(and(eq(authSchema.verification.value, userId), like(authSchema.verification.identifier, 'reset-password:%')));
+    });
+  } catch (error) {
+    // Falhar aqui não pode impedir o Better Auth de encerrar as sessões em seguida.
+    apiLogger.error('auth.password_reset.cleanup_failed', { errorName: error instanceof Error ? error.name : 'UnknownError' });
+  }
+}
+
 export function getAuth() {
   return betterAuth({
     appName: 'Clínicare',
@@ -155,6 +191,15 @@ export function getAuth() {
       requireEmailVerification: true,
       autoSignIn: false,
       revokeSessionsOnPasswordReset: true,
+      resetPasswordTokenExpiresIn: PASSWORD_RESET_SECONDS,
+      // O envio corre à parte: erro ou demora do provedor não revelam se a conta existe.
+      sendResetPassword: async ({ user, token }) => {
+        const delivery: Promise<void> = sendPasswordReset(user, token)
+          .catch((error) => { apiLogger.error('email.password_reset.failed', { errorName: error instanceof Error ? error.name : 'UnknownError' }); })
+          .finally(() => { passwordResetDeliveries.delete(delivery); });
+        passwordResetDeliveries.add(delivery);
+      },
+      onPasswordReset: async ({ user }) => afterPasswordReset(user.id),
     },
     databaseHooks: {
       user: {
@@ -187,7 +232,7 @@ export function getAuth() {
           if (!isSignup) {
             await reserveOrThrow(user.email);
             reserved = true;
-          } else if (await reserveVerificationEmail(user.email, identifier)) {
+          } else if (await reserveEmailSend(identifier)) {
             reserved = true;
           } else {
             throw new APIError('TOO_MANY_REQUESTS', {
@@ -211,25 +256,31 @@ export function getAuth() {
               ? 'Aguarde antes de solicitar outra confirmação.'
               : 'Não foi possível enviar o link de confirmação. Tente novamente.',
           });
-          if (reserved) await releaseVerificationEmail(user.email, identifier);
+          if (reserved) await releaseEmailSend(identifier);
           throw error;
         }
       },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // O Better Auth pula a checagem de origem em ambiente de teste; aqui ela vale sempre.
+        const redirectTo = ctx.path === '/request-password-reset' ? ctx.body?.redirectTo : undefined;
+        if (redirectTo !== undefined && (typeof redirectTo !== 'string' || !ctx.context.isTrustedOrigin(redirectTo, { allowRelativePaths: true }))) {
+          throw new APIError('FORBIDDEN', { message: 'Endereço de retorno não autorizado.', code: 'INVALID_REDIRECT_URL' });
+        }
         if (ctx.path === '/sign-in/email' && typeof ctx.body?.email === 'string') {
           ctx.body.email = ctx.body.email.trim().toLowerCase();
         }
         if (ctx.path !== '/sign-in/email' || typeof ctx.body?.email !== 'string') return;
         const email = ctx.body.email;
         const accountMemberships = await getDatabase()
-          .select({ active: tenants.active })
+          .select({ tenantActive: tenants.active, memberActive: userTenantMemberships.active })
           .from(userTenantMemberships)
           .innerJoin(tenants, eq(tenants.id, userTenantMemberships.tenantId))
           .innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
           .where(eq(authUsers.email, email));
-        if (accountMemberships.length > 0 && !accountMemberships.some(({ active }) => active)) {
+        // Clínica bloqueada ou vínculo desativado: a conta não tem onde entrar.
+        if (accountMemberships.length > 0 && !accountMemberships.some(({ tenantActive, memberActive }) => tenantActive && memberActive)) {
           throw new APIError('UNAUTHORIZED', {
             message: 'E-mail ou senha inválidos.',
             code: 'INVALID_EMAIL_OR_PASSWORD',

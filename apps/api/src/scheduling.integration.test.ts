@@ -92,6 +92,27 @@ integration('PostgreSQL scheduling and attendance', () => {
     expect((await getDatabase().select().from(appointments).where(eq(appointments.id, appointment.id)))[0]!.status).toBe('confirmed');
   });
 
+  it('uma sessão realizada não continua reservada: dá para agendar todas as contratadas', async () => {
+    const f = await fixture(3);
+    for (const day of [1, 2, 3]) {
+      const response = await reserve(f.patientId, f.itemId, new Date(Date.now() + day * 86400000));
+      expect(response.status).toBe(201);
+      expect((await post(`/api/appointments/${(await response.json() as any).id}/confirm`, {})).status).toBe(200);
+    }
+    expect((await reserve(f.patientId, f.itemId, new Date(Date.now() + 4 * 86400000))).status).not.toBe(201);
+
+    // Uma feita e uma marcada: a terceira ainda cabe, a quarta não.
+    const g = await fixture(3);
+    const first = await (await reserve(g.patientId, g.itemId)).json() as any;
+    expect((await post(`/api/appointments/${first.id}/confirm`, {})).status).toBe(200);
+    expect((await reserve(g.patientId, g.itemId, new Date(Date.now() + 2 * 86400000))).status).toBe(201);
+    const third = await reserve(g.patientId, g.itemId, new Date(Date.now() + 3 * 86400000));
+    expect(third.status).toBe(201);
+    expect((await reserve(g.patientId, g.itemId, new Date(Date.now() + 4 * 86400000))).status).toBe(409);
+    const moved = new Date(Date.now() + 5 * 86400000);
+    expect((await patch(`/api/appointments/${(await third.json() as any).id}`, { startsAt: moved.toISOString(), endsAt: new Date(moved.getTime() + 30 * 60000).toISOString() })).status).toBe(200);
+  });
+
   it('deselects an item and releases its reservation', async () => {
     // Followup with 2 different procedures for the same patient
     const patientId = crypto.randomUUID(), proc1 = crypto.randomUUID(), proc2 = crypto.randomUUID(), comboId = crypto.randomUUID();

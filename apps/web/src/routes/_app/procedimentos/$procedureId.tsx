@@ -4,7 +4,7 @@ import { ProcedureFormPage } from '@/components/ProcedureForm';
 import { QueryError } from '@/components/QueryState';
 import { proceduresQuery } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/procedimentos/$procedureId')({ component: EditProcedure });
+export const Route = createFileRoute('/_app/procedimentos/$procedureId')({ staticData: { access: 'catalog.write' }, component: EditProcedure });
 
 function EditProcedure() {
   const { procedureId } = Route.useParams();

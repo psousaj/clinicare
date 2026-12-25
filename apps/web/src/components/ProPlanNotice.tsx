@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { PlansLink } from '@/components/PlansLink';
 import { FEATURE_UNAVAILABLE_TEXT, FEATURE_UNKNOWN_TEXT, useFeatureNotice } from '@/lib/entitlements';
 
 export function ProPlanNotice() {
@@ -11,7 +11,7 @@ export function ProPlanNotice() {
   return (
     <p role="note" className="rounded-lg border border-border bg-muted p-3 text-sm">
       Eventos, Procedimentos do evento e inscrições estão disponíveis no Pró.{' '}
-      <Link className="underline" to="/planos-saas">Conheça os planos</Link>
+      <PlansLink />
     </p>
   );
 }

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { saasPlansQuery, saasSubscriptionQuery, useRequestSaasPlan, useWithdrawSaasPlanRequest } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/planos-saas')({
+  staticData: { access: 'clinic.manage' },
   component: () => <SaasPlansPage />,
 });
 
@@ -36,12 +37,21 @@ const capabilityNames: Record<string, string> = {
   'catalog.combos': 'Combos',
   'catalog.clinical_plans': 'Planos clínicos',
   'anamnesis.public_links': 'Anamnese por link',
+  'contracts.editor': 'Editor visual de contratos',
   'contracts.generation': 'Geração de contratos com dados do paciente',
   'contracts.patient_signatures': 'Assinaturas eletrônicas pelo app',
   'finance.followups': 'Financeiro consolidado de acompanhamentos',
   events: 'Procedimentos do evento e inscrições',
   'patient.relationship_indicators': 'Indicadores de relacionamento por paciente',
   'signatures.govbr': 'Assinaturas externas GOV.BR',
+  'team.members': 'Equipe com acessos separados',
+  'finance.pix_charge': 'Cobrança por Pix com QR e copia e cola',
+  'finance.reports': 'Financeiro completo: visão do mês, despesas e repasse por profissional',
+  'clinical.application_map': 'Mapa de aplicações no rosto e no corpo, com produto e quantidade',
+  'clinic.website': 'Site da clínica, com fotos, procedimentos, WhatsApp e formulário de interesse',
+  'crm.pipeline': 'Quadro de oportunidades, do primeiro contato ao fechamento',
+  'crm.recovery': 'Radar de recuperação: quem chamar para não perder horário, orçamento, retorno ou pagamento',
+  'appointments.patient_confirmation': 'Confirmação de presença pelo paciente e mensagens da clínica',
 };
 
 const formatPrice = (plan: { id: PlanId; priceCents: number | null; billingInterval: 'month' | 'year' | null }) => {

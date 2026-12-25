@@ -111,7 +111,9 @@ integration('catalog API with PostgreSQL', () => {
     const p = await (await request(a!, '/api/procedures', 'POST', { name: 'Immutable procedure', durationMinutes: 30, priceCents: 100, sessionSchema: schema })).json() as any;
     await request(a!, `/api/procedures/${p.id}`, 'PUT', { sessionSchema: { ...schema, properties: { x: { type: 'boolean' } } }, expectedVersion: 1 });
     const stale = await request(a!, `/api/procedures/${p.id}`, 'PUT', { sessionSchema: schema, expectedVersion: 1 }); expect(stale.status).toBe(409);
-    expect((await request(b!, `/api/procedures/${p.id}`)).status).toBe(404);
+    expect((await request(b!, `/api/procedures/${p.id}`, 'PUT', { sessionSchema: schema, expectedVersion: 2 })).status).toBe(404);
+    // Não existe GET por id: caminho sem permissão declarada é negado (ADR 0011).
+    expect((await request(a!, `/api/procedures/${p.id}`)).status).toBe(403);
     expect((await app.request('/api/procedures', { headers: { 'x-tenant-id': '00000000-0000-0000-0000-000000000099' } })).status).toBe(401);
     const c = await (await request(a!, '/api/contracts', 'POST', { title: 'Restore contract', kind: 'standard' })).json() as any;
     expect(c.versions).toHaveLength(0);

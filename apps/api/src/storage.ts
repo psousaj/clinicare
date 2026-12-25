@@ -52,10 +52,16 @@ export const deleteObject = async (key: string) => {
   await storage.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 };
 
-export const downloadObjectBytes = async (key: string) => {
+/** Com `maxBytes`, o objeto maior (pelo tamanho que o storage declara) é recusado antes de o conteúdo ser lido. */
+export const downloadObjectBytes = async (key: string, maxBytes?: number) => {
   if (!storage || !bucket) throw new Error('R2 is not configured.');
   const response = await storage.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
   if (!response.Body) throw new Error('Objeto não encontrado.');
+  if (maxBytes !== undefined && !(response.ContentLength! <= maxBytes)) {
+    // Encerra a conexão: o resto do objeto não é baixado.
+    (response.Body as { destroy?: () => void }).destroy?.();
+    throw Object.assign(new Error('Stored object is larger than allowed.'), { name: 'ObjectTooLarge' });
+  }
   return response.Body.transformToByteArray();
 };
 

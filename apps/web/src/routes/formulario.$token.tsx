@@ -3,11 +3,13 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { SchemaForm } from '@/components/SchemaForm';
 import { Button } from '@/components/ui/button';
+import { usePrivateLinkPage } from '@/lib/privateLink';
 import { publicFormQuery, useSaveDraft, useSubmitAnamnesis } from '@/lib/queries';
 
 export const Route = createFileRoute('/formulario/$token')({ component: PublicAnamnesis });
 
 function PublicAnamnesis() {
+  usePrivateLinkPage();
   const { token } = Route.useParams();
   const form = useQuery(publicFormQuery(token));
   return (

@@ -1,4 +1,5 @@
-import { and, desc, eq, ilike, isNull, or } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, or } from 'drizzle-orm';
+import { normalizeWhatsappPhone } from '@clinicare/config/whatsapp';
 import {
   buildPatientAad,
   decryptValue,
@@ -32,7 +33,8 @@ function encrypted(row: PatientRow, field: ProtectedField): string | null {
   return decryptValue({ ciphertext: value, nonce, keyVersion }, buildPatientAad(row.tenantId, row.id, field, keyVersion));
 }
 
-export function patientResponse(row: PatientRow, actorId?: string | null) {
+// `includeNotes: false` é para quem não tem dado clínico: a resposta sai sem o campo, que nem é decifrado.
+export function patientResponse(row: PatientRow, actorId?: string | null, includeNotes = true) {
   const canDecrypt = Boolean(actorId);
   return {
     _id: row.id,
@@ -42,7 +44,7 @@ export function patientResponse(row: PatientRow, actorId?: string | null) {
     email: canDecrypt ? encrypted(row, 'email') : null,
     phone: canDecrypt ? encrypted(row, 'phone') : null,
     cpf: canDecrypt ? encrypted(row, 'cpf') : null,
-    notes: canDecrypt ? encrypted(row, 'notes') : null,
+    ...(includeNotes ? { notes: canDecrypt ? encrypted(row, 'notes') : null } : {}),
     birthDate: row.birthDate,
     active: !row.deletedAt,
     createdAt: row.createdAt,
@@ -50,7 +52,7 @@ export function patientResponse(row: PatientRow, actorId?: string | null) {
   };
 }
 
-function validateInput(input: PatientInput, partial = false) {
+export function validatePatientInput(input: PatientInput, partial = false) {
   if (!partial && (typeof input.fullName !== 'string' || input.fullName.trim().length < 2)) throw new Error('Nome completo é obrigatório.');
   if (input.birthDate != null && (typeof input.birthDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.birthDate) || Number.isNaN(new Date(`${input.birthDate}T00:00:00Z`).getTime()) || new Date(`${input.birthDate}T00:00:00Z`).toISOString().slice(0, 10) !== input.birthDate)) throw new Error('Data de nascimento inválida.');
   if (partial && input.fullName !== undefined && (typeof input.fullName !== 'string' || input.fullName.trim().length < 2)) throw new Error('Nome completo é obrigatório.');
@@ -80,12 +82,15 @@ function encryptedColumns(tenantId: string, id: string, input: PatientInput, fie
   return result;
 }
 
-async function ensureTenant(tenantId: string) {
-  const [tenant] = await getDatabase().select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId));
+/** O banco ou a transação de quem chama. */
+type PatientExecutor = Pick<ReturnType<typeof getDatabase>, 'select' | 'insert'>;
+
+async function ensureTenant(tenantId: string, executor: PatientExecutor = getDatabase()) {
+  const [tenant] = await executor.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId));
   if (!tenant) throw new Error('Tenant não encontrado.');
 }
 
-export async function listPatients(tenantId: string, query?: string, actorId?: string | null) {
+export async function listPatients(tenantId: string, query?: string, actorId?: string | null, includeNotes = true) {
   const database = getDatabase();
   await ensureTenant(tenantId);
   const conditions = [eq(patients.tenantId, tenantId), isNull(patients.deletedAt)];
@@ -99,26 +104,57 @@ export async function listPatients(tenantId: string, query?: string, actorId?: s
     conditions.push(or(...search)!);
   }
   const rows = await database.select().from(patients).where(and(...conditions)).orderBy(desc(patients.createdAt));
-  return rows.map((row) => patientResponse(row, actorId));
+  return rows.map((row) => patientResponse(row, actorId, includeNotes));
 }
 
-export async function getPatient(tenantId: string, id: string, actorId?: string | null) {
+export async function getPatient(tenantId: string, id: string, actorId?: string | null, includeNotes = true) {
   if (!isUuid(id)) return null;
   const [row] = await getDatabase().select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, id), isNull(patients.deletedAt)));
-  return row ? patientResponse(row, actorId) : null;
+  return row ? patientResponse(row, actorId, includeNotes) : null;
 }
 
-export async function createPatient(tenantId: string, input: PatientInput, actorId?: string | null) {
-  validateInput(input);
-  await ensureTenant(tenantId);
+// Quem não vê as notas também não as grava: o que vier no corpo é ignorado e o valor existente fica intacto.
+const withoutNotes = ({ notes: _notes, ...input }: PatientInput): PatientInput => input;
+
+/** As formas em que o mesmo número pode ter sido gravado: a digitada e, sendo brasileiro válido, com e sem o 55. */
+function phoneForms(value: unknown): string[] {
+  const phone = normalizePhone(value);
+  if (!phone) return [];
+  const brazilian = normalizeWhatsappPhone(value as string);
+  return brazilian ? [phone, brazilian, brazilian.slice(2)] : [phone];
+}
+
+/**
+ * Cadastros da clínica com o mesmo telefone, e-mail ou CPF, pelos mesmos índices de busca exata da listagem.
+ * Só a conversão do CRM usa: o telefone casa também com ou sem o código do país, sem mudar o que está gravado.
+ * Inclui os desativados (`deletedAt`): quem chama decide o que fazer com eles.
+ */
+export async function findPatientsByContact(executor: PatientExecutor, tenantId: string, contact: { phones?: unknown[]; email?: unknown; cpf?: unknown }) {
+  const email = normalizeEmail(contact.email), cpf = normalizeCpf(contact.cpf);
+  const phones = (contact.phones ?? []).flatMap(phoneForms);
+  const matches = [
+    ...[...new Set(phones)].map((phone) => eq(patients.phoneSearchHash, searchHmac(tenantId, 'phone', phone))),
+    ...(email ? [eq(patients.emailSearchHash, searchHmac(tenantId, 'email', email))] : []),
+    ...(cpf ? [eq(patients.cpfSearchHash, searchHmac(tenantId, 'cpf', cpf))] : []),
+  ];
+  if (!matches.length) return [];
+  return executor.select({ id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt }).from(patients)
+    .where(and(eq(patients.tenantId, tenantId), or(...matches))).orderBy(asc(patients.fullName), asc(patients.id));
+}
+
+export async function createPatient(tenantId: string, body: PatientInput, actorId?: string | null, includeNotes = true, executor: PatientExecutor = getDatabase()) {
+  const input = includeNotes ? body : withoutNotes(body);
+  validatePatientInput(input);
+  await ensureTenant(tenantId, executor);
   const id = crypto.randomUUID();
-  const [row] = await getDatabase().insert(patients).values({ tenantId, id, fullName: (input.fullName as string).trim(), birthDate: input.birthDate as string | null ?? null, ...encryptedColumns(tenantId, id, input) }).returning();
-  return patientResponse(row, actorId);
+  const [row] = await executor.insert(patients).values({ tenantId, id, fullName: (input.fullName as string).trim(), birthDate: input.birthDate as string | null ?? null, ...encryptedColumns(tenantId, id, input) }).returning();
+  return patientResponse(row, actorId, includeNotes);
 }
 
-export async function updatePatient(tenantId: string, id: string, input: PatientInput, actorId?: string | null) {
+export async function updatePatient(tenantId: string, id: string, body: PatientInput, actorId?: string | null, includeNotes = true) {
   if (!isUuid(id)) return null;
-  validateInput(input, true);
+  const input = includeNotes ? body : withoutNotes(body);
+  validatePatientInput(input, true);
   const database = getDatabase();
   const [existing] = await database.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, id), isNull(patients.deletedAt)));
   if (!existing) return null;
@@ -132,15 +168,15 @@ export async function updatePatient(tenantId: string, id: string, input: Patient
   if (protectedFields.length) Object.assign(values, encryptedColumns(tenantId, id, input, [...protectedFields]));
 
   const [row] = await database.update(patients).set(values).where(and(eq(patients.tenantId, tenantId), eq(patients.id, id))).returning();
-  return row ? patientResponse(row, actorId) : null;
+  return row ? patientResponse(row, actorId, includeNotes) : null;
 }
 
-export async function deactivatePatient(tenantId: string, id: string, actorId?: string | null) {
+export async function deactivatePatient(tenantId: string, id: string, actorId?: string | null, includeNotes = true) {
   if (!isUuid(id)) return null;
   const database = getDatabase();
   const [pending] = await database.select({ id: patientPendingOperations.id }).from(patientPendingOperations)
     .where(and(eq(patientPendingOperations.tenantId, tenantId), eq(patientPendingOperations.patientId, id), isNull(patientPendingOperations.resolvedAt))).limit(1);
   if (pending) return { conflict: 'Paciente possui operações pendentes; conclua-as antes de desativar.' } as const;
   const [row] = await database.update(patients).set({ deletedAt: new Date(), updatedAt: new Date() }).where(and(eq(patients.tenantId, tenantId), eq(patients.id, id), isNull(patients.deletedAt))).returning();
-  return row ? patientResponse(row, actorId) : null;
+  return row ? patientResponse(row, actorId, includeNotes) : null;
 }

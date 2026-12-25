@@ -3,8 +3,10 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import { Button } from '@/components/ui/button';
+import { usePrivateLinkPage } from '@/lib/privateLink';
 import { Input } from '@/components/ui/input';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
+import { CurrentDocument, RevisionHistory } from '@/components/signing/SignatureDocument';
 import { SigningSteps } from '@/components/signing/SignChecklist';
 import { ApiError, api } from '@/lib/api';
 import { anySchema } from '@/lib/schemas';
@@ -28,9 +30,22 @@ const signatureSchema = z.looseObject({
   contract: z.looseObject({ id: z.string(), title: z.string(), version: z.number(), content: z.string().nullish() }).optional(),
 });
 type Signature = z.infer<typeof signatureSchema>;
+const publicHistorySchema = z.object({
+  participants: z.array(z.looseObject({ id: z.string(), role: z.string().optional(), roleLabel: z.string(), status: z.string(), statusLabel: z.string(), signedAt: z.string().nullish() })).default([]),
+  document: z.looseObject({
+    currentRevisionId: z.string().nullish(),
+    revisions: z.array(z.looseObject({
+      id: z.string(), version: z.number(), originLabel: z.string(), createdAt: z.string(), downloadUrl: z.string().nullish(),
+      promotedBy: z.looseObject({ methodLabel: z.string() }).nullish(),
+    })).default([]),
+  }).nullish(),
+  events: z.array(z.looseObject({ id: z.string(), label: z.string(), occurredAt: z.string(), method: z.string().nullish(), revision: z.string().nullish(), actor: z.looseObject({ role: z.string().optional(), name: z.string() }) })).default([]),
+  notice: z.string().optional(),
+});
 type PageGeometry = { width: number; height: number };
 
 function SignaturePage() {
+  usePrivateLinkPage();
   const { token } = Route.useParams();
   const [verified, setVerified] = useState(false);
   const [phoneLast4, setPhoneLast4] = useState('');
@@ -125,11 +140,16 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [showGovBr, setShowGovBr] = useState(false);
-  const [showHistory, setShowHistory] = useState(false);
   const [fingerprint, setFingerprint] = useState<unknown>({ unavailable: true });
   const [idempotencyKey, setIdempotencyKey] = useState(createIdempotencyKey);
   const previewEvidenceRef = useRef<SignaturePreviewEvidence | null>(null);
   const previewGenerationRef = useRef(0);
+  // Chave própria: recarregar o histórico não pode recarregar o contrato em assinatura.
+  const history = useQuery({
+    queryKey: ['public-signature-history', token],
+    enabled: signature.status !== 'signed' && !submitted,
+    queryFn: () => api(`/public/signatures/${token}/history`, { schema: publicHistorySchema }),
+  });
 
   const progress = pageCount === 0 ? 0 : Math.min(1, readPages.length / pageCount);
 
@@ -402,11 +422,14 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
     <PublicShell>
       <main className="mx-auto grid max-w-4xl gap-5">
         <header className="grid gap-4 border-b border-[#e3e9e4] pb-4">
-          <div className="grid gap-2">
-            <div className="section-kicker">ASSINATURA ELETRÔNICA</div>
-            <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-[#1f2a26] sm:text-[32px]">{signature.contract?.title ?? 'Contrato aplicado'}</h1>
-            <p className="m-0 text-base text-[#4a5a53]">Leia o documento abaixo e assine ao final. Leva menos de 2 minutos.</p>
-            {signature.hasExternalSignatures && <p className="m-0 rounded-xl bg-[#eef5f1] px-3 py-2 text-sm font-medium text-[#194d40]" role="note">Este documento já contém assinatura externa validada. A sua entra no rodapé, sem cobrir as assinaturas anteriores.</p>}
+          <div className="grid gap-4 md:flex md:items-center md:justify-between md:gap-6">
+            <div className="grid min-w-0 gap-2">
+              <div className="section-kicker">ASSINATURA ELETRÔNICA</div>
+              <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-[#1f2a26] sm:text-[32px]">{signature.contract?.title ?? 'Contrato aplicado'}</h1>
+              <p className="m-0 text-base text-[#4a5a53]">Leia o documento abaixo e assine ao final. Leva menos de 2 minutos.</p>
+              {signature.hasExternalSignatures && <p className="m-0 rounded-xl bg-[#eef5f1] px-3 py-2 text-sm font-medium text-[#194d40]" role="note">Este documento já contém assinatura externa validada. A sua entra no rodapé, sem cobrir as assinaturas anteriores.</p>}
+            </div>
+            <CurrentDocument className="md:w-[26rem] md:flex-none" history={history.data} loading={history.isFetching} downloadUrl={signature.document?.url} selfId={signature.participantId} />
           </div>
           <SigningSteps stepIndex={stepIndex} steps={steps} onBackStep={(index) => goBackToStep(steps[index]!.id)} />
         </header>
@@ -420,16 +443,6 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
                 <span className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-[#eef1ed]" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progresso de leitura">
                   <span className="block h-full rounded-full bg-[#26785f] transition-[width] duration-300 ease-out" style={{ width: `${Math.round(progress * 100)}%` }} />
                 </span>
-                {signature.document?.url && (
-                  <a
-                    className="-mr-2 inline-flex h-10 flex-none items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-[#26785f] no-underline transition-colors duration-150 hover:bg-[#eef5f1] hover:text-[#194d40]"
-                    href={signature.document.url}
-                    download
-                  >
-                    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3v10m0 0 4-4m-4 4-4-4M4 16h12" /></svg>
-                    Baixar PDF
-                  </a>
-                )}
               </div>
               <div ref={viewerScrollRef} className="bg-[#f2f4f1] px-3 py-4 sm:px-8 sm:py-6 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
                 <div className="mx-auto grid max-w-[720px] gap-4">
@@ -524,19 +537,13 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
         </div>
 
         <footer className="grid gap-4 border-t border-[#e3e9e4] pt-5 md:gap-1 md:pt-2">
-          <div className="flex flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between">
-            {signature.canGovBr !== false && (
-              <button type="button" className="inline-flex min-h-11 items-center gap-1.5 self-start border-0 bg-transparent p-0 text-left text-[#5b6b64] md:min-h-9" aria-expanded={showGovBr} onClick={() => setShowGovBr((value) => !value)}>
-                Prefere o GOV.BR? <span className="font-semibold text-[#26785f] underline decoration-[#26785f]/30 underline-offset-4 transition-colors hover:decoration-[#26785f]">{showGovBr ? 'Ocultar GOV.BR' : 'Usar assinatura GOV.BR'}</span>
-              </button>
-            )}
-            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 self-start border-0 bg-transparent p-0 font-semibold text-[#5b6b64] transition-colors hover:text-[#1f2a26] md:min-h-9" aria-expanded={showHistory} onClick={() => setShowHistory((value) => !value)}>
-              <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><circle cx="10" cy="10" r="7" /><path d="M10 6v4l2.5 1.5" /></svg>
-              {showHistory ? 'Ocultar histórico da assinatura' : 'Ver histórico da assinatura'}
+          {signature.canGovBr !== false && (
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 justify-self-start border-0 bg-transparent p-0 text-left text-sm text-[#5b6b64] md:min-h-9" aria-expanded={showGovBr} onClick={() => setShowGovBr((value) => !value)}>
+              Prefere o GOV.BR? <span className="font-semibold text-[#26785f] underline decoration-[#26785f]/30 underline-offset-4 transition-colors hover:decoration-[#26785f]">{showGovBr ? 'Ocultar GOV.BR' : 'Usar assinatura GOV.BR'}</span>
             </button>
-          </div>
-          {signature.canGovBr !== false && showGovBr && <GovBrSection token={token} signature={signature} />}
-          {showHistory && <SignatureHistorySection token={token} />}
+          )}
+          {signature.canGovBr !== false && showGovBr && <GovBrSection token={token} signature={signature} onAccepted={() => void history.refetch()} />}
+          <RevisionHistory history={history.data} loading={history.isFetching} onOpen={() => void history.refetch()} onRetry={() => void history.refetch()} />
           <p className="m-0 flex items-center gap-1.5 text-xs text-[#6b7a73]">
             <svg aria-hidden="true" viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="9" width="12" height="8" rx="2" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></svg>
             Documento seguro · registro com data e hora
@@ -701,7 +708,7 @@ function DraggableSignature({ placement, onPlacementChange }: { placement: Relat
   );
 }
 
-function GovBrSection({ token, signature }: { token: string; signature: Signature }) {
+function GovBrSection({ token, signature, onAccepted }: { token: string; signature: Signature; onAccepted: () => void }) {
   const [state, setState] = useState<GovBrState>({ step: 'idle' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -760,6 +767,7 @@ function GovBrSection({ token, signature }: { token: string; signature: Signatur
         acceptanceText: 'Confirmo a assinatura realizada no GOV.BR', confirmed: true,
       });
       setState({ step: 'done' });
+      onAccepted();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível confirmar a assinatura externa.');
     } finally {
@@ -800,62 +808,6 @@ function GovBrSection({ token, signature }: { token: string; signature: Signatur
     </div>}
     {error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
   </section>;
-}
-
-type PublicHistoryEvent = { id: string; label: string; occurredAt: string; method: string | null; revision: string | null; actor: { role: string; name: string } };
-type PublicHistoryRevision = { id: string; version: number; originLabel: string; createdAt: string; downloadUrl: string | null; promotedBy: { methodLabel: string } | null };
-
-function SignatureHistorySection({ token }: { token: string }) {
-  const [history, setHistory] = useState<{ participants: Array<{ roleLabel: string; statusLabel: string; signedAt: string | null }>; document: { revisions: PublicHistoryRevision[] } | null; events: PublicHistoryEvent[]; notice?: string } | null>(null);
-  const [open, setOpen] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function load() {
-    setFailed(false);
-    try {
-      const payload = await api(`/public/signatures/${token}/history`, { schema: anySchema });
-      setHistory(payload as never);
-      setOpen(true);
-    } catch {
-      setFailed(true);
-    }
-  }
-  return (
-    <section className="public-form-card" aria-label="Histórico da assinatura">
-      <h2>Histórico da assinatura</h2>
-      <p>Acompanhe participantes, revisões preservadas e eventos deste contrato, com data e hora de cada etapa.</p>
-      {!open && <Button className="mt-4" type="button" variant="outline" onClick={() => void load()}>Ver histórico</Button>}
-      {failed && <p className="mt-3 text-sm text-destructive" role="alert">Não foi possível carregar o histórico.</p>}
-      {open && history && (
-        <div className="mt-4 grid gap-3 text-sm">
-          <ul className="grid list-none gap-1 p-0" aria-label="Participantes">
-            {history.participants.map((participant, index) => (
-              <li key={index}>{participant.roleLabel} · {participant.statusLabel}{participant.signedAt ? ` · ${new Date(participant.signedAt).toLocaleString('pt-BR')}` : ''}</li>
-            ))}
-          </ul>
-          {history.document && (
-            <ul className="grid list-none gap-1 p-0" aria-label="Revisões preservadas">
-              {history.document.revisions.map((revision) => (
-                <li key={revision.id}>
-                  Revisão {revision.version} · {revision.originLabel}
-                  {revision.promotedBy && ` · ${revision.promotedBy.methodLabel}`} · {new Date(revision.createdAt).toLocaleString('pt-BR')}
-                  {revision.downloadUrl && <> · <a className="underline" href={revision.downloadUrl}>Baixar PDF desta revisão</a></>}
-                </li>
-              ))}
-            </ul>
-          )}
-          <ol className="grid list-none gap-1 p-0" aria-label="Linha do tempo">
-            {history.events.map((event) => (
-              <li key={event.id}>
-                {new Date(event.occurredAt).toLocaleString('pt-BR')} — <strong>{event.actor.name}</strong> · {event.label}
-                {event.method ? ` · ${event.method}` : ''}{event.revision ? ` · ${event.revision}` : ''}
-              </li>
-            ))}
-          </ol>
-          {history.notice && <p className="text-xs text-muted-foreground">{history.notice}</p>}
-        </div>
-      )}
-    </section>
-  );
 }
 
 function PublicShell({ children }: { children: React.ReactNode }) { return <div className="min-h-screen bg-[#f7f8f5] px-5 py-8 text-[#25312d] md:px-8 md:py-6">{children}</div>; }

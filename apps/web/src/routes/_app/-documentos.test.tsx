@@ -1,10 +1,11 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter, createQueryClient } from '../../router';
+import { rolePermissions } from '@/test-session';
 import { subscriptionFor } from '../../test-subscription';
 
 const historyResponse = () => ({
@@ -60,7 +61,7 @@ describe('representative signature page', () => {
       const method = init?.method ?? 'GET';
       calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
       if (url === '/api/account/state') return { ok: true, status: 200, json: async () => ({ kind: 'clinic', tenant: { id: 't1', name: 'Clínica Teste' }, user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' } }) };
-      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' } }) };
+      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' }, role: 'admin', permissions: rolePermissions.admin }) };
       if (url === '/api/saas/subscription') return { ok: true, status: 200, json: async () => (subscriptionFor('pro')) };
       if (url === '/api/auth/professional-profile') return { ok: true, status: 200, json: async () => ({ id: 'prof9', userId: 'u1', registrationType: 'CRM', registrationNumber: '123456', registrationState: 'SP', active: true }) };
       if (url === '/api/signature-pending') return { ok: true, status: 200, json: async () => queue() };
@@ -100,7 +101,7 @@ describe('representative signature page', () => {
       }
       if (url === '/api/signature-participants/prof1/preview') return { ok: true, status: 200, headers: { get: () => `"${'b'.repeat(64)}"` }, blob: async () => new Blob(['%PDF-1.4']) };
       if (url === '/api/auth/get-session') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', tenantId: 't1', name: 'Dra. Paula', email: 'paula@example.com' } }) };
-      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' } }) };
+      if (url === '/api/auth/me') return { ok: true, status: 200, json: async () => ({ user: { id: 'u1', name: 'Dra. Paula', email: 'paula@example.com' }, tenant: { id: 't1', name: 'Clínica Teste' }, role: 'admin', permissions: rolePermissions.admin }) };
       if (url === '/api/saas/subscription') return { ok: true, status: 200, json: async () => (subscriptionFor('pro')) };
       if (url === '/api/auth/default-signature') return { ok: true, status: 200, json: async () => ({ signaturePng: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' }) };
       if (url === '/api/auth/professional-profile') return { ok: true, status: 200, json: async () => ({ id: 'prof9', userId: 'u1', registrationType: 'CRM', registrationNumber: '123456', registrationState: 'SP', active: true }) };
@@ -161,5 +162,45 @@ describe('representative signature page', () => {
     // Mesmo sem URL para renderizar, o bloco permanece com um estado de
     // carregamento em vez de sumir da tela como antes.
     expect(await screen.findByText('Confira e ajuste a posição da assinatura')).toBeInTheDocument();
+  });
+
+  // O jsdom não tira da árvore acessível o conteúdo de um <details> fechado.
+  const visibleDownloads = () => screen.getAllByRole('link', { name: /baixar/i }).filter((link) => {
+    const details = link.closest('details');
+    return !details || details.open;
+  });
+
+  it('highlights one current document and keeps the previous revisions in a collapsed history', async () => {
+    mockRepresentativeFetch(true);
+    const fallback = globalThis.fetch;
+    const history = historyResponse();
+    history.document.currentRevisionId = 'r2';
+    const url = (id: string) => `/api/signature-participants/prof1/revisions/${id}/pdf`;
+    globalThis.fetch = vi.fn(async (input: string, init?: RequestInit) => input.startsWith('/api/signature-history')
+      ? {
+          ok: true, status: 200,
+          json: async () => ({
+            ...history,
+            document: {
+              ...history.document,
+              revisions: [
+                { ...history.document.revisions[0], downloadUrl: url('r1') },
+                { id: 'r2', version: 2, originLabel: 'Manuscrita local', hash: 'b'.repeat(64), createdAt: '2026-10-06T10:00:00.000Z', promotedBy: { role: 'patient', methodLabel: 'Manuscrita local' }, downloadUrl: url('r2') },
+              ],
+            },
+          }),
+        }
+      : fallback(input, init)) as unknown as typeof fetch;
+    const user = userEvent.setup();
+    renderAssinarPage();
+
+    const current = await screen.findByRole('region', { name: 'Documento atual' });
+    expect(await within(current).findByText('Já assinou: Paciente. Falta assinar: Representante da clínica.')).toBeInTheDocument();
+    expect(within(current).getByRole('link', { name: 'Baixar PDF' })).toHaveAttribute('href', url('r2'));
+    expect(visibleDownloads()).toHaveLength(1);
+
+    await user.click(screen.getByText('Ver histórico de revisões'));
+    expect(screen.getByRole('link', { name: 'Baixar PDF da revisão 1' })).toHaveAttribute('href', url('r1'));
+    expect(visibleDownloads()).toHaveLength(2);
   });
 });

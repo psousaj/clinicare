@@ -50,9 +50,9 @@ export function decryptValue(value: EncryptedValue, aad: Buffer): string {
   return Buffer.concat([decipher.update(ciphertext.subarray(0, -TAG_BYTES)), decipher.final()]).toString('utf8');
 }
 
-export function searchHmac(tenantId: string, column: string, normalizedValue: string, normalizationVersion = 1): string {
+export function searchHmac(tenantId: string, column: string, normalizedValue: string, normalizationVersion = 1, table = 'patients'): string {
   const key = configuredKey('SEARCH_HMAC_KEY', 32);
-  return createHmac('sha256', key).update([tenantId, 'patients', column, String(normalizationVersion), normalizedValue].join(':')).digest('hex');
+  return createHmac('sha256', key).update([tenantId, table, column, String(normalizationVersion), normalizedValue].join(':')).digest('hex');
 }
 
 export function safeEqual(left: string, right: string): boolean {

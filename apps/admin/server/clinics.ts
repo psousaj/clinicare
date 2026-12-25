@@ -70,7 +70,9 @@ export async function listClinics() {
     .from(saasPlanRequests).where(and(inArray(saasPlanRequests.tenantId, ids), eq(saasPlanRequests.status, 'pending'))) : [];
   const administrators = ids.length ? await db.select({ tenantId: userTenantMemberships.tenantId, name: authUsers.name, email: authUsers.email })
     .from(userTenantMemberships).innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
-    .where(and(inArray(userTenantMemberships.tenantId, ids), eq(userTenantMemberships.role, 'admin'))) : [];
+    .where(and(inArray(userTenantMemberships.tenantId, ids), eq(userTenantMemberships.role, 'admin'), eq(userTenantMemberships.active, true)))
+    // O primeiro é o administrador principal: o único que entra quando o plano não inclui equipe.
+    .orderBy(desc(authUsers.emailVerified), userTenantMemberships.createdAt, userTenantMemberships.userId) : [];
   return clinics.map((clinic) => ({
     id: clinic.id, name: clinic.name, active: clinic.active, createdAt: clinic.createdAt,
     ...describeSubscription(subscriptions.get(clinic.id)),
@@ -87,7 +89,8 @@ export async function getClinic(tenantId: string) {
   const subscriptions = await latestSubscriptions([tenantId]);
   const administrators = await db.select({ id: authUsers.id, name: authUsers.name, email: authUsers.email, emailVerified: authUsers.emailVerified })
     .from(userTenantMemberships).innerJoin(authUsers, eq(authUsers.id, userTenantMemberships.userId))
-    .where(and(eq(userTenantMemberships.tenantId, tenantId), eq(userTenantMemberships.role, 'admin')));
+    .where(and(eq(userTenantMemberships.tenantId, tenantId), eq(userTenantMemberships.role, 'admin'), eq(userTenantMemberships.active, true)))
+    .orderBy(desc(authUsers.emailVerified), userTenantMemberships.createdAt, userTenantMemberships.userId);
   const events = await db.select({
     id: saasSubscriptionEvents.id, occurredAt: saasSubscriptionEvents.occurredAt,
     fromPlanId: saasSubscriptionEvents.fromPlanId, toPlanId: saasSubscriptionEvents.toPlanId,

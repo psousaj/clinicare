@@ -1,41 +1,95 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { CalendarDays, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
+import { z } from 'zod';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { AppointmentDialog } from '@/components/dialogs';
 import { CalendarView } from '@/components/CalendarView';
 import { QueryError } from '@/components/QueryState';
 import { statusLabel, statusTone } from '@/lib/format';
+import { Field } from '@/components/Field';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { ConfirmationsPanel } from '@/components/whatsapp/ConfirmationsPanel';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useEntitlements } from '@/lib/entitlements';
-import { appointmentsQuery, patientsQuery, followupsQuery, proceduresQuery, useConfirmAppointment, useNoShowAppointment } from '@/lib/queries';
+import { usePermissions } from '@/lib/permissions';
+import { NO_PROFESSIONAL, useProfessionals } from '@/lib/professionals';
+import { appointmentsQuery, appointmentsSinceQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/agenda')({ component: Agenda });
+export const Route = createFileRoute('/_app/agenda')({
+  staticData: { access: 'schedule' },
+  // No endereço, para a lista continuar aberta se o celular recarregar a página na volta do WhatsApp.
+  validateSearch: z.object({
+    aba: z.enum(['confirmar']).optional().catch(undefined),
+    /** Dia do agendamento sem registro mais antigo: a lista padrão só volta 7 dias. */
+    vencidos: z.iso.date().optional().catch(undefined),
+  }),
+  component: AgendaPage,
+});
 
-function Agenda() {
-  const appointments = useQuery(appointmentsQuery), patients = useQuery(patientsQuery), followups = useQuery(followupsQuery), procedures = useQuery(proceduresQuery);
+function AgendaPage() {
+  const { aba, vencidos } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  return (
+    <Tabs value={aba ?? 'semana'} onValueChange={(value) => { void navigate({ search: { aba: value === 'confirmar' ? value : undefined } }); }} className="items-stretch">
+      <TabsList aria-label="Seções da agenda">
+        <TabsTrigger value="semana"><CalendarDays aria-hidden="true" /> Semana</TabsTrigger>
+        <TabsTrigger value="confirmar"><MessageCircle aria-hidden="true" /> Confirmar próximos</TabsTrigger>
+      </TabsList>
+      <TabsContent value="semana"><WeekAgenda overdueSince={vencidos} /></TabsContent>
+      <TabsContent value="confirmar"><ConfirmationsPanel /></TabsContent>
+    </Tabs>
+  );
+}
+
+function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
+  const recent = useQuery({ ...appointmentsQuery, enabled: !overdueSince }), since = useQuery({ ...appointmentsSinceQuery(overdueSince ?? ''), enabled: !!overdueSince });
+  const appointments = overdueSince ? since : recent;
+  const patients = useQuery(patientsQuery), followups = useQuery(followupsQuery), procedures = useQuery(proceduresQuery);
   const { has } = useEntitlements();
-  const confirmAppointment = useConfirmAppointment(), noShowAppointment = useNoShowAppointment();
+  const canConfirm = usePermissions().can('clinical');
+  const professionals = useProfessionals();
+  const noShowAppointment = useNoShowAppointment();
+  const [attendedBy, setAttendedBy] = useState('all');
   const [selection, setSelection] = useState<{ start: string; end: string } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const patientName = (id: string) => patients.data?.find((patient) => patient.id === id)?.fullName ?? 'Paciente';
   const procedureNames = (items: { procedureName: string; quantity: number }[] = []) => items.map((item) => (item.quantity > 1 ? `${item.procedureName} ×${item.quantity}` : item.procedureName));
-  const events = (appointments.data ?? []).map((appointment) => ({
+  const canFilter = professionals.list.length > 1;
+  // Quem saiu da lista (desativado enquanto a tela estava aberta) não deixa a agenda presa num filtro invisível.
+  const activeFilter = canFilter && (attendedBy === 'none' || professionals.list.some((professional) => professional.id === attendedBy)) ? attendedBy : 'all';
+  const shown = (appointments.data ?? []).filter((appointment) => activeFilter === 'all' || (appointment.professionalUserId ?? 'none') === activeFilter);
+  const events = shown.map((appointment) => ({
     id: appointment.id,
     title: patientName(appointment.patientId),
     start: appointment.startsAt,
     end: appointment.endsAt,
-    extendedProps: { patient: patientName(appointment.patientId), procedure: procedureNames(appointment.items).join(', ') || 'Procedimento', statusLabel: statusLabel(appointment.status), tone: statusTone(appointment.status) },
+    extendedProps: { patient: patientName(appointment.patientId), procedure: procedureNames(appointment.items).join(', ') || 'Procedimento', statusLabel: statusLabel(appointment.status), tone: statusTone(appointment.status), performed: appointment.status === 'confirmed', patientConfirmed: !!appointment.patientConfirmedAt && ['planned', 'rescheduled'].includes(appointment.status) },
   }));
   const opened = appointments.data?.find((appointment) => appointment.id === openId) ?? null;
-  const overdue = (appointments.data ?? []).filter((appointment) => ['planned', 'rescheduled'].includes(appointment.status) && new Date(appointment.endsAt) < new Date());
+  const overdue = shown.filter((appointment) => ['planned', 'rescheduled'].includes(appointment.status) && new Date(appointment.endsAt) < new Date());
   return (
     <section className="panel">
-      <div className="panel-header"><div><div className="section-kicker">AGENDA DO PROFISSIONAL</div><h2>Semana de agendamentos</h2><p className="m-0 text-sm text-muted-foreground">Agendamentos passados aguardam confirmação do atendimento ou registro de falta.</p></div><div>{overdue.length ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs">{overdue.length} aguardando confirmação</span> : null}</div></div>
+      <div className="panel-header"><div><div className="section-kicker">{canFilter ? 'AGENDA DA EQUIPE' : 'AGENDA DO PROFISSIONAL'}</div><h2>Semana de agendamentos</h2><p className="m-0 text-sm text-muted-foreground">Agendamentos passados aguardam confirmação do atendimento ou registro de falta.</p></div><div>{overdue.length ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs">{overdue.length} sem baixa</span> : null}</div></div>
       <QueryError query={appointments} />
+      {overdueSince && appointments.isPending && <p role="status" className="text-sm text-[#5b6862]">Carregando os agendamentos sem registro…</p>}
+      {overdueSince && appointments.isSuccess && overdue.length === 0 && <p role="status" className="text-sm text-[#5b6862]">{activeFilter === 'all' ? 'Tudo registrado: nenhum agendamento passado espera resposta.' : 'Nenhum agendamento sem registro nesta agenda.'}</p>}
+      {canFilter && (
+        <div className="mb-4 max-w-xs">
+          <Field label="Mostrar agenda de">
+            <NativeSelect value={activeFilter} onChange={(event) => setAttendedBy(event.target.value)}>
+              <NativeSelectOption value="all">Toda a equipe</NativeSelectOption>
+              {professionals.list.map((professional) => <NativeSelectOption key={professional.id} value={professional.id}>{professional.name}</NativeSelectOption>)}
+              <NativeSelectOption value="none">{NO_PROFESSIONAL}</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+        </div>
+      )}
       {overdue.length > 0 && <section aria-label="Agendamentos vencidos" className="mb-4 rounded-xl border border-amber-300 bg-amber-50/50 p-4">
-        <div className="mb-3"><h3 className="m-0 text-sm font-semibold">Precisam de confirmação</h3><p className="m-0 mt-1 text-xs text-muted-foreground">Escolha se o atendimento aconteceu ou registre o motivo da falta.</p></div>
+        <div className="mb-3"><h3 className="m-0 text-sm font-semibold">Aconteceu ou faltou?</h3><p className="m-0 mt-1 text-xs text-muted-foreground">{canConfirm ? 'Escolha se o atendimento aconteceu ou registre o motivo da falta.' : 'Registre o motivo da falta, se houve. A confirmação do atendimento é feita por quem atende.'}</p></div>
         <div className="grid gap-3">{overdue.map((appointment) => {
           const linkedFollowupIds = appointment.items.flatMap((item) => item.followupId ? [item.followupId] : []);
           const followupLookupUnresolved = linkedFollowupIds.length > 0 && (
@@ -46,9 +100,9 @@ function Agenda() {
             || linkedFollowupIds.some((id) => followups.data?.some((followup) => followup.id === id && followup.offerType === 'event'))
           );
           return <article key={appointment.id} className="grid gap-2 rounded-lg border border-border bg-white p-3 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
-          <div><strong className="text-sm">{patientName(appointment.patientId)}</strong><p className="m-0 text-xs text-muted-foreground">{new Date(appointment.startsAt).toLocaleString('pt-BR')} · {procedureNames(appointment.items).join(', ')}</p>{eventFrozen && <p className="m-0 mt-1 text-xs text-amber-800" role="status">Agendamento de evento congelado. Confirmação e falta exigem Pró.</p>}</div>
+          <div><strong className="text-sm">{patientName(appointment.patientId)}</strong><p className="m-0 text-xs text-muted-foreground">{new Date(appointment.startsAt).toLocaleString('pt-BR')} · {procedureNames(appointment.items).join(', ')}</p><p className="m-0 text-xs text-muted-foreground">{professionals.nameOf(appointment.professionalUserId, appointment.professionalName)}</p>{eventFrozen && <p className="m-0 mt-1 text-xs text-amber-800" role="status">Agendamento de evento congelado. Confirmação e falta exigem Pró.</p>}</div>
           <Textarea aria-label={`Motivo da falta — ${patientName(appointment.patientId)}`} rows={2} placeholder="Se faltou, descreva o motivo…" value={reasons[appointment.id] ?? ''} disabled={eventFrozen} onChange={(event) => setReasons((current) => ({ ...current, [appointment.id]: event.target.value }))} />
-          <div className="flex gap-2 sm:flex-col"><Button type="button" size="sm" disabled={eventFrozen} onClick={() => { setSelection(null); setOpenId(appointment.id); }}>Confirmar atendimento</Button><Button type="button" size="sm" variant="outline" disabled={eventFrozen || !reasons[appointment.id]?.trim() || noShowAppointment.isPending} onClick={() => noShowAppointment.mutate({ id: appointment.id, reason: reasons[appointment.id]!.trim() }, { onSuccess: () => setReasons((current) => ({ ...current, [appointment.id]: '' })) })}>Registrar falta</Button></div>
+          <div className="flex flex-wrap gap-2 sm:flex-col"><Button type="button" size="sm" disabled={eventFrozen} onClick={() => { setSelection(null); setOpenId(appointment.id); }}>{canConfirm ? 'Confirmar atendimento' : 'Abrir agendamento'}</Button><Button type="button" size="sm" variant="outline" disabled={eventFrozen || !reasons[appointment.id]?.trim() || noShowAppointment.isPending} onClick={() => noShowAppointment.mutate({ id: appointment.id, reason: reasons[appointment.id]!.trim() }, { onSuccess: () => setReasons((current) => ({ ...current, [appointment.id]: '' })) })}>Registrar falta</Button></div>
         </article>;
         })}</div>
       </section>}

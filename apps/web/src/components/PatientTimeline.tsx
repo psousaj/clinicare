@@ -1,10 +1,13 @@
 import { Link } from '@tanstack/react-router';
 import { CalendarDays, Camera, ClipboardList, FileText, Sparkles, Wallet, type LucideIcon } from 'lucide-react';
+import { ApplicationSummaryButton } from '@/components/application-map/ApplicationSummaryButton';
 import { dateTime } from '@/lib/format';
-import type { PatientHistory } from '@/lib/schemas';
+import type { ApplicationSummary, PatientHistory } from '@/lib/schemas';
 
 type Entry = PatientHistory['events'][number];
-type GroupedEntry = Entry & { details?: Entry['details'] & { groupedCount?: number; groupedIds?: string[] } };
+type SessionMap = { attendanceId: string; session: string; summary: ApplicationSummary };
+/** `maps`: um por atendimento, também quando várias sessões do mesmo agendamento viram um cartão só. */
+type GroupedEntry = Entry & { maps: SessionMap[]; details?: Entry['details'] & { groupedCount?: number; groupedIds?: string[] } };
 
 const kinds: Record<string, { label: string; icon: LucideIcon; tone: string }> = {
   followup: { label: 'Acompanhamento', icon: FileText, tone: 'bg-[#e6eefb] text-[#2f5c9e]' },
@@ -15,15 +18,15 @@ const kinds: Record<string, { label: string; icon: LucideIcon; tone: string }> =
 };
 
 function Body({ entry, patientId, canUsePhotos }: { entry: Entry; patientId: string; canUsePhotos: boolean }) {
-  const rawPhotos = (entry.details as { photos?: Array<{ id?: string; _id?: string; url?: string | null; phase?: string }>; photoCount?: number; followupId?: string | null; followupItemId?: string | null; groupedCount?: number } | undefined);
+  const rawPhotos = (entry.details as { photos?: Array<{ id?: string; _id?: string; url?: string | null; phase?: string }>; photoCount?: number; groupedCount?: number } | undefined);
   const photos = rawPhotos?.photos ?? [];
   const count = rawPhotos?.photoCount ?? photos.length;
   const thumbs = photos.filter((photo) => photo.url).slice(0, 4);
-  const linked = entry.type === 'attendance' ? Boolean(rawPhotos?.followupId ?? rawPhotos?.followupItemId) : true;
+  const standalone = entry.type === 'attendance' && entry.details?.standalone === true;
   const content = (
     <>
       <strong className="text-sm">{entry.title}</strong>
-      <span className="text-xs text-muted-foreground">{kinds[entry.type]?.label ?? entry.type} · {dateTime(entry.at)}{entry.type === 'attendance' && !linked ? ' · avulso (não abate o plano)' : ''}</span>
+      <span className="text-xs text-muted-foreground">{kinds[entry.type]?.label ?? entry.type} · {dateTime(entry.at)}{standalone ? ' · avulso (não abate o plano)' : ''}</span>
       {entry.type === 'attendance' && typeof entry.details?.notes === 'string' && entry.details.notes && <span className="line-clamp-2 text-xs text-foreground/80">{entry.details.notes}</span>}
       {entry.type === 'attendance' && (
         <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary"><Camera className="size-3.5" /> {count} {count === 1 ? 'foto' : 'fotos'} · {rawPhotos?.groupedCount && rawPhotos.groupedCount > 1 ? `${rawPhotos.groupedCount} sessões agrupadas` : 'acompanhar sessão'}</span>
@@ -50,16 +53,19 @@ export function PatientTimeline({ events, patientId, canUsePhotos }: { events: E
   if (!events.length) return <p className="m-0 text-sm text-muted-foreground">Nenhum registro ainda.</p>;
   const grouped: GroupedEntry[] = [];
   for (const entry of events) {
+    const summary = entry.type === 'attendance' ? entry.details?.applicationMap : undefined;
+    const maps = summary?.points && entry.details?.id ? [{ attendanceId: entry.details.id, session: `${entry.title} · ${dateTime(entry.at)}`, summary }] : [];
     const details = entry.details as (Entry['details'] & { appointmentId?: string; groupedCount?: number; groupedIds?: string[] }) | undefined;
     const previous = grouped.at(-1);
     const previousDetails = previous?.details as (Entry['details'] & { appointmentId?: string; groupedCount?: number; groupedIds?: string[] }) | undefined;
-    if (entry.type === 'attendance' && details?.appointmentId && previous?.type === 'attendance' && previousDetails?.appointmentId === details.appointmentId) {
+    if (entry.type === 'attendance' && details?.appointmentId && previous?.type === 'attendance' && previousDetails?.appointmentId === details.appointmentId && previousDetails.standalone === details.standalone && previousDetails.status === details.status) {
       const groupedCount = (previousDetails.groupedCount ?? 1) + 1;
       previous.title = `${entry.title.replace(/\s+·\s+\d+ sessões?$/, '')} · ${groupedCount} sessões`;
       previous.details = { ...previous.details, groupedCount, photoCount: (previousDetails.photoCount ?? 0) + (details.photoCount ?? 0), groupedIds: [...(previousDetails.groupedIds ?? [previous.details?.id ?? '']), details.id ?? ''] };
+      previous.maps.push(...maps);
       continue;
     }
-    grouped.push({ ...entry, title: entry.type === 'attendance' && details?.appointmentId ? `${entry.title} · 1 sessão` : entry.title, details: entry.type === 'attendance' && details?.appointmentId ? { ...entry.details, groupedCount: 1, groupedIds: [details.id ?? ''] } : entry.details });
+    grouped.push({ ...entry, maps, title: entry.type === 'attendance' && details?.appointmentId ? `${entry.title} · 1 sessão` : entry.title, details: entry.type === 'attendance' && details?.appointmentId ? { ...entry.details, groupedCount: 1, groupedIds: [details.id ?? ''] } : entry.details });
   }
   return (
     <ol className="relative m-0 grid list-none gap-3 p-0 before:absolute before:bottom-2 before:left-[15px] before:top-2 before:w-px before:bg-border">
@@ -68,7 +74,10 @@ export function PatientTimeline({ events, patientId, canUsePhotos }: { events: E
         return (
           <li key={index} className="relative grid grid-cols-[32px_1fr] items-start gap-3">
             <span className={`z-10 grid size-8 place-items-center rounded-full ring-4 ring-white ${tone}`}><Icon className="size-4" /></span>
-            <Body entry={entry} patientId={patientId} canUsePhotos={canUsePhotos} />
+            <div className="grid min-w-0 gap-1.5">
+              <Body entry={entry} patientId={patientId} canUsePhotos={canUsePhotos} />
+              {entry.maps.map((map) => <ApplicationSummaryButton key={map.attendanceId} {...map} />)}
+            </div>
           </li>
         );
       })}
