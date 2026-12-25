@@ -22,14 +22,19 @@ const debt = {
   message: { templateKind: 'charge', amountCents: 18_000 }, lastAction: null, offerName: 'Limpeza',
 };
 const called = { ...debt, key: 'open_balance:f2', person: { ...debt.person, name: 'Joana Ribeiro' }, valueCents: null, lastAction: contacted, contactId: 'c1' };
-type Lists = { risks?: unknown[]; debts?: unknown[]; quotes?: unknown[]; returns?: unknown[]; recent?: unknown[]; quotesAvailable?: boolean; totalReturns?: number };
-const radar = ({ risks = [], debts = [], quotes = [], returns = [], recent = [], quotesAvailable = true, totalReturns = returns.length }: Lists) => ({
+const late = {
+  ...debt, type: 'overdue_installment', key: 'overdue_installment:f3', person: { ...debt.person, name: 'Renato Dias' }, phone: '85988880003', valueCents: 25_000,
+  message: { templateKind: 'charge', amountCents: 25_000 }, offerName: 'Plano Corporal', overdueInstallments: 2,
+};
+type Lists = { late?: unknown[]; extra?: unknown[]; risks?: unknown[]; debts?: unknown[]; quotes?: unknown[]; returns?: unknown[]; recent?: unknown[]; quotesAvailable?: boolean; totalReturns?: number };
+const radar = ({ late, extra = [], risks = [], debts = [], quotes = [], returns = [], recent = [], quotesAvailable = true, totalReturns = returns.length }: Lists) => ({
   clinicName: 'Essenza', recovered: { month: '2026-03', count: 1, valueCents: 45_000 },
   lists: [
     { type: 'no_show_risk', available: true, total: risks.length, confirmationLinkAvailable: true, confirmationDay: { date: '2026-03-10', isTomorrow: true }, items: risks },
     { type: 'stale_quote', available: quotesAvailable, total: quotes.length, items: quotes },
     { type: 'overdue_return', available: true, total: totalReturns, items: returns },
     { type: 'open_balance', available: true, total: debts.length, items: debts },
+    ...(late ? [{ type: 'overdue_installment', available: true, total: late.length, items: late }] : []), ...extra,
   ],
   recentContacts: { total: recent.length, items: recent },
 });
@@ -122,6 +127,24 @@ describe('Radar de recuperação', () => {
     const { calls } = open('/radar?lista=overdue_return', { returns: [back], totalReturns: 24 });
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Ver mais 23' }));
     await waitFor(() => expect(calls.some(({ url }) => url === `${BASE}?limit=100`)).toBe(true));
+  });
+
+  it('parcela atrasada diz desde quando, e a mensagem cobra só o valor atrasado', async () => {
+    open('/radar?lista=overdue_installment', { late: [late] });
+    const row = await screen.findByRole('listitem', { name: 'Renato Dias' });
+    expect(row).toHaveTextContent(/Tem 2 parcelas atrasadas de Plano Corporal\. A mais antiga venceu em 01\/03\/2026, há \d+ dias\./);
+    expect(row).toHaveTextContent(/R\$\s250,00 em atraso/);
+    const link = await within(row).findByRole('link', { name: 'Abrir o WhatsApp de Renato Dias' });
+    expect(decodeURIComponent(link.getAttribute('href')!)).toContain('R$ 250,00');
+    expect(within(row).getByRole('link', { name: /no Financeiro/ })).toHaveAttribute('href', '/financeiro?tab=receivables&due=overdue');
+  });
+
+  it('um tipo de item que esta versão não conhece não derruba a tela', async () => {
+    const future = { type: 'tipo_do_futuro', key: 'tipo_do_futuro:1', novo: true };
+    open('/radar', { debts: [debt], extra: [{ type: 'tipo_do_futuro', available: true, total: 1, items: [future] }], recent: [future, called] });
+    expect(await screen.findByRole('listitem', { name: 'Paulo Nunes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Chamados recentes/ })).toHaveTextContent('1');
+    expect(screen.queryByRole('button', { name: /Parcela atrasada/ })).not.toBeInTheDocument();
   });
 
   it('retorno vencido vazio diz onde configurar; lista fora do plano explica por quê', async () => {

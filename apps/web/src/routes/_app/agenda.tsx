@@ -1,13 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
-import { CalendarDays, MessageCircle } from 'lucide-react';
+import { CalendarDays, CalendarOff, MessageCircle } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { AppointmentDialog } from '@/components/dialogs';
-import { CalendarView } from '@/components/CalendarView';
+import { CalendarView, type VisiblePeriod } from '@/components/CalendarView';
+import { ScheduleBlockDialog } from '@/components/agenda/ScheduleBlockDialog';
+import { ScheduleBlockList } from '@/components/agenda/ScheduleBlockList';
 import { QueryError } from '@/components/QueryState';
 import { ApiError } from '@/lib/api';
 import { timeIn } from '@/lib/civilDate';
@@ -20,8 +22,10 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { NO_PROFESSIONAL, useProfessionals } from '@/lib/professionals';
-import { ARRIVAL_REGISTERED, appointmentsQuery, appointmentsSinceQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
+import { ARRIVAL_REGISTERED, appointmentsBetweenQuery, appointmentsQuery, appointmentsSinceQuery, patientsQuery, followupsQuery, proceduresQuery, useNoShowAppointment } from '@/lib/queries';
 import { useUndoArrival } from '@/lib/reception';
+import type { Appointment } from '@/lib/schemas';
+import { blocksFor, placeBlocks, scheduleBlocksQuery, type ScheduleBlock } from '@/lib/schedule-blocks';
 
 export const Route = createFileRoute('/_app/agenda')({
   staticData: { access: 'schedule' },
@@ -49,17 +53,24 @@ function AgendaPage() {
   );
 }
 
+const HEADING = 'agenda-titulo';
+
 function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
+  // A lista dos sem registro tem período próprio; a grade pede o que está à vista (`onScreen`).
   const recent = useQuery({ ...appointmentsQuery, enabled: !overdueSince }), since = useQuery({ ...appointmentsSinceQuery(overdueSince ?? ''), enabled: !!overdueSince });
   const appointments = overdueSince ? since : recent;
   const patients = useQuery(patientsQuery), followups = useQuery(followupsQuery), procedures = useQuery(proceduresQuery);
   const { has } = useEntitlements();
-  const canConfirm = usePermissions().can('clinical');
+  const { can, account } = usePermissions(), canConfirm = can('clinical');
   const professionals = useProfessionals();
   const noShowAppointment = useNoShowAppointment(), undoArrival = useUndoArrival();
   const [attendedBy, setAttendedBy] = useState('all');
   const [selection, setSelection] = useState<{ start: string; end: string } | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [period, setPeriod] = useState<VisiblePeriod | null>(null);
+  const onScreen = useQuery({ ...appointmentsBetweenQuery(period ?? { from: '', to: '' }), enabled: !!period });
+  const blocks = useQuery({ ...scheduleBlocksQuery(period ?? { from: '', to: '' }), enabled: !!period });
+  const [blockDialog, setBlockDialog] = useState<{ block: ScheduleBlock | null } | null>(null);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   function registerNoShow(id: string) {
     noShowAppointment.mutate({ id, reason: reasons[id]!.trim() }, {
@@ -68,6 +79,7 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
         if (!(error instanceof ApiError) || error.code !== ARRIVAL_REGISTERED) return;
         // A chegada foi registrada em outro computador depois que esta lista abriu.
         void appointments.refetch();
+        void onScreen.refetch();
         toast.error('A chegada deste paciente foi registrada. Se ele não foi atendido, desfaça a chegada e registre a falta.', { id: ARRIVAL_REGISTERED, duration: 15_000, action: { label: 'Desfazer chegada', onClick: () => undoArrival.mutate(id) } });
       },
     });
@@ -77,19 +89,25 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
   const canFilter = professionals.list.length > 1;
   // Quem saiu da lista (desativado enquanto a tela estava aberta) não deixa a agenda presa num filtro invisível.
   const activeFilter = canFilter && (attendedBy === 'none' || professionals.list.some((professional) => professional.id === attendedBy)) ? attendedBy : 'all';
-  const shown = (appointments.data ?? []).filter((appointment) => activeFilter === 'all' || (appointment.professionalUserId ?? 'none') === activeFilter);
-  const events = shown.map((appointment) => ({
+  const inFilter = (appointment: Appointment) => activeFilter === 'all' || (appointment.professionalUserId ?? 'none') === activeFilter;
+  const shown = (appointments.data ?? []).filter(inFilter);
+  // Até o período chegar, a grade mostra os que já se conhecem, com o aviso de que faltam.
+  const events = (onScreen.data ?? appointments.data ?? []).filter(inFilter).map((appointment) => ({
     id: appointment.id,
     title: patientName(appointment.patientId),
     start: appointment.startsAt,
     end: appointment.endsAt,
-    extendedProps: { patient: patientName(appointment.patientId), procedure: procedureNames(appointment.items).join(', ') || 'Procedimento', statusLabel: statusLabel(appointment.status), tone: statusTone(appointment.status), performed: appointment.status === 'confirmed', patientConfirmed: !!appointment.patientConfirmedAt && ['planned', 'rescheduled'].includes(appointment.status) },
+    extendedProps: { patient: patientName(appointment.patientId), procedure: procedureNames(appointment.items).join(', ') || 'Procedimento', statusLabel: statusLabel(appointment.status), tone: statusTone(appointment.status), performed: appointment.status === 'confirmed', patientConfirmed: !!appointment.patientConfirmedAt && ['planned', 'rescheduled'].includes(appointment.status), fitIn: appointment.fitIn === true },
   }));
-  const opened = appointments.data?.find((appointment) => appointment.id === openId) ?? null;
+  const shownBlocks = blocksFor(blocks.data ?? [], activeFilter);
+  // Quem atende costuma bloquear a própria agenda; quem filtrou a de alguém, a dela.
+  const ownId = account.data?.role === 'professional' ? account.data.user.id : undefined;
+  const blockFor = professionals.list.find(({ id }) => id === (activeFilter === 'all' ? ownId : activeFilter))?.id ?? '';
+  const opened = [...onScreen.data ?? [], ...appointments.data ?? []].find((appointment) => appointment.id === openId) ?? null;
   const overdue = shown.filter((appointment) => ['planned', 'rescheduled'].includes(appointment.status) && new Date(appointment.endsAt) < new Date());
   return (
     <section className="panel">
-      <div className="panel-header"><div><div className="section-kicker">{canFilter ? 'AGENDA DA EQUIPE' : 'AGENDA DO PROFISSIONAL'}</div><h2>Semana de agendamentos</h2><p className="m-0 text-sm text-muted-foreground">Agendamentos passados aguardam confirmação do atendimento ou registro de falta.</p></div><div>{overdue.length ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs">{overdue.length} sem baixa</span> : null}</div></div>
+      <div className="panel-header"><div><div className="section-kicker">{canFilter ? 'AGENDA DA EQUIPE' : 'AGENDA DO PROFISSIONAL'}</div><h2 id={HEADING} tabIndex={-1} className="outline-none">Semana de agendamentos</h2><p className="m-0 text-sm text-muted-foreground">Agendamentos passados aguardam confirmação do atendimento ou registro de falta.</p></div><div className="flex shrink-0 flex-wrap items-center gap-3">{overdue.length ? <span className="rounded-full bg-amber-100 px-2 py-1 text-xs">{overdue.length} sem baixa</span> : null}<Button type="button" variant="outline" onClick={() => setBlockDialog({ block: null })}><CalendarOff aria-hidden="true" /> Bloquear horário</Button></div></div>
       <QueryError query={appointments} />
       {overdueSince && appointments.isPending && <p role="status" className="text-sm text-[#5b6862]">Carregando os agendamentos sem registro…</p>}
       {overdueSince && appointments.isSuccess && overdue.length === 0 && <p role="status" className="text-sm text-[#5b6862]">{activeFilter === 'all' ? 'Tudo registrado: nenhum agendamento passado espera resposta.' : 'Nenhum agendamento sem registro nesta agenda.'}</p>}
@@ -122,13 +140,23 @@ function WeekAgenda({ overdueSince }: { overdueSince?: string }) {
         </article>;
         })}</div>
       </section>}
+      {onScreen.isError && <p role="alert" className="section-note block">Os agendamentos deste período não carregaram. Um horário vazio na grade pode estar ocupado. <button type="button" className="text-button inline-flex" onClick={() => void onScreen.refetch()}>Tentar novamente</button></p>}
+      {/* Sem a lista, um horário bloqueado pareceria livre. */}
+      <QueryError query={blocks} />
       <CalendarView
         events={events}
+        blocks={placeBlocks(shownBlocks)}
+        loading={onScreen.isPending || blocks.isPending}
+        incomplete={onScreen.isError || blocks.isError}
+        onOpenBlock={(block) => setBlockDialog({ block })}
+        onPeriodChange={(next) => setPeriod((current) => current?.from === next.from && current.to === next.to ? current : next)}
         onSelect={(range) => { setOpenId(null); setSelection({ start: range.startStr, end: range.endStr }); }}
         onDateClick={(click) => { const end = new Date(click.date.getTime() + 60 * 60000); setOpenId(null); setSelection({ start: click.date.toISOString(), end: end.toISOString() }); }}
         onSlotClick={(date) => { const end = new Date(date.getTime() + 60 * 60000); setOpenId(null); setSelection({ start: date.toISOString(), end: end.toISOString() }); }}
         onOpen={(event) => setOpenId(event.event.id)}
       />
+      <ScheduleBlockList occurrences={shownBlocks} title={period?.from === period?.to ? 'Bloqueios do dia' : 'Bloqueios da semana'} onOpen={(block) => setBlockDialog({ block })} />
+      {blockDialog && <ScheduleBlockDialog block={blockDialog.block} professionalId={blockFor} headingId={HEADING} onClose={() => setBlockDialog(null)} />}
       <AppointmentDialog open={!!selection || !!opened} selection={selection} appointment={opened} patients={patients.data ?? []} followups={followups.data ?? []} procedures={procedures.data ?? []} onClose={() => { setSelection(null); setOpenId(null); }} />
     </section>
   );

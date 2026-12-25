@@ -10,6 +10,7 @@ import { currency, dateAndTime } from '@/lib/format';
 import { patientRemovalQuery, refusedArchive, useArchivePatient, type PendingItem } from '@/lib/patient-removal';
 import type { Patient } from '@/lib/schemas';
 import { focusHeading } from './ArchivedPatient';
+import { ErasePatientButton, KeepRecords } from './ErasePatient';
 
 const WHAT_HAPPENS = 'O cadastro sai das listas, da busca, da agenda, do radar e do a receber. A ficha continua guardada, só para leitura, e o que já foi recebido continua nos relatórios. Dá para reativar depois.';
 
@@ -25,8 +26,14 @@ export function ArchivePatientSection({ patient }: { patient: Patient }) {
         <QueryError query={removal} />
         {removal.isPending && <p role="status">Conferindo o que está em aberto…</p>}
         {!!removal.data?.pending.length && <PendingItems patientId={patient.id} items={removal.data.pending} />}
-        {removal.data?.pending.length === 0 && <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><Archive aria-hidden="true" /> Arquivar paciente</Button>}
-        {/* Bloco 11: com `removal.data.action === 'erase'` (nenhum registro clínico ou financeiro), oferecer aqui também "Apagar". */}
+        {removal.data?.action === 'erase' && <p>Este paciente ainda não tem atendimento, cobrança nem registro clínico. Se o cadastro foi um engano, dá para apagar de vez.</p>}
+        {removal.data?.action === 'archive' && <KeepRecords records={removal.data.records}>O caminho é arquivar.</KeepRecords>}
+        {removal.data && (
+          <div className="flex flex-wrap gap-2 empty:hidden">
+            {removal.data.pending.length === 0 && <Button type="button" size="sm" variant="outline" onClick={() => setOpen(true)}><Archive aria-hidden="true" /> Arquivar paciente</Button>}
+            <ErasePatientButton patient={patient} removal={removal.data} />
+          </div>
+        )}
       </div>
       {open && <ArchivePatientDialog patient={patient} onClose={() => setOpen(false)} />}
     </section>

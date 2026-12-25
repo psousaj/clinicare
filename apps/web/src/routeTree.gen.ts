@@ -30,12 +30,14 @@ import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
 import { Route as ConfirmarTokenRouteImport } from './routes/confirmar.$token'
 import { Route as ConviteTokenRouteImport } from './routes/convite.$token'
 import { Route as FormularioTokenRouteImport } from './routes/formulario.$token'
+import { Route as OrcamentoTokenRouteImport } from './routes/orcamento.$token'
 import { Route as AppContratosIndexRouteImport } from './routes/_app/contratos/index'
 import { Route as AppContratosContractIdRouteImport } from './routes/_app/contratos/$contractId'
 import { Route as AppContratosNovoRouteImport } from './routes/_app/contratos/novo'
 import { Route as AppEventosIndexRouteImport } from './routes/_app/eventos/index'
 import { Route as AppEventosNovoRouteImport } from './routes/_app/eventos/novo'
 import { Route as AppFinanceiroIndexRouteImport } from './routes/_app/financeiro/index'
+import { Route as AppFinanceiroRelatorioRouteImport } from './routes/_app/financeiro/relatorio'
 import { Route as AppFormulariosAnamneseIndexRouteImport } from './routes/_app/formularios-anamnese/index'
 import { Route as AppFormulariosAnamneseAnamnesisIdRouteImport } from './routes/_app/formularios-anamnese/$anamnesisId'
 import { Route as AppFormulariosAnamneseNovaRouteImport } from './routes/_app/formularios-anamnese/nova'
@@ -164,6 +166,11 @@ const FormularioTokenRoute = FormularioTokenRouteImport.update({
   path: '/formulario/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OrcamentoTokenRoute = OrcamentoTokenRouteImport.update({
+  id: '/orcamento/$token',
+  path: '/orcamento/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppContratosIndexRoute = AppContratosIndexRouteImport.update({
   id: '/contratos/',
   path: '/contratos/',
@@ -192,6 +199,11 @@ const AppEventosNovoRoute = AppEventosNovoRouteImport.update({
 const AppFinanceiroIndexRoute = AppFinanceiroIndexRouteImport.update({
   id: '/financeiro/',
   path: '/financeiro/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceiroRelatorioRoute = AppFinanceiroRelatorioRouteImport.update({
+  id: '/financeiro/relatorio',
+  path: '/financeiro/relatorio',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFormulariosAnamneseIndexRoute =
@@ -348,9 +360,11 @@ export interface FileRoutesByFullPath {
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
+  '/orcamento/$token': typeof OrcamentoTokenRoute
   '/contratos/$contractId': typeof AppContratosContractIdRoute
   '/contratos/novo': typeof AppContratosNovoRoute
   '/eventos/novo': typeof AppEventosNovoRoute
+  '/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
   '/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/pacientes/novo': typeof AppPacientesNovoRoute
@@ -398,10 +412,12 @@ export interface FileRoutesByTo {
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
+  '/orcamento/$token': typeof OrcamentoTokenRoute
   '/': typeof AppIndexRoute
   '/contratos/$contractId': typeof AppContratosContractIdRoute
   '/contratos/novo': typeof AppContratosNovoRoute
   '/eventos/novo': typeof AppEventosNovoRoute
+  '/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
   '/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/pacientes/novo': typeof AppPacientesNovoRoute
@@ -451,10 +467,12 @@ export interface FileRoutesById {
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
+  '/orcamento/$token': typeof OrcamentoTokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/contratos/$contractId': typeof AppContratosContractIdRoute
   '/_app/contratos/novo': typeof AppContratosNovoRoute
   '/_app/eventos/novo': typeof AppEventosNovoRoute
+  '/_app/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/_app/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
   '/_app/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/_app/pacientes/novo': typeof AppPacientesNovoRoute
@@ -505,9 +523,11 @@ export interface FileRouteTypes {
     | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
+    | '/orcamento/$token'
     | '/contratos/$contractId'
     | '/contratos/novo'
     | '/eventos/novo'
+    | '/financeiro/relatorio'
     | '/formularios-anamnese/$anamnesisId'
     | '/formularios-anamnese/nova'
     | '/pacientes/novo'
@@ -555,10 +575,12 @@ export interface FileRouteTypes {
     | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
+    | '/orcamento/$token'
     | '/'
     | '/contratos/$contractId'
     | '/contratos/novo'
     | '/eventos/novo'
+    | '/financeiro/relatorio'
     | '/formularios-anamnese/$anamnesisId'
     | '/formularios-anamnese/nova'
     | '/pacientes/novo'
@@ -607,10 +629,12 @@ export interface FileRouteTypes {
     | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
+    | '/orcamento/$token'
     | '/_app/'
     | '/_app/contratos/$contractId'
     | '/_app/contratos/novo'
     | '/_app/eventos/novo'
+    | '/_app/financeiro/relatorio'
     | '/_app/formularios-anamnese/$anamnesisId'
     | '/_app/formularios-anamnese/nova'
     | '/_app/pacientes/novo'
@@ -652,6 +676,7 @@ export interface RootRouteChildren {
   ConfirmarTokenRoute: typeof ConfirmarTokenRoute
   ConviteTokenRoute: typeof ConviteTokenRoute
   FormularioTokenRoute: typeof FormularioTokenRoute
+  OrcamentoTokenRoute: typeof OrcamentoTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -803,6 +828,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FormularioTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/orcamento/$token': {
+      id: '/orcamento/$token'
+      path: '/orcamento/$token'
+      fullPath: '/orcamento/$token'
+      preLoaderRoute: typeof OrcamentoTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/contratos/': {
       id: '/_app/contratos/'
       path: '/contratos'
@@ -843,6 +875,13 @@ declare module '@tanstack/react-router' {
       path: '/financeiro'
       fullPath: '/financeiro/'
       preLoaderRoute: typeof AppFinanceiroIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/financeiro/relatorio': {
+      id: '/_app/financeiro/relatorio'
+      path: '/financeiro/relatorio'
+      fullPath: '/financeiro/relatorio'
+      preLoaderRoute: typeof AppFinanceiroRelatorioRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/formularios-anamnese/': {
@@ -1050,6 +1089,7 @@ interface AppRouteChildren {
   AppContratosContractIdRoute: typeof AppContratosContractIdRoute
   AppContratosNovoRoute: typeof AppContratosNovoRoute
   AppEventosNovoRoute: typeof AppEventosNovoRoute
+  AppFinanceiroRelatorioRoute: typeof AppFinanceiroRelatorioRoute
   AppFormulariosAnamneseAnamnesisIdRoute: typeof AppFormulariosAnamneseAnamnesisIdRoute
   AppFormulariosAnamneseNovaRoute: typeof AppFormulariosAnamneseNovaRoute
   AppPacientesNovoRoute: typeof AppPacientesNovoRoute
@@ -1089,6 +1129,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppContratosContractIdRoute: AppContratosContractIdRoute,
   AppContratosNovoRoute: AppContratosNovoRoute,
   AppEventosNovoRoute: AppEventosNovoRoute,
+  AppFinanceiroRelatorioRoute: AppFinanceiroRelatorioRoute,
   AppFormulariosAnamneseAnamnesisIdRoute:
     AppFormulariosAnamneseAnamnesisIdRoute,
   AppFormulariosAnamneseNovaRoute: AppFormulariosAnamneseNovaRoute,
@@ -1136,6 +1177,7 @@ const rootRouteChildren: RootRouteChildren = {
   ConfirmarTokenRoute: ConfirmarTokenRoute,
   ConviteTokenRoute: ConviteTokenRoute,
   FormularioTokenRoute: FormularioTokenRoute,
+  OrcamentoTokenRoute: OrcamentoTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

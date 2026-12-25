@@ -1,0 +1,61 @@
+/* Vencimentos de uma cobrança: uma linha discreta, que abre o detalhe. */
+.schedule { min-width: 0; font-size: 14px; }
+.schedule p { margin: 0; color: #5b6862; line-height: 1.5; }
+.schedule-toggle { display: flex; min-height: 36px; max-width: 100%; align-items: center; gap: 6px; padding: 4px 0; border: 0; background: transparent; color: #40524a; font: inherit; line-height: 1.45; text-align: left; cursor: pointer; }
+.schedule-toggle:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.schedule-toggle:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+.schedule-toggle strong { font-weight: 600; }
+.schedule-toggle svg { flex: 0 0 auto; width: 16px; height: 16px; transition: transform 160ms ease-out; }
+.schedule-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.schedule-late { color: #8a5a00; font-weight: 600; }
+.schedule-detail { display: grid; gap: 10px; padding-top: 4px; }
+.schedule-detail ol { display: grid; max-width: 440px; margin: 0; padding: 0; list-style: none; }
+.schedule-detail li { display: grid; grid-template-columns: 82px 92px minmax(0, 1fr); gap: 10px; padding: 7px 0; font-variant-numeric: tabular-nums; }
+.schedule-detail li + li { border-top: 1px solid var(--line); }
+.schedule-detail li > :last-child { color: #5b6862; text-align: right; }
+.schedule-detail [data-status='overdue'] > :last-child { color: #8a5a00; font-weight: 600; }
+.schedule-detail :is([data-status='paid'], [data-status='void']) { color: #5b6862; }
+.schedule-actions { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.schedule-actions .text-button, .schedule-define { min-height: 36px; font-size: 14px; }
+.schedule-define { justify-self: start; }
+
+/* Diálogo de vencimentos. */
+.schedule-split { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: end; gap: 8px 10px; }
+.schedule-split > div { display: grid; min-width: 0; gap: 6px; }
+.schedule-split > p { grid-column: 1 / -1; margin: 0; font-size: 14px; }
+.schedule-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.schedule-rows li { display: grid; grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 10px; font-size: 14px; }
+.schedule-rows li > span:first-child { color: #5b6862; font-variant-numeric: tabular-nums; }
+.schedule-rows li:not(:has(input)) { min-height: 32px; color: #5b6862; }
+.schedule-rows li:not(:has(input)) > :last-child { padding-left: 12px; font-variant-numeric: tabular-nums; }
+.schedule-rows input { font-variant-numeric: tabular-nums; }
+/* Com muitas parcelas, a conta continua à vista enquanto a lista rola, rente à borda do diálogo (que tem 28 px de respiro). */
+.schedule-sum { position: sticky; bottom: -28px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; padding: 10px 12px; border-radius: 8px; background: #fbf1d9; color: #6b4a08; font-size: 14px; }
+.schedule-sum[data-ok] { background: #e8f2ed; color: #194d40; }
+.schedule-sum p { margin: 0; font-weight: 500; }
+.schedule-sum .text-button { min-height: 32px; font-size: 14px; }
+
+/* Financeiro > A receber. */
+.receivables { margin: 0; padding: 0; list-style: none; }
+.receivables > li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 16px; padding: 14px 0; }
+.receivables > li + li { border-top: 1px solid var(--line); }
+.receivables > li:last-child { padding-bottom: 0; }
+.receivables-who { display: grid; min-width: 0; justify-items: start; gap: 2px; overflow-wrap: anywhere; }
+.receivables-who a { color: inherit; font-size: 15px; font-weight: 600; line-height: 1.35; text-decoration: none; }
+.receivables-who a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.receivables-who a:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 4px; }
+.receivables-who :is(p, li) { margin: 0; color: #5b6862; font-size: 14px; line-height: 1.45; }
+.receivables-who ul { margin: 0; padding: 0; list-style: none; }
+.receivables-amount { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+@media (max-width: 639px) { .schedule-sum { bottom: -20px; } }
+@media (max-width: 560px) {
+  .schedule-split { grid-template-columns: 84px minmax(0, 1fr); }
+  .schedule-split > button { grid-column: 1 / -1; }
+  .schedule-rows li { grid-template-columns: 22px minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; }
+  .receivables > li { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+  .receivables > li > button { grid-column: 1 / -1; min-height: 44px; }
+  .schedule-toggle, .schedule-actions .text-button, .schedule-define { min-height: 44px; }
+  .schedule-split button, .schedule-split input, .schedule-rows :is(button, input) { height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .schedule-toggle svg { transition: none; } }

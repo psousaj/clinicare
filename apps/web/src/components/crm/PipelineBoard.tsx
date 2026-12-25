@@ -3,6 +3,7 @@ import { Clock, UserCheck } from 'lucide-react';
 import { useRef, useState, type DragEvent, type TouchEvent } from 'react';
 import { MoveMenu } from '@/components/crm/MoveMenu';
 import { currency } from '@/lib/format';
+import { quoteStates, stateOf } from '@/lib/quotes';
 import { closedPeriods, idleDays, idleLabel, isClosed, isStaleQuote, lostReasonLabels, nextId, originLabels, stageLabels, stages, type OpportunityMove } from '@/lib/opportunities';
 import type { OpportunityBoard, OpportunityCard, OpportunityStage } from '@/lib/schemas';
 import './crm.css';
@@ -160,6 +161,7 @@ function PipelineCard({ card, draggable, dragging, dropBefore, onDragStart, onDr
       <Link id={cardLinkId(card.id)} className="crm-card-name" to="/oportunidades" search={(previous) => ({ ...previous, oportunidade: card.id })} draggable={false} preload={false}>{card.name}</Link>
       {subject && <p className="crm-card-subject">{subject}</p>}
       {card.valueCents !== null && <p className="crm-card-value">{currency(card.valueCents)}</p>}
+      {card.quote && <p className="crm-card-quote" data-state={stateOf(card.quote)}>Orçamento {quoteStates[stateOf(card.quote)].label.toLowerCase()}</p>}
       <CardFoot card={card} />
       <MoveMenu id={cardMenuId(card.id)} onFocusLost={onFocusLost} className="crm-card-move" name={card.name} stage={card.stage} onStage={onStage} order={order} />
     </li>

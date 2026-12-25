@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AppointmentDialog, NewFollowupDialog, StandaloneAttendanceDialog } from '@/components/dialogs';
 import { EditPatientDialog } from '@/components/EditPatientDialog';
 import { PatientExport } from '@/components/PatientExport';
+import { QuoteDialog } from '@/components/quotes/QuoteDialog';
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { combosQuery, eventsQuery, patientsQuery, plansQuery, proceduresQuery } from '@/lib/queries';
@@ -38,6 +39,7 @@ function WriteDialogs({ patientId, patient, dialog, onDialog }: PatientDialogsPr
     <>
       <AppointmentDialog open={dialog === 'appointment'} patientId={patientId} patients={patients.data ?? []} followups={followups} procedures={procedures.data ?? []} onClose={close} />
       <EditPatientDialog open={dialog === 'edit'} onOpenChange={(open) => onDialog(open ? 'edit' : null)} patient={patient} />
+      {dialog === 'quote' && can('crm') && <QuoteDialog owner={{ patientId }} person={{ name: patient.fullName, phone: patient.phone }} start={{ kind: 'form', from: null, draftId: null }} onClose={close} />}
       {canSeeClinical && <>
         <RegisterAttendanceDialog open={dialog === 'register' && !onlyStandalone} patientId={patientId} followups={query} sessions={sessions} waiting={waiting} onStandalone={() => onDialog('standalone')} onClose={close} />
         <StandaloneAttendanceDialog open={dialog === 'standalone' || (dialog === 'register' && onlyStandalone)} patientId={patientId} procedures={procedures.data ?? []} onClose={close} />

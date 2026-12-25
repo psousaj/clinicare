@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronsUpDown, CircleCheckBig, Search, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,8 +18,9 @@ import { ApiError } from '@/lib/api';
 import { paymentMethods } from '@/lib/finance';
 import { parseReais } from '@/lib/money';
 import { followupBalance, isStandaloneCharge } from '@/lib/payments';
+import { suggestedAmount } from '@/lib/receivables';
 import { usePermissions } from '@/lib/permissions';
-import { followupsQuery, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment, type PaymentInput } from '@/lib/queries';
+import { followupsQuery, isScheduleConflict, PROFESSIONAL_PROFILE_REQUIRED, useConfirmAppointment, useConfirmationPayment, useCreateAppointment, useCreateFollowup, useCreatePayment, useDeleteAppointment, useUpdateAppointment, type PaymentInput } from '@/lib/queries';
 import type { Appointment, EventOffer, Followup, Combo, Patient, Plan, Procedure } from '@/lib/schemas';
 import { currency, dateTime, offerLabel, statusLabel, statusTone } from '@/lib/format';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
@@ -43,12 +44,17 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
   const navigate = useNavigate(), queryClient = useQueryClient();
   const followupsLookup = useQuery(followupsQuery);
   const create = useCreateAppointment(), update = useUpdateAppointment(), remove = useDeleteAppointment(), confirm = useConfirmAppointment();
-  const createPayment = useCreatePayment();
+  const createPayment = useCreatePayment(), paid = useConfirmationPayment(appointment?.id);
   const [date, setDate] = useState<string>(), [start, setStart] = useState<string>(), [end, setEnd] = useState<string>();
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   const [paymentStep, setPaymentStep] = useState(false), [paymentAmount, setPaymentAmount] = useState(''), [paymentMethod, setPaymentMethod] = useState<PaymentInput['method']>('pix');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [professionalId, setProfessionalId] = useState('');
+  /** Horário ocupado (409). `retry` reenvia o que foi recusado, agora como encaixe; sem ele, a recusa veio da confirmação. */
+  const [conflict, setConflict] = useState<{ message: string; retry?: () => Promise<unknown> } | null>(null);
+  // O aviso é do horário recusado: mudar o que será enviado o tira da tela.
+  const clearConflict = useCallback(() => setConflict(null), []);
+  useEffect(clearConflict, [clearConflict, date, start, end, professionalId]);
   const linkedFollowupIds = appointment?.items.flatMap((item) => item.followupId ? [item.followupId] : []) ?? [];
   const eventFollowupLookupUnresolved = linkedFollowupIds.length > 0 && (
     !followupsLookup.isSuccess
@@ -63,7 +69,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
   const locked = appointmentFrozen || confirmed;
   const professionalChanged = !!appointment && professionalId !== (appointment.professionalUserId ?? '');
   useEffect(() => {
-    setConfirmDelete(false);
+    setConfirmDelete(false); setConflict(null);
     setProfessionalId(appointment?.professionalUserId ?? '');
     setPaymentStep(false); setPaymentAmount('');
     if (!appointment) { setDate(undefined); setStart(undefined); setEnd(undefined); setSelectedItemIds([]); return; }
@@ -75,19 +81,29 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
     : selection ? `${new Date(selection.start).toLocaleString('pt-BR')} – ${new Date(selection.end).toLocaleTimeString('pt-BR')}` : 'Escolha o paciente, o horário e o que será realizado na sessão.';
   const selectedFollowupIds = appointment ? [...new Set(appointment.items.filter((item) => selectedItemIds.includes(item.id) && item.followupId).map((item) => item.followupId!))] : [];
   const unpaidFollowups = selectedFollowupIds.map((id) => followups.find((followup) => followup.id === id)).filter((followup): followup is Followup => !!followup).map((followup) => ({ followup, due: followupBalance(followup)?.due ?? 0 })).filter(({ due }) => due > 0);
-  const confirmSelected = async () => {
+  const sendOrOfferFitIn = (send: (fitIn?: true) => Promise<unknown>) => {
+    setConflict(null);
+    return send().catch((error: unknown) => {
+      if (isScheduleConflict(error)) setConflict({ message: error.message, retry: () => send(true) });
+      throw error;
+    });
+  };
+  const confirmSelected = async (fitIn?: true) => {
     if (!appointment) return;
     if (appointmentFrozen) throw new Error('Agendamento congelado: confirmação exige Pró.');
+    // O pagamento entrou numa tentativa anterior e só a confirmação falhou: não cobra de novo.
+    const paying = paymentStep && !paid;
     const parsedAmount = Number(paymentAmount.replace(',', '.'));
-    if (paymentStep && paymentAmount.trim() && (!Number.isFinite(parsedAmount) || parsedAmount < 0)) throw new Error('Informe um valor válido ou deixe zero para registrar depois.');
+    if (paying && paymentAmount.trim() && (!Number.isFinite(parsedAmount) || parsedAmount < 0)) throw new Error('Informe um valor válido ou deixe zero para registrar depois.');
     const amountCents = Math.round(parsedAmount * 100);
-    if (paymentStep && amountCents > 0) {
+    // Quem atende precisa estar gravado antes: é o profissional do agendamento que fica no atendimento. E antes do
+    // pagamento: a agenda dele pode estar ocupada, e tentar de novo não pode cobrar duas vezes.
+    if (professionalChanged) await update.mutateAsync({ id: appointment.id, professionalUserId: professionalId || null, fitIn });
+    if (paying && amountCents > 0) {
       const target = unpaidFollowups[0];
       if (!target || amountCents > target.due) throw new Error('O valor não pode exceder o saldo do acompanhamento.');
-      await createPayment.mutateAsync({ followupId: target.followup.id, amountCents, method: paymentMethod });
+      await createPayment.mutateAsync({ followupId: target.followup.id, amountCents, method: paymentMethod, appointmentId: appointment.id });
     }
-    // Quem atende precisa estar gravado antes: é o profissional do agendamento que fica no atendimento.
-    if (professionalChanged) await update.mutateAsync({ id: appointment.id, professionalUserId: professionalId || null });
     const cached = () => queryClient.getQueryData(followupsQuery.queryKey);
     const before = cached();
     await confirm.mutateAsync({ id: appointment.id, selectedItemIds });
@@ -98,6 +114,16 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
     if (due > 0) toast(`Falta receber ${currency(due)}${patientName ? ` de ${patientName}` : ''} pelo atendimento avulso.`, { duration: 15_000, action: { label: 'Cobrar', onClick: () => void navigate({ to: '/financeiro', search: { q: patientName, filter: 'pending' } }) } });
     onClose();
   };
+  const confirmAttendance = (fitIn?: true) => {
+    setConflict(null);
+    confirmSelected(fitIn).catch((error: Error) => { if (isScheduleConflict(error)) setConflict({ message: error.message }); else toast.error(error.message, { id: error.message }); });
+  };
+  const fitIn = () => {
+    if (!conflict?.retry) return confirmAttendance(true);
+    // Outra falha já foi avisada pelo hook; o aviso do horário continua, com o digitado.
+    conflict.retry().then(onClose, () => undefined);
+  };
+  const saving = create.isPending || update.isPending || confirm.isPending || createPayment.isPending;
   const actions = appointment && !locked ? (
     confirmDelete ? <><Button type="button" variant="outline" onClick={() => setConfirmDelete(false)}>Manter</Button><Button type="button" variant="destructive" disabled={remove.isPending} onClick={() => remove.mutateAsync(appointment.id).then(onClose)}>Confirmar exclusão</Button></>
       : <Button type="button" variant="destructive" onClick={() => setConfirmDelete(true)}>Excluir agendamento</Button>
@@ -119,7 +145,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
           if (!date || !start || !end) throw new Error('Informe a data e os horários de início e fim.');
           const startsAt = new Date(`${date}T${start}`).toISOString(), endsAt = new Date(`${date}T${end}`).toISOString();
           if (new Date(endsAt) <= new Date(startsAt)) throw new Error('O horário final deve ser depois do início.');
-          return update.mutateAsync({ id: appointment.id, startsAt, endsAt, ...(professionalChanged && { professionalUserId: professionalId || null }) });
+          return sendOrOfferFitIn((fitIn) => update.mutateAsync({ id: appointment.id, startsAt, endsAt, ...(professionalChanged && { professionalUserId: professionalId || null }), fitIn }));
         }
         const { patientId: patient } = parseForm(appointmentForm, form);
         const items = JSON.parse(String(form.get('items') ?? '[]')) as PlannedItem[];
@@ -132,7 +158,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
         }
         if (new Date(endsAt!) <= new Date(startsAt!)) throw new Error('O horário final deve ser depois do início.');
         if (!items.length) throw new Error('Escolha ao menos um procedimento para a sessão.');
-        return create.mutateAsync({ patientId: patient, items, startsAt: new Date(startsAt!).toISOString(), endsAt: new Date(endsAt!).toISOString(), status: 'planned', ...(professionalId && { professionalUserId: professionalId }) });
+        return sendOrOfferFitIn((fitIn) => create.mutateAsync({ patientId: patient, items, startsAt: new Date(startsAt!).toISOString(), endsAt: new Date(endsAt!).toISOString(), status: 'planned', ...(professionalId && { professionalUserId: professionalId }), fitIn }));
       }}
     >
       {appointment ? (
@@ -141,6 +167,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
           {confirmed && <p role="status" className="m-0 rounded-lg border border-border bg-muted p-3 text-sm">O atendimento já foi confirmado. Horário, procedimentos e quem atende não podem mais ser alterados.</p>}
           <div role="group" aria-label="Situação do agendamento" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <StatusBadge tone={statusTone(appointment.status)} icon={confirmed ? <CircleCheckBig className="size-3" aria-hidden="true" /> : undefined}>{statusLabel(appointment.status)}</StatusBadge>
+            {appointment.fitIn && <StatusBadge tone="neutral">Encaixe</StatusBadge>}
             {appointment.patientConfirmedAt && <><StatusBadge tone="neutral" icon={<UserCheck className="size-3" aria-hidden="true" />}>Confirmado pelo paciente</StatusBadge> <span>em {dateTime(appointment.patientConfirmedAt)}</span></>}
           </div>
           <Field label="Paciente"><div className="flex h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm">{patients.find((patient) => patient.id === appointment.patientId)?.fullName ?? 'Paciente'}</div></Field>
@@ -153,23 +180,33 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
             <Field label="Fim"><TimePicker value={end} onChange={setEnd} /></Field>
           </fieldset>
           <div className="rounded-lg border border-border p-3"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Procedimentos agendados</div><ul className="m-0 grid gap-1 text-sm">{appointment.items.map((item) => <li key={item.id} className="flex items-center gap-2">{canConfirm && <Checkbox checked={selectedItemIds.includes(item.id)} onCheckedChange={(checked) => setSelectedItemIds((current) => checked === true ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))} disabled={locked || item.confirmationStatus === 'confirmed'} aria-label={`Selecionar ${item.procedureName}`} />} <span>{item.procedureName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</span> <StatusBadge tone={item.followupItemId ? 'neutral' : 'warning'}>{item.followupItemId ? 'Abate o plano' : 'Avulso'}</StatusBadge></li>)}</ul>
-            {canConfirm && !locked && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">Pagamento do acompanhamento pendente</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><PaymentMethodOptions /></NativeSelect></Field></div></div>}
+            {canConfirm && !locked && paid && <p role="status" className="m-0 mt-3 rounded-lg border border-solid border-[#bfdccf] bg-[#e8f2ed] p-3 text-sm text-[#124132]"><strong>O pagamento de {currency(paid)} já foi registrado.</strong> Falta só confirmar o atendimento. Para receber outro valor, use o Financeiro.</p>}
+            {canConfirm && !locked && !paid && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">Pagamento do acompanhamento pendente</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><PaymentMethodOptions /></NativeSelect></Field></div></div>}
             {canConfirm && !locked && appointment.items.some((item) => !item.followupItemId && selectedItemIds.includes(item.id)) && <p className="m-0 mt-3 text-xs text-muted-foreground">Ao confirmar, cada avulso gera uma cobrança com o preço do procedimento.</p>}
             {!canConfirm && !locked && <p className="m-0 mt-3 text-xs text-muted-foreground">A confirmação do atendimento é feita por quem atende. Você pode remarcar, trocar quem atende ou excluir o agendamento.</p>}
-            {canConfirm && !locked && <div className="mt-3 flex flex-wrap gap-2">{unpaidFollowups.length > 0 && !paymentStep ? <Button type="button" disabled={appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => setPaymentStep(true)}>Continuar para pagamento</Button> : <Button type="button" disabled={confirm.isPending || createPayment.isPending || appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => void confirmSelected().catch((error: Error) => toast.error(error.message))}>{paymentStep ? 'Registrar e confirmar atendimento' : 'Confirmar atendimento'}</Button>}{paymentStep && <Button type="button" variant="outline" onClick={() => { setPaymentAmount(''); setPaymentStep(false); }}>Voltar</Button>}</div>}</div>
+            {canConfirm && !locked && <div className="mt-3 flex flex-wrap gap-2">{!paid && unpaidFollowups.length > 0 && !paymentStep ? <Button type="button" disabled={appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => setPaymentStep(true)}>Continuar para pagamento</Button> : <Button type="button" disabled={saving || appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => confirmAttendance()}>{paymentStep && !paid ? 'Registrar e confirmar atendimento' : 'Confirmar atendimento'}</Button>}{paymentStep && !paid && <Button type="button" variant="outline" onClick={() => { setPaymentAmount(''); setPaymentStep(false); }}>Voltar</Button>}</div>}</div>
         </>
       ) : (
         <>
-          <AppointmentFields selection={selection} lockedPatientId={patientId} patients={patients} followups={followups} procedures={procedures} />
+          <AppointmentFields selection={selection} lockedPatientId={patientId} patients={patients} followups={followups} procedures={procedures} onEdit={clearConflict} />
           <ProfessionalSelect value={professionalId} onChange={setProfessionalId} />
         </>
+      )}
+      {conflict && (
+        <div ref={showInView} role="alert" className="grid justify-items-start gap-3 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="m-0"><strong>{conflict.message}</strong> Nada foi salvo. Escolha outro horário ou outro profissional, ou marque mesmo assim, como encaixe.</p>
+          <Button type="button" variant="outline" disabled={saving} onClick={fitIn}>{conflict.retry ? 'Marcar como encaixe' : 'Marcar como encaixe e confirmar'}</Button>
+        </div>
       )}
     </FormDialog>
   );
 }
 
+/** Num diálogo comprido, o aviso pode nascer fora da vista. */
+const showInView = (element: HTMLElement | null) => element?.scrollIntoView?.({ block: 'nearest' });
+
 // Monta a sessão: procedimentos avulsos e sessões dos acompanhamentos do paciente, limitados pelos minutos do horário.
-function AppointmentFields({ selection, lockedPatientId, patients, followups, procedures }: { selection?: Selection | null; lockedPatientId?: string; patients: Patient[]; followups: Followup[]; procedures: Procedure[] }) {
+function AppointmentFields({ selection, lockedPatientId, patients, followups, procedures, onEdit }: { selection?: Selection | null; lockedPatientId?: string; patients: Patient[]; followups: Followup[]; procedures: Procedure[]; onEdit: () => void }) {
   const { has } = useEntitlements();
   // A API exige `appointments.followup_sessions` para sessões de acompanhamento e `events` para as de evento.
   const canUsePremiumFollowups = has('appointments.followup_sessions');
@@ -179,13 +216,14 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
   const [patientPickerOpen, setPatientPickerOpen] = useState(false), [patientQuery, setPatientQuery] = useState('');
   const [date, setDate] = useState<string>(), [start, setStart] = useState<string>(), [end, setEnd] = useState<string>();
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  useEffect(onEdit, [onEdit, patientId, date, start, end, quantities]);
   const capacity = selection ? minutesBetween(selection.start, selection.end) : date && start && end ? minutesBetween(`${date}T${start}`, `${date}T${end}`) : 0;
   const minutesOf = (procedureId?: string | null) => procedures.find((procedure) => procedure.id === procedureId)?.durationMinutes ?? 60;
   const minutesOfItem = (item: { procedureId?: string | null; durationMinutes?: number | null }) => item.durationMinutes ?? minutesOf(item.procedureId);
   const patientFollowups = followups.filter((followup) =>
     followup.patientId === patientId &&
     ((followup.offerType === 'event' && canUseEventFollowups) ||
-      ((followup.offerType === 'combo' || followup.offerType === 'plan') && canUsePremiumFollowups) ||
+      ((followup.offerType === 'combo' || followup.offerType === 'plan' || followup.offerType === 'quote') && canUsePremiumFollowups) ||
       followup.offerType === 'procedure'));
   const blockedStandalone = new Set(patientFollowups.filter((followup) => followup.offerType === 'procedure' && followup.blocked).flatMap((followup) => followup.items.map((item) => item.procedureId)));
   const mine = patientFollowups.filter((followup) => followup.offerType !== 'procedure').map((followup) => ({ ...followup, items: followup.items.filter((item) => !item.cancelledAt && item.sessionsPerformed < item.sessionsTotal) })).filter((followup) => followup.items.length > 0);
@@ -405,7 +443,8 @@ export function PaymentDialog({ followup, onClose }: { followup: Followup | null
 function PaymentForm({ followup, onClose }: { followup: Followup; onClose: () => void }) {
   const create = useCreatePayment();
   const { received, due } = followupBalance(followup) ?? { received: 0, due: 0 };
-  const [amount, setAmount] = useState((due / 100).toFixed(2)), [method, setMethod] = useState<PaymentInput['method']>('pix');
+  const [suggestion] = useState(() => suggestedAmount(followup));
+  const [amount, setAmount] = useState((suggestion.cents / 100).toFixed(2)), [method, setMethod] = useState<PaymentInput['method']>('pix');
   // O valor entregue só serve para a conta do troco: nunca é enviado.
   const [handed, setHanded] = useState('');
   const hint = useId();
@@ -425,10 +464,11 @@ function PaymentForm({ followup, onClose }: { followup: Followup; onClose: () =>
       }}
     >
       <Field label="Valor recebido R$" name="amount" type="number" step="0.01" min="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required />
+      {suggestion.reason !== 'all' && <p className="m-0 -mt-3 text-sm text-[#5b6862]">Começa com {suggestion.reason === 'overdue' ? 'o que está em atraso' : 'a próxima parcela'}. Mude se o paciente pagar outro valor.</p>}
       <Field label="Forma de pagamento">
         <NativeSelect name="method" value={method} onChange={(event) => setMethod(event.target.value as typeof method)}><PaymentMethodOptions /></NativeSelect>
       </Field>
-      {method === 'credit_card' && <Field label="Parcelas" name="installments" type="number" min="1" defaultValue="1" />}
+      {method === 'credit_card' && <Field label="Parcelas no cartão" name="installments" type="number" min="1" defaultValue="1" />}
       {method === 'cash' && (
         <div className="grid gap-2">
           <Field label="Valor entregue R$" inputMode="decimal" autoComplete="off" placeholder="Ex.: 200,00" value={handed} onChange={(event) => setHanded(event.target.value)} aria-invalid={typed && (change === null || change < 0)} aria-describedby={hint} />

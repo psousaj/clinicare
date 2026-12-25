@@ -38,7 +38,7 @@ export function FinanceTab({ patientId, readOnly }: PatientTabProps) {
       )}
       {contracted.length > 0 && (
         <section className="panel" aria-labelledby="ficha-contratado">
-          <div className="panel-header"><h2 id="ficha-contratado">Combos, planos e eventos</h2></div>
+          <div className="panel-header"><h2 id="ficha-contratado">Acompanhamentos</h2></div>
           <StandaloneCharges charges={contracted} readOnly={readOnly} noun={['acompanhamento', 'acompanhamentos']} />
         </section>
       )}

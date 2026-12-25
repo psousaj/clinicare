@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowLeft, CalendarPlus, ChartNoAxesCombined, ClipboardPlus, Download, MoreHorizontal, NotebookPen, Pencil, Sparkles } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, ChartNoAxesCombined, ClipboardPlus, Download, FileText, MoreHorizontal, NotebookPen, Pencil, Sparkles } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
@@ -83,6 +83,7 @@ function MoreActions({ patientId, disabled, archived, openDialog }: { patientId:
                 : can('clinic.manage') && <DropdownMenuItem asChild><Link className="text-inherit no-underline" to="/planos-saas"><ChartNoAxesCombined aria-hidden="true" /> Relacionamento · Pró</Link></DropdownMenuItem>}
           {!archived && <DropdownMenuSeparator />}
         </>}
+        {can('crm') && !archived && <DropdownMenuItem onSelect={() => openDialog('quote')}><FileText aria-hidden="true" /> Novo orçamento</DropdownMenuItem>}
         {!archived && <DropdownMenuItem onSelect={() => openDialog('edit')}><Pencil aria-hidden="true" /> Editar paciente</DropdownMenuItem>}
         {can('patients.export') && <DropdownMenuItem onSelect={() => openDialog('export')}><Download aria-hidden="true" /> Exportar dados (LGPD)</DropdownMenuItem>}
       </DropdownMenuContent>

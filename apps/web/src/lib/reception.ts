@@ -12,6 +12,7 @@ const queueItemSchema = z.looseObject({
   professional: z.looseObject({ userId: z.string(), name: z.string() }).nullable(),
   status: z.string(),
   arrivedAt: z.string().nullable(),
+  fitIn: z.boolean().optional(),
   // Ausentes para quem não tem `payments`: nunca trate como "nada a receber".
   openBalanceCents: z.number().optional(),
   chargeOnAttendance: z.boolean().optional(),

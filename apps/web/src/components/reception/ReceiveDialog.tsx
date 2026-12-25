@@ -6,6 +6,7 @@ import { QueryError } from '@/components/QueryState';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { currency } from '@/lib/format';
 import { patientChargesQuery } from '@/lib/reception';
+import '@/components/reception/reception.css';
 
 /** As cobranças em aberto de um paciente, para receber uma por vez. */
 export function ReceiveDialog({ patient, onClose }: { patient: { id: string; name: string }; onClose: () => void }) {

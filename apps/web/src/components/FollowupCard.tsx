@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { ChevronDown, Lock, QrCode } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ContractRow, ContractSignatureHistory } from '@/components/ContractSignatureHistory';
+import { ChargeSchedule } from '@/components/finance/ChargeSchedule';
 import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,7 @@ import { usePermissions } from '@/lib/permissions';
 import { useCancelFollowup, useCancelFollowupItem } from '@/lib/queries';
 import type { Followup } from '@/lib/schemas';
 
-const offerLabel = { procedure: 'Avulso', combo: 'Combo', plan: 'Plano', event: 'Evento' } as const;
+const offerLabel = { procedure: 'Avulso', combo: 'Combo', plan: 'Plano', event: 'Evento', quote: 'Orçamento' } as const;
 
 // Acompanhamento do paciente: cabeçalho com estado, itens com progresso,
 // contratos exigidos e uma seção de ações fácil de achar.
@@ -189,6 +190,7 @@ export function FollowupCard({ followup, patientId, readOnly = false, startExpan
           {canChargePix && !readOnly && <Button type="button" size="sm" variant="outline" onClick={() => setCharging(true)}><QrCode aria-hidden="true" /> Cobrar no Pix</Button>}
         </div>
       )}
+      <ChargeSchedule followup={followup} readOnly={readOnly} />
       {charging && <PixChargeDialog followup={followup} onClose={() => setCharging(false)} />}
       {canAct && open && (
         <footer className="followup-actions followup-actions--end" aria-label={`Ações de ${followup.offerName}`}>

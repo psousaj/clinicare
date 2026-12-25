@@ -1,4 +1,5 @@
 import '@/components/patient/patient.css';
+import type { ClinicIdentification } from '@clinicare/config/legal';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { z } from 'zod';
@@ -13,8 +14,8 @@ import { formatCpf } from '@/lib/fieldKinds';
 import { civil, clinicToday, count } from '@/lib/finance';
 import { dateAndTime, shortDate } from '@/lib/format';
 import { usePermissions } from '@/lib/permissions';
-import { clinicProfileQuery } from '@/lib/queries';
-import type { ClinicProfile, Patient } from '@/lib/schemas';
+import { clinicIdentificationQuery } from '@/lib/queries';
+import type { Patient } from '@/lib/schemas';
 
 const day = z.iso.date().optional().catch(undefined);
 export const Route = createFileRoute('/_app/pacientes/$patientId/prontuario')({
@@ -28,18 +29,19 @@ function ClinicalNotesPrint() {
   const { patientId } = Route.useParams();
   const { de, ate } = Route.useSearch();
   const navigate = Route.useNavigate();
-  const canManage = usePermissions().can('clinic.manage');
+  const { can, account } = usePermissions(), tenantId = account.data?.tenant.id;
   const { query: record, patient } = usePatientRecord(patientId);
   const query = useQuery(clinicalNotesQuery(patientId));
-  // CNPJ, endereço e telefone a API só entrega a quem administra a clínica; para os demais, a folha sai com nome e logo.
-  const profile = useQuery({ ...clinicProfileQuery, enabled: canManage });
+  // A identificação pública, e não o cadastro da clínica, que a API só entrega a quem administra: a folha sai igual para todos.
+  const clinic = useQuery({ ...clinicIdentificationQuery(tenantId ?? ''), enabled: !!tenantId });
   // O número é o da lista inteira: não muda com o período, e a retificada aponta para o da nova.
   const numbered = (query.data ?? []).map((note, index) => ({ note, number: index + 1 }));
   const inverted = !!de && !!ate && de > ate;
   const shown = numbered.filter(({ note }) => { const date = clinicToday(new Date(note.occurredAt)); return (!de || date >= de) && (!ate || date <= ate); });
-  const ready = !!patient && query.isSuccess && shown.length > 0 && !(canManage && profile.isPending);
+  const ready = !!patient && query.isSuccess && shown.length > 0 && !clinic.isPending;
   const setPeriod = (period: { de?: string; ate?: string }) => { void navigate({ search: (current) => ({ ...current, ...period }), replace: true }); };
-  const missing = profile.data ? missingClinicData(profile.data) : [];
+  const { cnpj = null, address = null, phone = null } = clinic.data ?? {};
+  const missing = clinic.data ? missingClinicData({ cnpj, address, phone }) : [];
   return (
     <PrintPage
       margin="14mm" title={patient && `Evolução clínica ${patient.fullName}`} back={{ to: '/pacientes/$patientId', search: { aba: 'prontuario' } }} backLabel="Voltar ao prontuário" ready={ready}
@@ -50,15 +52,15 @@ function ClinicalNotesPrint() {
             <Field label="Até" type="date" max={clinicToday()} value={ate ?? ''} onChange={(event) => setPeriod({ ate: event.target.value || undefined })} className="min-w-0 flex-[0_1_11rem]" />
             {(de || ate) && <button type="button" className="text-button min-h-9" onClick={() => setPeriod({ de: undefined, ate: undefined })}>Todo o período</button>}
           </div>
-          {missing.length > 0 && <p role="status" className="m-0 text-sm text-[#5b6862]">A folha vai sair sem {new Intl.ListFormat('pt-BR').format(missing)} da clínica. <Link to="/configuracoes" search={{ tab: 'clinic' }} className="underline">Completar os dados</Link></p>}
-          {profile.isError && <p role="alert" className="m-0 text-sm text-destructive">Os dados da clínica não carregaram: a folha vai sair só com o nome. <button type="button" className="text-button inline-flex" onClick={() => void profile.refetch()}>Tentar novamente</button></p>}
+          {missing.length > 0 && <p role="status" className="m-0 text-sm text-[#5b6862]">A folha vai sair sem {new Intl.ListFormat('pt-BR').format(missing)} da clínica. {can('clinic.manage') ? <Link to="/configuracoes" search={{ tab: 'clinic' }} className="underline">Completar os dados</Link> : 'Um administrador pode completar em Configurações.'}</p>}
+          {clinic.isError && <p role="alert" className="m-0 text-sm text-destructive">Os dados da clínica não carregaram: a folha vai sair só com o nome. <button type="button" className="text-button inline-flex" onClick={() => void clinic.refetch()}>Tentar novamente</button></p>}
         </>
       )}
     >
       {(record.isPending || query.isPending) && <p role="status" className="m-0 text-sm text-[#5b6862]">Montando a folha…</p>}
       {(record.isError || query.isError) && <section className="panel"><QueryError query={record.isError ? record : query} /></section>}
       {query.isSuccess && shown.length === 0 && <section role="status" className="panel"><p className="m-0 text-sm text-[#5b6862]">{inverted ? 'A data inicial vem depois da final.' : numbered.length === 0 ? 'Nenhuma evolução registrada para este paciente.' : 'Nenhuma evolução neste período.'}</p></section>}
-      {patient && query.isSuccess && shown.length > 0 && <Sheet patient={patient} clinic={profile.data} notes={shown} numberOf={new Map(numbered.map(({ note, number }) => [note.id, number]))} period={{ de, ate }} />}
+      {patient && query.isSuccess && shown.length > 0 && <Sheet patient={patient} clinic={clinic.data} notes={shown} numberOf={new Map(numbered.map(({ note, number }) => [note.id, number]))} period={{ de, ate }} />}
     </PrintPage>
   );
 }
@@ -73,7 +75,7 @@ function periodText({ de, ate }: { de?: string; ate?: string }, notes: Numbered[
   return `${first === last ? first : `${first} a ${last}`}${de || ate ? '' : ' (todas as evoluções)'}`;
 }
 
-function Sheet({ patient, clinic, notes, numberOf, period }: { patient: Patient; clinic?: ClinicProfile; notes: Numbered[]; numberOf: ReadonlyMap<string, number>; period: { de?: string; ate?: string } }) {
+function Sheet({ patient, clinic, notes, numberOf, period }: { patient: Patient; clinic?: ClinicIdentification; notes: Numbered[]; numberOf: ReadonlyMap<string, number>; period: { de?: string; ate?: string } }) {
   const { account } = usePermissions(), tenant = account.data?.tenant;
   const data: Array<[string, string]> = [['Paciente', patient.fullName]];
   if (patient.birthDate) data.push(['Nascimento', civil(patient.birthDate.slice(0, 10))]);

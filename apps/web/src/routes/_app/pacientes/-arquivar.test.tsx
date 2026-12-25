@@ -29,9 +29,10 @@ function open(path: string, role: ClinicRole = 'admin', routes: Routes = {}) {
     'GET /api/patients/p1/history': () => ({ patient: marina, events: [], pending: [] }),
     'GET /api/patients/p2/history': () => ({ patient: ana, events, pending: [] }),
     'GET /api/patients/p1/removal': () => removal(),
+    'GET /api/patients/p2/removal': () => removal({ archived: true, action: 'unarchive', records: { attendances: 1, followups: 2 } }),
     'GET /api/attendances/a1': () => attendance,
     ...routes,
-  }, role === 'admin' ? [] : [/\/(removal|archive|unarchive)$/]);
+  }, role === 'admin' ? [] : [/\/(removal|archive|unarchive|erase)$/]);
   calls = session.calls;
   return { ...session, user: userEvent.setup(), router: renderAt(path) };
 }
@@ -82,7 +83,7 @@ describe('arquivar pelo Cadastro', () => {
     const { calls, refused } = open('/pacientes/p1?aba=cadastro', role, { 'GET /api/patients/p1': () => marina });
     expect(await screen.findByRole('heading', { name: 'Dados cadastrais' })).toBeInTheDocument();
     await settled();
-    expect(screen.queryByText('Arquivar paciente')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Arquivar paciente|apagar/i)).not.toBeInTheDocument();
     expect(calls.some(({ url }) => url.includes('removal'))).toBe(false);
     expect(refused).toEqual([]);
   });
@@ -102,14 +103,13 @@ describe('arquivar pelo Cadastro', () => {
     expect(area.queryByRole('button', { name: 'Arquivar paciente' })).not.toBeInTheDocument();
   });
 
-  it('com saldo, diz o valor e só então aceita; "Apagar" não é oferecido nem sem registros', async () => {
-    const { user, called } = open('/pacientes/p1?aba=cadastro', 'admin', { 'GET /api/patients/p1/removal': () => removal({ action: 'erase', openBalanceCents: 35000, anamnesisLinks: 2 }), 'POST /api/patients/p1/archive': () => ({ ...marina, active: false }) });
+  it('com saldo, diz o valor e só então aceita', async () => {
+    const { user, called } = open('/pacientes/p1?aba=cadastro', 'admin', { 'GET /api/patients/p1/removal': () => removal({ openBalanceCents: 35000, anamnesisLinks: 2 }), 'POST /api/patients/p1/archive': () => ({ ...marina, active: false }) });
     await user.click(await (await section()).findByRole('button', { name: 'Arquivar paciente' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Arquivar Marina Alves?' }));
     expect(await dialog.findByText(/Falta receber R\$\s350,00/)).toBeInTheDocument();
     expect(dialog.getByText(/sai do a receber/, { selector: 'p[role=status]' })).toBeInTheDocument();
     expect(dialog.getByText(/2 links de anamnese sem resposta deixam de funcionar/)).toBeInTheDocument();
-    expect(screen.queryByText(/apagar/i)).not.toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Arquivar com saldo em aberto' }));
     await waitFor(() => expect(called('POST', '/api/patients/p1/archive')[0]!.body).toEqual({ acceptOpenBalance: true }));
   });
@@ -129,6 +129,87 @@ describe('arquivar pelo Cadastro', () => {
     expect(await within(dialog).findByRole('link', { name: 'Plano novo' })).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /Arquivar/ })).not.toBeInTheDocument();
     expect(called('POST', '/api/patients/p1/archive').map(({ body }) => body)).toEqual([{ acceptOpenBalance: false }, { acceptOpenBalance: true }]);
+  });
+});
+
+describe('apagar', () => {
+  const removes = { consents: 1, appointmentConfirmations: 0, appointmentItems: 3, recoveryActions: 0, quotes: 2, opportunityEvents: 4, opportunities: 1, appointments: 2, anamneses: 1, pendingOperations: 0 };
+  const erasable = { action: 'erase', removes, pending: [{ type: 'appointment', id: 'g1', startsAt: '2099-01-10T15:00:00Z' }] };
+  const start = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(await screen.findByRole('button', { name: 'Apagar cadastro' }));
+    return within(await screen.findByRole('dialog', { name: /Apagar .+ de vez\?/ }));
+  };
+  const confirm = async (user: ReturnType<typeof userEvent.setup>, dialog: ReturnType<typeof within>, name: string) => {
+    const field = dialog.getByLabelText('Para confirmar, digite o nome completo');
+    await user.clear(field);
+    await user.type(field, name);
+    await user.click(dialog.getByRole('button', { name: 'Apagar de vez' }));
+  };
+
+  it('diz o que some junto, confere o nome e, depois de apagar, relê a lista sem pedir de novo o que não existe', async () => {
+    let erased = false;
+    const { user, called, calls, router } = open('/pacientes/p1?aba=cadastro', 'admin', {
+      'GET /api/patients/p1/removal': () => removal(erasable), 'GET /api/patients': () => erased ? [] : [marina],
+      'POST /api/patients/p1/erase': () => { erased = true; return { erased: true, removed: removes }; },
+    });
+    const dialog = await start(user);
+    expect(dialog.getByText(/não tem volta/)).toBeInTheDocument();
+    expect(within(dialog.getByRole('list', { name: 'Some junto:' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['2 agendamentos', '1 anamnese sem resposta', '1 oportunidade, com o histórico dela', '2 orçamentos não aceitos', '1 aceite de privacidade']);
+    const field = dialog.getByLabelText('Para confirmar, digite o nome completo');
+    await user.click(dialog.getByRole('button', { name: 'Apagar de vez' }));
+    expect(field).toHaveAccessibleDescription(/Digite o nome completo do paciente\./);
+    await confirm(user, dialog, 'Marina Álves');
+    expect(field).toHaveAccessibleDescription(/O nome não confere/);
+    expect(called('POST', '/api/patients/p1/erase')).toHaveLength(0);
+    await confirm(user, dialog, '  marina   ALVES ');
+    expect(await screen.findByText('Cadastro apagado.')).toBeInTheDocument();
+    expect(called('POST', '/api/patients/p1/erase').map(({ body }) => body)).toEqual([{ confirmName: '  marina   ALVES ' }]);
+    expect(router.state.location.pathname).toBe('/pacientes');
+    expect(await screen.findByText('Nenhum paciente cadastrado ainda.')).toBeInTheDocument();
+    await settled();
+    const after = calls.slice(calls.findIndex(({ method }) => method === 'POST') + 1).map(({ url }) => url);
+    expect(after).toContain('/api/patients');
+    expect(after.filter((url) => url.includes('p1'))).toEqual([]);
+  });
+
+  it('com registros, não oferece: diz quais são e que o caminho é arquivar', async () => {
+    open('/pacientes/p1?aba=cadastro', 'admin', { 'GET /api/patients/p1/removal': () => removal({ records: { attendances: 3, payments: 1, clinicalNotes: 0, acceptedQuotes: 1 } }) });
+    expect(await screen.findByText(/tem 3 atendimentos, 1 pagamento e 1 orçamento aceito\. A lei ou a clínica precisa guardar esses registros, mesmo os cancelados e excluídos, então não dá para apagar\. O caminho é arquivar\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Apagar/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arquivar paciente' })).toBeEnabled();
+  });
+
+  it('só com orçamento aceito, diz para cancelar antes', async () => {
+    open('/pacientes/p1?aba=cadastro', 'admin', { 'GET /api/patients/p1/removal': () => removal({ records: { attendances: 0, acceptedQuotes: 1 } }) });
+    expect(await screen.findByText(/cancele o orçamento antes/)).toBeInTheDocument();
+  });
+
+  it('registro criado depois da conferência: explica no diálogo e nada é apagado', async () => {
+    const { user, router } = open('/pacientes/p1?aba=cadastro', 'admin', {
+      'GET /api/patients/p1/removal': () => removal(erasable), 'POST /api/patients/p1/erase': () => reply(409, { error: 'x', code: 'PATIENT_HAS_RECORDS', records: { attendances: 1 } }),
+    });
+    await confirm(user, await start(user), 'Marina Alves');
+    const refused = within(await screen.findByRole('dialog', { name: 'Não dá para apagar Marina Alves' }));
+    expect(refused.getByRole('alert')).toHaveTextContent('Este cadastro tem 1 atendimento. A lei ou a clínica precisa guardar');
+    await user.click(refused.getByRole('button', { name: 'Fechar' }));
+    expect(screen.queryByRole('button', { name: 'Apagar cadastro' })).not.toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/pacientes/p1');
+  });
+
+  it('o nome que a API não reconhece vira erro no campo', async () => {
+    const { user } = open('/pacientes/p1?aba=cadastro', 'admin', { 'GET /api/patients/p1/removal': () => removal(erasable), 'POST /api/patients/p1/erase': () => reply(400, { error: 'x', code: 'CONFIRMATION_MISMATCH' }) });
+    const dialog = await start(user);
+    await confirm(user, dialog, 'Marina Alves');
+    await waitFor(() => expect(dialog.getByLabelText('Para confirmar, digite o nome completo')).toHaveAccessibleDescription(/mudou em outro computador/));
+  });
+
+  it('arquivado sem registros também se apaga; se já não existia, avisa e vai para os arquivados', async () => {
+    const { user, router } = open('/pacientes/p2?aba=cadastro', 'admin', { 'GET /api/patients/p2/removal': () => removal({ archived: true, action: 'erase', removes: {} }), 'POST /api/patients/p2/erase': () => reply(404, { error: 'Paciente não encontrado.' }) });
+    const dialog = await start(user);
+    expect(dialog.getByText('Nada mais está ligado a este cadastro.')).toBeInTheDocument();
+    await confirm(user, dialog, 'Ana Antiga');
+    expect(await screen.findByText('Este cadastro já tinha sido apagado.')).toBeInTheDocument();
+    expect([router.state.location.pathname, router.state.location.search]).toEqual(['/pacientes', { archived: true }]);
   });
 });
 

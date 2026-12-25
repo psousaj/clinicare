@@ -1,5 +1,6 @@
 import { APPLICATION_UNITS, APPLICATION_VIEWS } from '@clinicare/config/application-map';
 import { LEGAL_PATHS } from '@clinicare/config/legal';
+import { MESSAGE_TEMPLATE_KINDS } from '@clinicare/config/whatsapp';
 import { z } from 'zod';
 
 const refId = z.union([z.string(), z.looseObject({ id: z.string() })]).transform((value) => (typeof value === 'string' ? value : value.id));
@@ -197,10 +198,17 @@ export const publicInvitationSchema = z.looseObject({ clinicName: z.string(), lo
 export const acceptedInvitationSchema = z.looseObject({ accepted: z.boolean(), email: z.string(), role: clinicRoleSchema, emailConfirmationRequired: z.boolean(), verificationEmailSent: z.boolean() });
 export const defaultSignatureSchema = z.object({ signaturePng: z.string().nullable() });
 export const signatureSchema = z.looseObject({ participantId: z.string(), role: z.string(), status: z.string(), expiresAt: z.string(), contract: z.looseObject({ id: z.string(), followupId: z.string(), title: z.string(), version: z.number(), content: z.string().nullish() }) });
+// Vencimentos combinados com o paciente (ADR 0021). A situação de cada um vem calculada da API.
+export const installmentSchema = z.looseObject({
+  position: z.number(), dueOn: z.string(), amountCents: z.number(), openCents: z.number(), status: z.enum(['paid', 'overdue', 'upcoming', 'void']),
+});
+/** O que falta receber, repartido: atrasado + a vencer + sem vencimento. */
+export const receivableSchema = z.looseObject({ outstandingCents: z.number(), overdueCents: z.number(), upcomingCents: z.number(), undatedCents: z.number() });
 export const followupSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
-  offerType: z.enum(['procedure', 'combo', 'plan', 'event']).default('procedure'),
+  /** `quote`: lista de procedimentos de um orçamento aceito (ADR 0024). */
+  offerType: z.enum(['procedure', 'combo', 'plan', 'event', 'quote']).default('procedure'),
   eventDate: z.string().nullish(),
   offerName: z.string(),
   priceCents: z.number(),
@@ -214,6 +222,9 @@ export const followupSchema = z.looseObject({
   items: z.array(followupItemSchema),
   // Ausente para quem não tem a permissão de pagamentos: nunca trate como "nada recebido".
   payments: z.array(z.looseObject({ id: z.string().optional(), amountCents: z.number(), method: z.string().optional(), installments: z.number().nullish(), receivedAt: z.string().optional() })).optional(),
+  // Também só com `payments`. Não confundir com `payments[].installments`, as parcelas do cartão.
+  installments: z.array(installmentSchema).optional(),
+  receivable: receivableSchema.optional(),
 });
 export const appointmentItemSchema = z.looseObject({
   id: z.string(),
@@ -235,6 +246,8 @@ export const appointmentSchema = z.looseObject({
   patientConfirmedAt: z.string().nullish(),
   /** Quando a recepção registrou a chegada (ADR 0019). */
   arrivedAt: z.string().nullish(),
+  /** Marcado sobre um horário ocupado, por decisão de quem agendou (ADR 0020). */
+  fitIn: z.boolean().optional(),
   startsAt: z.string(),
   endsAt: z.string(),
   status: z.string(),
@@ -324,7 +337,7 @@ export const pixSettingsSchema = z.looseObject({
 });
 export const pixChargeSchema = z.looseObject({ payload: z.string().min(1), amountCents: z.number().int().positive(), merchantName: z.string() });
 export const messageTemplateSchema = z.looseObject({
-  kind: z.enum(['confirmation', 'charge', 'return', 'recovery']),
+  kind: z.enum(MESSAGE_TEMPLATE_KINDS),
   body: z.string(), defaultBody: z.string(), custom: z.boolean(),
 });
 export const messageTemplatesSchema = z.looseObject({ customizable: z.boolean(), maxLength: z.number(), templates: z.array(messageTemplateSchema) });
@@ -382,7 +395,7 @@ export const receiptSchema = z.looseObject({
   number: z.string(), paymentId: z.string(),
   clinic: z.looseObject({ name: z.string(), cnpj: z.string().nullable(), address: z.string().nullable(), phone: z.string().nullable(), logoUrl: z.string().nullable() }),
   patient: z.looseObject({ name: z.string(), cpf: z.string().nullish() }),
-  offer: z.looseObject({ type: z.enum(['procedure', 'combo', 'plan', 'event']), name: z.string() }),
+  offer: z.looseObject({ type: z.enum(['procedure', 'combo', 'plan', 'event', 'quote']), name: z.string() }),
   amountCents: z.number(), amountInWords: z.string(), method: z.string(), installments: z.number().nullish(), date: z.string(),
 });
 export const clinicProfileSchema = z.looseObject({ name: z.string(), cnpj: z.string().nullable(), address: z.string().nullable(), phone: z.string().nullable() });
@@ -392,10 +405,13 @@ export const OPPORTUNITY_STAGES = ['new', 'contacted', 'evaluation_scheduled', '
 export const OPPORTUNITY_ORIGINS = ['manual', 'site', 'whatsapp', 'instagram', 'referral', 'other'] as const;
 export const LOST_REASONS = ['price', 'no_response', 'competitor', 'not_interested', 'timing', 'other'] as const;
 const opportunityStage = z.enum(OPPORTUNITY_STAGES);
+export const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'opened', 'cancelled'] as const;
 export const opportunityCardSchema = z.looseObject({
   id: z.string(), name: z.string(), stage: opportunityStage, origin: z.enum(OPPORTUNITY_ORIGINS), interest: z.string().nullish(),
   procedureId: z.string().nullable(), procedureName: z.string().nullable(), valueCents: z.number().nullable(), patientId: z.string().nullable(),
   lostReason: z.enum(LOST_REASONS).nullable(), lastMovedAt: z.string(), createdAt: z.string(),
+  /** O orçamento não cancelado mais recente. */
+  quote: z.looseObject({ id: z.string(), number: z.number(), status: z.enum(QUOTE_STATUSES), totalCents: z.number(), expired: z.boolean() }).optional(),
 });
 export const opportunityBoardSchema = z.looseObject({
   closedDays: z.number(),
@@ -416,14 +432,17 @@ export const conversionSchema = z.looseObject({ outcome: z.enum(['created', 'lin
 export const conversionConflictSchema = z.looseObject({ code: z.enum(['CRM_PATIENT_CHOICE_REQUIRED', 'CRM_PATIENT_INACTIVE_MATCH']), candidates: z.array(conversionPatient).min(1) });
 
 // Radar de recuperação (`/api/crm/recovery`, ADR 0015): calculado a cada leitura; só as ações são gravadas.
-export const RECOVERY_TYPES = ['no_show_risk', 'open_balance', 'stale_quote', 'overdue_return'] as const;
+export const RECOVERY_TYPES = ['no_show_risk', 'overdue_installment', 'open_balance', 'stale_quote', 'overdue_return'] as const;
+/** Só os tipos que esta versão conhece: um tipo novo da API some da tela, em vez de derrubar o radar inteiro. */
+const knownRecovery = <T extends { type: string }>(entries: T[]) => entries.filter(({ type }) => (RECOVERY_TYPES as readonly string[]).includes(type));
+const typed = z.array(z.looseObject({ type: z.string() }));
 const recoveryType = z.enum(RECOVERY_TYPES);
 const recoveryActionKind = z.enum(['contacted', 'recovered', 'dismissed']);
 export const recoveryItemSchema = z.looseObject({
   type: recoveryType, key: z.string(),
   person: z.looseObject({ name: z.string(), patientId: z.string().nullable(), opportunityId: z.string().nullable() }),
   phone: z.string().nullable(),
-  /** Dia civil da situação: do horário, da última movimentação ou da última sessão. */
+  /** Dia civil da situação: do horário, da última movimentação, da última sessão ou do vencimento mais antigo. */
   referenceDate: z.string(),
   valueCents: z.number().nullable(),
   message: z.looseObject({ templateKind: z.enum(['confirmation', 'charge', 'return', 'recovery']), date: z.string().optional(), time: z.string().optional(), amountCents: z.number().nullish() }),
@@ -432,16 +451,19 @@ export const recoveryItemSchema = z.looseObject({
   contactId: z.string().optional(),
   // Conforme a lista.
   appointmentId: z.string().optional(), previousNoShows: z.number().optional(), procedureNames: z.array(z.string()).optional(),
-  procedureName: z.string().nullish(), dueOn: z.string().nullish(), offerName: z.string().optional(),
+  procedureName: z.string().nullish(), dueOn: z.string().nullish(), offerName: z.string().optional(), overdueInstallments: z.number().optional(),
 });
 export const recoverySchema = z.looseObject({
   clinicName: z.string(),
   recovered: z.looseObject({ month: z.string(), count: z.number(), valueCents: z.number() }),
-  lists: z.array(z.looseObject({
+  lists: typed.transform(knownRecovery).pipe(z.array(z.looseObject({
     type: recoveryType, available: z.boolean(), total: z.number(), confirmationLinkAvailable: z.boolean().optional(),
     confirmationDay: z.looseObject({ date: z.string(), isTomorrow: z.boolean() }).optional(), items: z.array(recoveryItemSchema),
-  })),
-  recentContacts: z.looseObject({ total: z.number(), items: z.array(recoveryItemSchema) }),
+  }))),
+  recentContacts: z.looseObject({ total: z.number(), items: typed }).transform(({ total, items }) => {
+    const known = knownRecovery(items);
+    return { total: total - (items.length - known.length), items: known };
+  }).pipe(z.object({ total: z.number(), items: z.array(recoveryItemSchema) })),
 });
 export const recoveryActionSchema = z.looseObject({ id: z.string(), key: z.string(), action: recoveryActionKind, valueCents: z.number().nullable() });
 
@@ -451,13 +473,13 @@ export const dashboardSchema = z.looseObject({
   agenda: z.array(z.looseObject({
     appointmentId: z.string(), startsAt: z.string(), endsAt: z.string(), time: z.string(), patient: z.looseObject({ id: z.string(), name: z.string() }),
     professional: z.looseObject({ userId: z.string(), name: z.string() }).nullable(),
-    procedures: z.array(z.looseObject({ name: z.string(), quantity: z.number() })), status: z.string(), patientConfirmedAt: z.string().nullable(),
+    procedures: z.array(z.looseObject({ name: z.string(), quantity: z.number() })), status: z.string(), patientConfirmedAt: z.string().nullable(), fitIn: z.boolean().optional(),
   })).optional(),
   payments: z.looseObject({
     receivables: z.array(z.looseObject({ patientId: z.string(), name: z.string(), balanceCents: z.number() })),
     receivedTodayCents: z.number().optional(), receivableTotalCents: z.number().optional(),
   }).optional(),
-  todo: z.array(z.looseObject({ type: z.string(), count: z.number(), target: z.record(z.string(), z.string()), date: z.string().optional(), isTomorrow: z.boolean().optional() })),
+  todo: z.array(z.looseObject({ type: z.string(), count: z.number(), target: z.record(z.string(), z.string()), date: z.string().optional(), isTomorrow: z.boolean().optional(), amountCents: z.number().optional() })),
   unavailable: z.array(z.string()),
 });
 
@@ -532,6 +554,7 @@ export type Dashboard = z.infer<typeof dashboardSchema>;
 export type FollowupAnamnesis = z.infer<typeof followupAnamnesisSchema>;
 export type AppliedAnamnesis = z.infer<typeof appliedAnamnesisSchema>;
 export type Followup = z.infer<typeof followupSchema>;
+export type Installment = z.infer<typeof installmentSchema>;
 export type Attendance = z.infer<typeof attendanceSchema>;
 export type ApplicationMap = z.infer<typeof applicationMapSchema>;
 export type ApplicationSummary = z.infer<typeof applicationSummary>;

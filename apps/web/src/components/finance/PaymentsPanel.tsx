@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { QrCode, ReceiptText, Search } from 'lucide-react';
 import { useId, useState } from 'react';
 import { PaymentDialog } from '@/components/dialogs';
+import { ChargeSchedule } from '@/components/finance/ChargeSchedule';
 import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { QueryError } from '@/components/QueryState';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
@@ -19,7 +20,7 @@ import { cn } from '@/lib/utils';
 
 export const paymentFilters = ['all', 'pending', 'paid'] as const;
 export type PaymentFilter = (typeof paymentFilters)[number];
-const filterLabels: Record<PaymentFilter, string> = { all: 'Todos', pending: 'A receber', paid: 'Quitados' };
+const filterLabels: Record<PaymentFilter, string> = { all: 'Todos', pending: 'Em aberto', paid: 'Quitados' };
 const PAGE = 30, RECENT_PAYMENTS = 2;
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
@@ -145,6 +146,7 @@ export function ChargeRow({ followup, heading, detail, readOnly = false, onPay, 
           <Amount label="Recebido" cents={receivedOf(followup)} />
           <Amount label="Falta receber" cents={due} strong={due > 0} />
         </dl>
+        <ChargeSchedule followup={followup} readOnly={readOnly} />
         <PaymentList followup={followup} />
         {due > 0 && !readOnly && (
           <div className="flex flex-wrap items-center gap-2">

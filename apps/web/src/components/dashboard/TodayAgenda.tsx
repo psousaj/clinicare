@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { UserCheck } from 'lucide-react';
 import { useState } from 'react';
+import { StatusBadge } from '@/components/StatusBadge';
 import { fullDate, timeIn } from '@/lib/civilDate';
 import { appointmentNote, splitAgenda, untilText, type Appointment } from '@/lib/dashboard';
 import { useEntitlements } from '@/lib/entitlements';
@@ -41,6 +42,7 @@ export function TodayAgenda({ agenda, now }: { agenda: Appointment[]; now: Date 
                 <div>
                   {mark && <span className="today-mark">{mark === 'now' ? 'Agora' : `Próximo, ${untilText(item.startsAt, now)}`}</span>}
                   <Link to="/pacientes/$patientId" params={{ patientId: item.patient.id }}>{item.patient.name || 'Paciente'}</Link>
+                  {item.fitIn && <span><StatusBadge tone="neutral">Encaixe</StatusBadge></span>}
                   <small>{[procedureText(item.procedures), item.professional ? item.professional.name || 'Profissional' : NO_PROFESSIONAL].filter(Boolean).join(', com ').replace(`com ${NO_PROFESSIONAL}`, NO_PROFESSIONAL.toLocaleLowerCase('pt-BR'))}</small>
                   <span className="today-note" data-tone={note.tone}>{note.tone === 'sure' && <UserCheck aria-hidden="true" />}{note.text}</span>
                 </div>

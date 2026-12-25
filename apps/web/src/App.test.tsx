@@ -63,7 +63,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
-    const handler = routes[`${method} ${url}`];
+    // A grade da agenda pede os agendamentos com o período na URL.
+    const handler = routes[`${method} ${url}`] ?? routes[`${method} ${url.replace(/^\/api\/appointments\?.*/, '/api/appointments')}`];
     if (!handler) return { ok: true, status: 200, json: async () => [] };
     const result = handler(init) as { status?: number; body: unknown } | unknown[];
     const failure = !Array.isArray(result) && typeof result === 'object' && result && 'status' in result ? result : null;

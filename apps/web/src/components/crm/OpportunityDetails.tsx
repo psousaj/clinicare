@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { ConvertDialog } from '@/components/crm/ConvertDialog';
 import { MoveMenu } from '@/components/crm/MoveMenu';
 import { OpportunityFormDialog } from '@/components/crm/OpportunityFormDialog';
+import { QuoteSection } from '@/components/quotes/QuoteSection';
 import { WhatsAppButton } from '@/components/whatsapp/WhatsAppButton';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -73,6 +74,10 @@ export function OpportunityDetails({ id, card, onMove, onClose, onCloseAutoFocus
               : !opportunity.patient && <Button type="button" variant="outline" onClick={() => setDialog('convert')}><UserPlus aria-hidden="true" /> Tornar paciente</Button>}
             <Button type="button" variant="outline" onClick={() => setDialog('edit')}><Pencil aria-hidden="true" /> Editar</Button>
           </section>
+          <QuoteSection
+            id="crm-quotes-title" heading="h3" owner={{ opportunityId: id }} person={opportunity} procedureId={opportunity.procedureId}
+            readOnly={opportunity.patient?.active === false} onConvert={opportunity.patient ? undefined : () => setDialog('convert')}
+          />
           <section aria-label="Dados">
             <dl className="crm-facts">
               <dt>Telefone</dt><dd>{opportunity.phone ? shownPhone(opportunity.phone) : 'Não informado'}</dd>

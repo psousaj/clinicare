@@ -1,6 +1,6 @@
 import type { ApplicationUnit } from '@clinicare/config/application-map';
 import { LEGAL_VERSION } from '@clinicare/config/legal';
-import { keepPreviousData, queryOptions, useMutation, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { keepPreviousData, queryOptions, skipToken, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { api, ApiError, CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, fetchOrExplain, RATE_LIMITED } from './api';
@@ -178,6 +178,17 @@ export const appointmentsSinceQuery = (date: string) => queryOptions({
     return api(`/api/appointments?${range}`, { schema: z.array(appointmentSchema), fallbackError: 'Não foi possível carregar os agendamentos.' });
   },
 });
+/**
+ * O período à vista na agenda, por datas civis com as duas pontas. Pede em UTC com folga: cobre o dia inteiro da clínica,
+ * e a grade ignora o que sobra.
+ */
+export const appointmentsBetweenQuery = ({ from, to }: { from: string; to: string }) => queryOptions({
+  queryKey: [...keys.appointments, 'between', from, to] as const,
+  queryFn: () => {
+    const range = new URLSearchParams({ from: new Date(`${from}T00:00:00Z`).toISOString(), to: new Date(Date.parse(`${to}T00:00:00Z`) + 2 * 86_400_000).toISOString() });
+    return api(`/api/appointments?${range}`, { schema: z.array(appointmentSchema), fallbackError: 'Não foi possível carregar os agendamentos.' });
+  },
+});
 export const professionalsQuery = list(keys.professionals, '/api/professionals', professionalSchema);
 export const patientQuery = (patientId: string) =>
   queryOptions({ queryKey: [...keys.patients, patientId, 'record'] as const, queryFn: () => api(`/api/patients/${patientId}`, { schema: patientSchema, fallbackError: 'Não foi possível carregar o paciente.' }) });
@@ -204,10 +215,12 @@ type MutationConfig<V, R> = {
   success?: string | ((result: R, variables: V) => string);
   /** Códigos de erro que a própria tela explica (ex.: com um link), sem o toast. */
   handledErrors?: readonly string[];
+  /** O que reler também na falha: a recusa pode vir de algo que mudou em outro lugar. */
+  invalidateOnError?: QueryKey[];
 };
 
 // Invalida as listas afetadas e mostra o resultado (ou o erro da API) como toast.
-export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [] }: MutationConfig<V, R>) {
+export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success, handledErrors = [], invalidateOnError = [] }: MutationConfig<V, R>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn,
@@ -216,6 +229,7 @@ export function useApiMutation<V, R = unknown>({ mutationFn, invalidate, success
       if (success) toast.success(typeof success === 'function' ? success(result, variables) : success);
     },
     onError: (error: Error) => {
+      for (const queryKey of invalidateOnError) void queryClient.invalidateQueries({ queryKey });
       if (error instanceof ApiError && error.code && handledErrors.includes(error.code)) return;
       toast.error(error.message, { id: error.message });
     },
@@ -243,6 +257,18 @@ async function withAttemptKey<R>(client: QueryClient, content: object, createKey
     throw error;
   }
 }
+
+/**
+ * O valor (em centavos) já recebido ao confirmar um agendamento. Pagar e confirmar são dois envios: se só o segundo falhar, tentar de
+ * novo não pode cobrar outra vez. Fica junto das tentativas, até confirmar ou trocar de conta.
+ */
+type ConfirmationPaymentCents = number | null;
+const confirmationPaymentKey = (client: QueryClient, appointmentId: string): QueryKey => {
+  const account = client.getQueryData(accountQuery.queryKey);
+  return ['attempt', account?.tenant.id, account?.user.id, 'confirmation-payment', appointmentId];
+};
+export const useConfirmationPayment = (appointmentId = '') =>
+  useQuery<ConfirmationPaymentCents>({ queryKey: confirmationPaymentKey(useQueryClient(), appointmentId), queryFn: skipToken, gcTime: Infinity }).data ?? null;
 
 export type PaymentInput = { followupId: string; amountCents: number; method: 'cash' | 'pix' | 'debit_card' | 'credit_card'; installments?: number };
 const paymentResultSchema = z.looseObject({ id: z.string(), deletedAt: z.string().nullish() });
@@ -394,7 +420,7 @@ export const useCancelFollowupItem = () =>
 export const useCancelFollowup = () =>
   useApiMutation({
     mutationFn: ({ followupId, reason }: { followupId: string; reason: string }) => post(`/api/followups/${followupId}/cancel`, { reason }),
-    invalidate: [keys.followups, keys.signaturePending, keys.appointments, keys.patients, keys.finance],
+    invalidate: [keys.followups, keys.signaturePending, keys.appointments, keys.patients, ...money],
     success: 'Acompanhamento cancelado.',
   });
 export const useCreatePlan = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/plans', body), invalidate: [keys.plans], success: 'Plano cadastrado.' });
@@ -409,13 +435,20 @@ export const useDeletePlan = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/plans/${id}`, { method: 'PUT', body: { active: false }, schema: anySchema }), invalidate: [keys.plans], success: 'Plano excluído.' });
 export const useAnswerAnamnesis = () =>
   useApiMutation({ mutationFn: ({ id, answers }: { id: string; answers: Record<string, unknown> }) => post(`/api/patient-anamneses/${id}/answers`, { answers }), invalidate: [keys.followups, keys.patients], success: 'Anamnese registrada.' });
-export const useCreateAppointment = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/appointments', body), invalidate: [keys.appointments, keys.patients], success: 'Agendamento criado.' });
-export const useUpdateAppointment = () => useApiMutation({ mutationFn: ({ id, ...body }: { id: string; startsAt?: string; endsAt?: string; professionalUserId?: string | null }) => api(`/api/appointments/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento atualizado.' });
+/** 409: o horário está bloqueado ou já tem outro agendamento. A tela diz o motivo e oferece marcar como encaixe (`fitIn`). */
+const SCHEDULE_CONFLICTS = ['SCHEDULE_BLOCKED', 'SCHEDULE_OVERLAP'];
+export const isScheduleConflict = (error: unknown): error is ApiError => error instanceof ApiError && SCHEDULE_CONFLICTS.includes(error.code ?? '');
+export const useCreateAppointment = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/appointments', body), invalidate: [keys.appointments, keys.patients], handledErrors: SCHEDULE_CONFLICTS, success: 'Agendamento criado.' });
+export const useUpdateAppointment = () => useApiMutation({ mutationFn: ({ id, ...body }: { id: string; startsAt?: string; endsAt?: string; professionalUserId?: string | null; fitIn?: boolean }) => api(`/api/appointments/${id}`, { method: 'PATCH', body, schema: anySchema }), invalidate: [keys.appointments, keys.patients], handledErrors: SCHEDULE_CONFLICTS, success: 'Agendamento atualizado.' });
 export function useCreatePayment() {
   const client = useQueryClient(), invalidate = paymentRefresh;
   return useApiMutation({
     // Também na falha a lista é relida: a resposta pode ter se perdido depois de o pagamento ser gravado.
-    mutationFn: (body: PaymentInput) => registerPayment(client, body).catch((error: unknown) => {
+    // `appointmentId`: o pagamento é parte de confirmar esse agendamento, e fica lembrado assim que entra.
+    mutationFn: ({ appointmentId, ...body }: PaymentInput & { appointmentId?: string }) => registerPayment(client, body).then((result) => {
+      if (appointmentId) client.setQueryData<ConfirmationPaymentCents>(confirmationPaymentKey(client, appointmentId), body.amountCents);
+      return result;
+    }).catch((error: unknown) => {
       for (const queryKey of invalidate) void client.invalidateQueries({ queryKey });
       throw error;
     }),
@@ -425,7 +458,18 @@ export function useCreatePayment() {
 }
 export const useDeleteAppointment = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/appointments/${id}`, { method: 'DELETE', schema: anySchema }), invalidate: [keys.appointments, keys.patients], success: 'Agendamento cancelado.' });
-export const useConfirmAppointment = () => useApiMutation({ mutationFn: ({ id, selectedItemIds }: { id: string; selectedItemIds?: string[] }) => post(`/api/appointments/${id}/confirm`, { selectedItemIds }), invalidate: everything, success: 'Atendimento confirmado.' });
+export function useConfirmAppointment() {
+  const client = useQueryClient();
+  return useApiMutation({
+    mutationFn: async ({ id, selectedItemIds }: { id: string; selectedItemIds?: string[] }) => {
+      const result = await post(`/api/appointments/${id}/confirm`, { selectedItemIds });
+      client.setQueryData<ConfirmationPaymentCents>(confirmationPaymentKey(client, id), null);
+      return result;
+    },
+    invalidate: everything,
+    success: 'Atendimento confirmado.',
+  });
+}
 /** 409: quem teve a chegada registrada não faltou. A tela oferece desfazer a chegada. */
 export const ARRIVAL_REGISTERED = 'ARRIVAL_REGISTERED';
 export const useNoShowAppointment = () => useApiMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => post(`/api/appointments/${id}/no-show`, { reason }), invalidate: [keys.appointments, keys.followups, keys.patients], handledErrors: [ARRIVAL_REGISTERED], success: 'Não comparecimento registrado.' });

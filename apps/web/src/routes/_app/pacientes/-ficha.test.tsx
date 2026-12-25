@@ -34,17 +34,17 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 describe('abas da ficha por papel', () => {
   it.each([
-    ['admin', ['Resumo', 'Atendimentos', 'Prontuário', 'Anexos', 'Acompanhamentos', 'Financeiro', 'Cadastro']],
+    ['admin', ['Resumo', 'Atendimentos', 'Prontuário', 'Anexos', 'Acompanhamentos', 'Orçamentos', 'Financeiro', 'Cadastro']],
     ['professional', ['Resumo', 'Atendimentos', 'Prontuário', 'Anexos', 'Acompanhamentos', 'Cadastro']],
-    ['reception', ['Resumo', 'Acompanhamentos', 'Financeiro', 'Cadastro']],
+    ['reception', ['Resumo', 'Acompanhamentos', 'Orçamentos', 'Financeiro', 'Cadastro']],
   ] as const)('%s vê só as suas e abre cada uma sem nenhuma consulta recusada', async (role, expected) => {
     const { user, refused, called, router } = open(role);
     expect(await tabs()).toEqual(expected);
-    const heading: Record<string, string> = { Resumo: 'Agendamentos em aberto', Atendimentos: 'Atendimentos realizados', Prontuário: 'Evolução', Anexos: 'Anexos', Acompanhamentos: 'Acompanhamentos', Financeiro: 'Combos, planos e eventos', Cadastro: 'Dados cadastrais' };
+    const heading: Record<string, string> = { Resumo: 'Agendamentos em aberto', Atendimentos: 'Atendimentos realizados', Prontuário: 'Evolução', Anexos: 'Anexos', Acompanhamentos: 'Acompanhamentos', Orçamentos: 'Orçamentos', Financeiro: 'Acompanhamentos', Cadastro: 'Dados cadastrais' };
     for (const name of expected) {
       await user.click(screen.getByRole('tab', { name }));
       expect(await within(screen.getByRole('tabpanel', { name })).findByRole('heading', { name: heading[name]!, level: 2 })).toBeInTheDocument();
-      expect(router.state.location.search).toEqual(name === 'Resumo' ? {} : { aba: name === 'Prontuário' ? 'prontuario' : name.toLowerCase() });
+      expect(router.state.location.search).toEqual(name === 'Resumo' ? {} : { aba: name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase() });
       await settled();
       if (role === 'professional') expect(document.body).not.toHaveTextContent(/Falta receber|Já recebido|Registrar pagamento/);
       if (role === 'reception') expect(document.body).not.toHaveTextContent(/Pele sensível|Registrar atendimento|Novo acompanhamento/);
@@ -67,7 +67,7 @@ describe('abas da ficha por papel', () => {
 
   it('setas, Home e End trocam de aba, e voltar devolve a anterior', async () => {
     const { user, router } = open('admin', '?aba=financeiro');
-    await screen.findByRole('heading', { name: 'Combos, planos e eventos' });
+    await screen.findByRole('heading', { name: 'Acompanhamentos', level: 2 });
     await user.click(activeTab());
     await user.keyboard('{ArrowRight}');
     await waitFor(() => expect(activeTab()).toHaveTextContent('Cadastro'));
@@ -83,9 +83,9 @@ describe('abas da ficha por papel', () => {
 
 describe('topo da ficha', () => {
   it.each([
-    ['admin', ['Agendar', 'Registrar atendimento'], ['Atendimento avulso', 'Novo acompanhamento', 'Relacionamento', 'Editar paciente', 'Exportar dados (LGPD)']],
+    ['admin', ['Agendar', 'Registrar atendimento'], ['Atendimento avulso', 'Novo acompanhamento', 'Relacionamento', 'Novo orçamento', 'Editar paciente', 'Exportar dados (LGPD)']],
     ['professional', ['Agendar', 'Registrar atendimento'], ['Atendimento avulso', 'Novo acompanhamento', 'Relacionamento', 'Editar paciente']],
-    ['reception', ['Agendar'], ['Editar paciente']],
+    ['reception', ['Agendar'], ['Novo orçamento', 'Editar paciente']],
   ] as const)('%s tem as ações do papel, com nome e contato à vista', async (role, actions, more) => {
     const { user } = open(role, '?aba=cadastro');
     expect(await screen.findByRole('heading', { level: 1, name: 'Marina Alves' })).toBeInTheDocument();

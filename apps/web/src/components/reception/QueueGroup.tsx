@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
+import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { timeIn } from '@/lib/civilDate';
 import { CLINIC_TIME_ZONE } from '@/lib/finance';
@@ -37,6 +38,7 @@ function QueueRow({ item, now, onReceive }: { item: QueueItem; now: Date; onRece
       {waiting ? <p className="reception-lead"><span className="sr-only">Esperando há </span>{waited(arrivedAt, now)}</p> : <time className="reception-lead" dateTime={item.startsAt}>{time(item.startsAt)}</time>}
       <div className="reception-who">
         <Link id={linkOf(id)} to="/pacientes/$patientId" params={{ patientId: patient.id }}>{name}</Link>
+        {item.fitIn && <StatusBadge tone="neutral">Encaixe</StatusBadge>}
         <small>{waiting ? `Chegou às ${time(arrivedAt)} para as ${time(item.startsAt)}, ${who}` : `${open || status === 'confirmed' ? '' : `${statusLabel(status)}, `}${who}`}</small>
         {item.chargeOnAttendance && <small className="reception-note">A cobrança nasce ao registrar o atendimento</small>}
       </div>

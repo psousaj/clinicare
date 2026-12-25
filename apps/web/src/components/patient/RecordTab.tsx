@@ -7,6 +7,7 @@ import { formatCpf } from '@/lib/fieldKinds';
 import { civil, clinicToday } from '@/lib/finance';
 import { usePermissions } from '@/lib/permissions';
 import { ArchivePatientSection } from './ArchivePatient';
+import { EraseArchivedSection } from './ErasePatient';
 import type { PatientTabProps } from './record';
 
 /** Os dados do paciente e o que se faz com o cadastro inteiro. */
@@ -41,7 +42,7 @@ export function RecordTab({ patient, readOnly, openDialog }: PatientTabProps) {
           </ul>
         </section>
       )}
-      {can('patients.remove') && !readOnly && <ArchivePatientSection patient={patient} />}
+      {can('patients.remove') && (readOnly ? <EraseArchivedSection patient={patient} /> : <ArchivePatientSection patient={patient} />)}
     </>
   );
 }

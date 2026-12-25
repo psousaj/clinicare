@@ -22,7 +22,7 @@ function open(role: ClinicRole, { notes = [], problems = [], path = '/pacientes/
   const session = stubSession(role, {
     'GET /api/patients': () => [patient], 'GET /api/patients/p1': () => patient,
     'GET /api/patients/p1/history': () => ({ patient, events, pending: [] }),
-    'GET /api/clinic/profile': () => ({ name: 'Clínica Essenza', cnpj: '11222333000181', address: 'Rua A, 10', phone: '8833334444' }),
+    'GET /public/clinics/t1/identification': () => ({ name: 'Clínica Essenza', cnpj: '11222333000181', address: 'Rua A, 10', phone: '8833334444' }),
     [`GET ${NOTES}`]: () => notes, [`GET ${PROBLEMS}`]: () => problems, ...routes,
   }, role === 'reception' ? [/clinical-notes|problems|history/] : role === 'professional' ? [/clinic\/profile/] : []);
   return { ...session, user: userEvent.setup(), router: renderAt(path) };
@@ -210,6 +210,21 @@ describe('só leitura', () => {
   });
 });
 
+describe('registrar atendimento', () => {
+  const routes = {
+    'GET /api/procedures': () => [{ id: 'pr1', name: 'Peeling', durationMinutes: 40, priceCents: 0, standalone: true, active: true, versions: [] }],
+    'GET /api/followups': () => [{ id: 'f1', patientId: 'p1', offerType: 'plan', offerName: 'Plano', status: 'active', priceCents: 0, payments: [], contracts: [], anamneses: [], items: [{ id: 'i1', procedureId: 'pr1', procedureName: 'Peeling', sessionsTotal: 2, sessionsPerformed: 0 }] }],
+  };
+  const problems = [problem('x1', 'allergy', 'Dipirona'), problem('x2', 'allergy', 'Látex', { resolvedAt: '2026-12-02T15:00:00Z', resolvedBy: { id: 'u1', name: 'Dra. Paula' } })];
+  it.each(['avulso/pr1', 'novo-atendimento/i1'])('mostra as alergias ativas antes do formulário (%s)', async (screenPath) => {
+    open('professional', { path: `/pacientes/p1/${screenPath}`, problems, routes });
+    const alert = await screen.findByRole('note', { name: 'Alergias' });
+    expect(alert).toHaveTextContent('1 alergia: Dipirona');
+    expect(alert).not.toHaveTextContent('Látex');
+    expect(alert.compareDocumentPosition(screen.getByRole('button', { name: 'Salvar atendimento' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe('impressão', () => {
   const path = '/pacientes/p1/prontuario';
   const notes = [
@@ -236,10 +251,27 @@ describe('impressão', () => {
     expect(await screen.findByText('A data inicial vem depois da final.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Imprimir/ })).not.toBeInTheDocument();
   });
-  it('o profissional imprime sem pedir os dados que só o administrador lê', async () => {
+  it('o profissional imprime com o cabeçalho completo, sem pedir os dados que só o administrador lê', async () => {
     const { refused } = open('professional', { path, notes });
-    expect(await screen.findByRole('article')).toHaveTextContent('Clínica Essenza');
+    const sheet = await screen.findByRole('article');
+    expect(await within(sheet).findByText(/11\.222\.333\/0001-81/)).toBeInTheDocument();
+    expect(sheet).toHaveTextContent(/Clínica Essenza.*Rua A, 10.*3333-4444/);
     expect(refused).toEqual([]);
+  });
+  it('sem a identificação da clínica, a folha sai com o nome e a tela avisa', async () => {
+    open('professional', { path, notes, routes: { 'GET /public/clinics/t1/identification': () => reply(500, { error: 'Falhou.' }) } });
+    expect(await screen.findByText(/a folha vai sair só com o nome/)).toBeInTheDocument();
+    expect(screen.getByRole('article')).toHaveTextContent('Clínica Essenza');
+    expect(screen.getByRole('button', { name: /Imprimir/ })).toBeEnabled();
+  });
+  it('com cadastro incompleto, diz o que falta e só o administrador recebe o atalho', async () => {
+    const routes = { 'GET /public/clinics/t1/identification': () => ({ name: 'Clínica Essenza', phone: '8833334444' }) };
+    open('professional', { path, notes, routes });
+    expect(await screen.findByText(/sem CNPJ e endereço da clínica\. Um administrador/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Completar os dados' })).not.toBeInTheDocument();
+    cleanup();
+    open('admin', { path, notes, routes });
+    expect(await screen.findByRole('link', { name: 'Completar os dados' })).toBeInTheDocument();
   });
   it('a recepção não abre pelo endereço', async () => {
     const { calls } = open('reception', { path, notes });

@@ -1,5 +1,7 @@
+import '@/components/patient/patient.css';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
+import { AllergyAlert } from '@/components/patient/PatientProblems';
 import { SchemaForm } from '@/components/SchemaForm';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -36,8 +38,9 @@ export function AttendanceRecordForm({ patientId, procedureName, schema, target 
     }
   }
   return (
-    <div className="max-w-2xl">
-      <p className="section-note mt-0">{procedureName} · depois de salvar você poderá anexar fotos{has(APPLICATION_MAP_FEATURE) ? ', marcar as aplicações no mapa' : ''} e acompanhar o atendimento.</p>
+    <div className="grid max-w-2xl gap-4">
+      <AllergyAlert patientId={patientId} />
+      <p className="section-note m-0">{procedureName} · depois de salvar você poderá anexar fotos{has(APPLICATION_MAP_FEATURE) ? ', marcar as aplicações no mapa' : ''} e acompanhar o atendimento.</p>
       <SchemaForm
         schema={schema}
         value={data}

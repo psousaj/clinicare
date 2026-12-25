@@ -29,6 +29,7 @@ export function RecoveryRow({ item, clinicName, day, withLink, busy, onContacted
   const [blockedUrl, setBlockedUrl] = useState<string | null>(null);
   const id = useId();
   const { person, lastAction } = item, name = firstName(person.name), recent = !!item.contactId;
+  const isDebt = item.type === 'open_balance' || item.type === 'overdue_installment';
   const problem = phoneProblem(item.phone), missed = missedBefore(item);
   const contactedToday = lastAction?.action === 'contacted' && clinicToday(new Date(lastAction.createdAt)) === clinicToday();
   const url = template === undefined ? null : whatsappUrl(item.phone, recoveryMessage(template, item, clinicName));
@@ -58,7 +59,7 @@ export function RecoveryRow({ item, clinicName, day, withLink, busy, onContacted
             ? <Link to="/oportunidades" search={{ oportunidade: person.opportunityId }}>{person.name}</Link>
             : person.patientId ? <Link to="/pacientes/$patientId" params={{ patientId: person.patientId }}>{person.name}</Link> : person.name}
         </h3>
-        <p>{recoveryReason(item, day)}{item.type === 'open_balance' && !recent && <> <Link className="text-button" to="/financeiro" search={{ q: person.name, filter: 'pending' }} aria-label={`Abrir a cobrança de ${person.name} no Financeiro`}>Abrir no Financeiro</Link></>}</p>
+        <p>{recoveryReason(item, day)}{isDebt && !recent && <> <Link className="text-button" to="/financeiro" search={item.type === 'overdue_installment' ? { tab: 'receivables', due: 'overdue' } : { q: person.name, filter: 'pending' }} aria-label={`Abrir a cobrança de ${person.name} no Financeiro`}>Abrir no Financeiro</Link></>}</p>
         {missed && <p className="radar-missed"><TriangleAlert aria-hidden="true" /> {missed}</p>}
         {lastAction && (
           <p className="radar-last">
@@ -67,7 +68,7 @@ export function RecoveryRow({ item, clinicName, day, withLink, busy, onContacted
           </p>
         )}
       </div>
-      {item.valueCents !== null && <p className="radar-value"><strong>{currency(item.valueCents)}</strong> <span>{item.type === 'open_balance' ? 'a receber' : 'em jogo'}</span></p>}
+      {item.valueCents !== null && <p className="radar-value"><strong>{currency(item.valueCents)}</strong> <span>{item.type === 'overdue_installment' ? 'em atraso' : isDebt ? 'a receber' : 'em jogo'}</span></p>}
       <div className="radar-actions">
         {!recent && (problem
           ? <p className="radar-problem">{problem} {person.patientId

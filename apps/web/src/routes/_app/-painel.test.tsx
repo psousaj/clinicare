@@ -17,6 +17,7 @@ const todo = [
   { type: 'site_opportunities', count: 1, target: { area: 'opportunities', stage: 'new', origin: 'site' } },
   { type: 'overdue_appointments', count: 2, target: { area: 'appointments', view: 'overdue', from: '2026-02-01' } },
   { type: 'expenses_due', count: 2, target: { area: 'expenses', status: 'open' } },
+  { type: 'overdue_installments', count: 3, target: { area: 'receivables', status: 'overdue' }, amountCents: 45_000 },
   { type: 'radar_open_balance', count: 4, target: { area: 'recovery', list: 'open_balance' } },
   { type: 'tipo_do_futuro', count: 9, target: {} },
 ];
@@ -33,10 +34,11 @@ describe('Painel do dia', () => {
     open({ todo });
     const section = await screen.findByRole('region', { name: 'O que fazer agora' });
     expect((await within(section).findAllByRole('link')).map((link) => link.getAttribute('href'))).toEqual([
-      '/agenda?aba=confirmar', '/oportunidades?etapa=new&origem=site', '/agenda?vencidos=2026-02-01', '/financeiro?tab=expenses&scope=open', '/radar?lista=open_balance',
+      '/agenda?aba=confirmar', '/oportunidades?etapa=new&origem=site', '/agenda?vencidos=2026-02-01', '/financeiro?tab=expenses&scope=open', '/financeiro?tab=receivables&due=overdue', '/radar?lista=open_balance',
     ]);
     expect(section).toHaveTextContent('3horários de amanhã para confirmar');
     expect(section).toHaveTextContent('1pessoa pediu contato pelo site');
+    expect(section).toHaveTextContent(/3parcelas atrasadas.*Faltam R\$\s450,00\./);
     expect(section).toHaveTextContent('O mais antigo é de 1 de fevereiro.');
   });
 
@@ -109,7 +111,7 @@ describe('Navegação', () => {
     expect(within(dock).getAllByRole('link').map((link) => link.getAttribute('aria-label'))).toEqual(['Visão geral', 'Pacientes', 'Agenda', 'Oportunidades', 'Financeiro']);
   });
 
-  it.each([['admin', 'Recebimentos, visão do mês, despesas e repasse da equipe.'], ['reception', 'Pagamentos de acompanhamentos e avulsos, com recibo.']] as const)('intitula o Financeiro para %s', async (role, subtitle) => {
+  it.each([['admin', 'Recebimentos, a receber, visão do mês, despesas e repasse da equipe.'], ['reception', 'Pagamentos de acompanhamentos e avulsos, e quem ainda falta pagar.']] as const)('intitula o Financeiro para %s', async (role, subtitle) => {
     stubSession(role);
     renderAt('/financeiro');
     expect(await screen.findByText(subtitle)).toBeInTheDocument();

@@ -11,7 +11,8 @@ export type RadarView = RecoveryType | typeof RECENT_CONTACTS;
 
 export const radarViews: Record<RadarView, { label: string; about: string }> = {
   no_show_risk: { label: 'Risco de falta', about: 'Horários do próximo dia de agenda que o paciente ainda não confirmou. Quem já faltou vem primeiro.' },
-  open_balance: { label: 'Saldo em aberto', about: 'Quem já fez sessão e ainda tem valor a pagar, do maior para o menor.' },
+  overdue_installment: { label: 'Parcela atrasada', about: 'Passou da data combinada e ainda falta pagar. O vencimento mais antigo vem primeiro.' },
+  open_balance: { label: 'Saldo em aberto', about: 'Quem já fez sessão e ainda tem valor a pagar sem data combinada, do maior para o menor.' },
   stale_quote: { label: 'Orçamento parado', about: 'Oportunidades na etapa Orçamento sem movimento há 3 dias ou mais.' },
   overdue_return: { label: 'Retorno vencido', about: 'Passou do prazo de voltar e não tem horário marcado.' },
   chamados: { label: 'Chamados recentes', about: 'Quem a equipe chamou nos últimos 30 dias e já saiu das listas: marcou, pagou ou confirmou. Diga o que deu certo.' },
@@ -26,6 +27,7 @@ export function recoveryReason(item: RecoveryItem, day?: Recovery['lists'][numbe
     if (item.type === 'no_show_risk') return `Contato sobre o horário de ${civil(item.referenceDate)}, que não estava confirmado.`;
     if (item.type === 'stale_quote') return `Contato sobre o orçamento${item.procedureName ? ` de ${item.procedureName}` : ''}, parado desde ${civil(item.referenceDate)}.`;
     if (item.type === 'overdue_return') return `Contato para o retorno de ${item.procedureName}. A última sessão tinha sido em ${civil(item.referenceDate)}.`;
+    if (item.type === 'overdue_installment') return `Contato sobre a parcela de ${item.offerName} que venceu em ${civil(item.referenceDate)}.`;
     return `Contato sobre o saldo de ${item.offerName}. A última sessão tinha sido em ${civil(item.referenceDate)}.`;
   }
   if (item.type === 'no_show_risk') {
@@ -34,6 +36,10 @@ export function recoveryReason(item: RecoveryItem, day?: Recovery['lists'][numbe
   }
   if (item.type === 'stale_quote') return `Recebeu orçamento${item.procedureName ? ` de ${item.procedureName}` : ''} e a conversa parou ${ago(item.referenceDate, today)}.`;
   if (item.type === 'overdue_return') return `Fez ${item.procedureName} em ${civil(item.referenceDate)}.${item.dueOn ? ` O prazo de voltar venceu ${ago(item.dueOn, today)}.` : ''}`;
+  if (item.type === 'overdue_installment') {
+    const late = item.overdueInstallments ?? 1;
+    return `Tem ${count(late, 'parcela atrasada', 'parcelas atrasadas')} de ${item.offerName}. ${late === 1 ? 'Venceu' : 'A mais antiga venceu'} em ${civil(item.referenceDate)}, ${ago(item.referenceDate, today)}.`;
+  }
   return `Tem saldo em aberto em ${item.offerName}. Última sessão em ${civil(item.referenceDate)}.`;
 }
 

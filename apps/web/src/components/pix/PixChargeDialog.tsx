@@ -15,6 +15,7 @@ import { ApiError } from '@/lib/api';
 import { currency } from '@/lib/format';
 import { parseReais, reaisInput } from '@/lib/money';
 import { followupBalance } from '@/lib/payments';
+import { suggestedAmount } from '@/lib/receivables';
 import { usePermissions } from '@/lib/permissions';
 import { createPixCharge, keys, patientsQuery, PAYMENT_REPEATED, paymentRefresh, pixSettingsQuery, registerPayment } from '@/lib/queries';
 import type { Followup, PixCharge } from '@/lib/schemas';
@@ -64,7 +65,8 @@ function ChargeForm({ followup, due, patientName, patientPhone, onClose }: { fol
   const queryClient = useQueryClient();
   const clinicName = usePermissions().account.data?.tenant.name;
   const template = useMessageTemplate('charge');
-  const [amount, setAmount] = useState(() => reaisInput(due));
+  const [suggestion] = useState(() => suggestedAmount(followup));
+  const [amount, setAmount] = useState(() => reaisInput(suggestion.cents));
   const [charge, setCharge] = useState<PixCharge | null>(null);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null), result = useRef<HTMLHeadingElement>(null);
@@ -118,7 +120,7 @@ function ChargeForm({ followup, due, patientName, patientPhone, onClose }: { fol
           />
           <Button type="submit" variant={current ? 'outline' : 'default'} disabled={generate.isPending || receive.isPending || !!current}>{generate.isPending ? 'Gerando…' : 'Gerar QR'}</Button>
         </div>
-        <p id={`${id}-hint`} className="m-0 text-xs text-muted-foreground">{current ? 'Se mudar o valor, este QR deixa de valer aqui e você gera outro.' : 'Começa com tudo o que falta receber. Você pode cobrar só uma parte.'}</p>
+        <p id={`${id}-hint`} className="m-0 text-xs text-muted-foreground">{current ? 'Se mudar o valor, este QR deixa de valer aqui e você gera outro.' : `Começa com ${{ overdue: 'o que está em atraso', next: 'a próxima parcela', all: 'tudo o que falta receber' }[suggestion.reason]}. Você pode ${suggestion.reason === 'all' ? 'cobrar só uma parte' : 'mudar o valor'}.`}</p>
         {error && <p id={`${id}-error`} role="alert" className="m-0 text-sm text-destructive">{error}</p>}
       </form>
       {current && (

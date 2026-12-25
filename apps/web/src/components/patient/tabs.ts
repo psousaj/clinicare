@@ -6,6 +6,7 @@ import { AttendancesTab } from './AttendancesTab';
 import { ChartTab } from './ChartTab';
 import { FinanceTab } from './FinanceTab';
 import { FollowupsTab } from './FollowupsTab';
+import { QuotesTab } from './QuotesTab';
 import type { PatientTabProps } from './record';
 import { RecordTab } from './RecordTab';
 import { SummaryTab } from './SummaryTab';
@@ -22,6 +23,7 @@ export const patientTabs: readonly PatientTab[] = [
   { id: 'prontuario', label: 'Prontuário', access: 'clinical', component: ChartTab },
   { id: 'anexos', label: 'Anexos', access: 'clinical', component: AttachmentsTab },
   { id: 'acompanhamentos', label: 'Acompanhamentos', access: 'patients.read', component: FollowupsTab },
+  { id: 'orcamentos', label: 'Orçamentos', access: 'crm', component: QuotesTab },
   { id: 'financeiro', label: 'Financeiro', access: 'payments', component: FinanceTab },
   { id: 'cadastro', label: 'Cadastro', access: 'patients.read', component: RecordTab },
 ];

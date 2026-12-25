@@ -5,7 +5,7 @@ import { followupsQuery, patientHistoryQuery, patientQuery, patientsQuery } from
 import type { Patient, PatientHistory } from '@/lib/schemas';
 
 /** Diálogos da ficha. Ficam na página, e não na aba, para sobreviverem à troca de aba. */
-export type PatientDialog = 'appointment' | 'register' | 'standalone' | 'followup' | 'edit' | 'export';
+export type PatientDialog = 'appointment' | 'register' | 'standalone' | 'followup' | 'quote' | 'edit' | 'export';
 
 /** O que toda aba recebe. O resto ela mesma consulta: as consultas são compartilhadas pelo cache. */
 export type PatientTabProps = { patientId: string; patient: Patient; /** Paciente arquivado: a aba só mostra, sem nenhuma ação de escrita. */ readOnly: boolean; openDialog: (dialog: PatientDialog) => void };

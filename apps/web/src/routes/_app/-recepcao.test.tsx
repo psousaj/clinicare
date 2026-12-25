@@ -163,10 +163,10 @@ describe('receber', () => {
     renderAt('/recepcao');
     const dialog = await openPayment(user);
     await choose(user, dialog, 'credit_card');
-    await user.clear(within(dialog).getByLabelText('Parcelas'));
-    await user.type(within(dialog).getByLabelText('Parcelas'), '3');
+    await user.clear(within(dialog).getByLabelText('Parcelas no cartão'));
+    await user.type(within(dialog).getByLabelText('Parcelas no cartão'), '3');
     await choose(user, dialog, 'debit_card');
-    expect(within(dialog).queryByLabelText('Parcelas')).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Parcelas/)).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Registrar' }));
     await waitFor(() => expect(called('POST', '/api/payments')[0]?.body).toMatchObject({ method: 'debit_card', installments: 1, amountCents: 15000 }));
   });

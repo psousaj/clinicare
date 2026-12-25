@@ -1,6 +1,7 @@
 import './finance.css';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { FileChartColumn } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { MonthNavigator } from '@/components/finance/MonthNavigator';
 import { QueryError } from '@/components/QueryState';
@@ -20,7 +21,10 @@ export function MonthOverview({ month: requested, onMonth }: { month: string; on
   return (
     <div className="grid gap-4">
       <section className="panel grid gap-5" aria-label="Resultado do mês">
-        <MonthNavigator month={month} until={current} onChange={onMonth} />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <MonthNavigator month={month} until={current} onChange={onMonth} />
+          <Button asChild variant="outline"><Link to="/financeiro/relatorio" search={{ month: month === current ? undefined : month }} preload={false}><FileChartColumn aria-hidden="true" /> Relatório gerencial</Link></Button>
+        </div>
         <QueryError query={report} />
         {report.isPending && <p role="status" className="m-0 min-h-60 text-sm text-[#5b6862]">Somando {monthName(month)}…</p>}
         {data && unused && <FirstUse />}

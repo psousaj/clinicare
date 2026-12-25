@@ -63,12 +63,12 @@ function serveExpenses(byScope: Record<string, unknown[]>) {
 }
 
 describe('Recebimentos', () => {
-  it('a recepção vê o saldo de cada um, sem abas nem totais da clínica', async () => {
+  it('a recepção vê o saldo de cada um, sem os totais da clínica nem as abas do financeiro completo', async () => {
     const { refused, called } = stub('reception');
     renderAt('/financeiro?tab=overview');
     const row = await screen.findByRole('article', { name: 'Marina Álves' });
     expect(row).toHaveTextContent(/Falta receberR\$\s350,00/);
-    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Recebimentos', 'A receber']);
     // 350,00 é o único saldo; o recebido de todos somaria 450,00, e o contratado, 800,00 ou 1.577,00.
     expect(document.body.textContent).not.toMatch(/450,00|800,00|1\.577,00/);
     expect(screen.queryByText(/A receber hoje|Já recebido/)).not.toBeInTheDocument();
@@ -76,13 +76,13 @@ describe('Recebimentos', () => {
     expect(called('GET', '/api/finance/report')).toHaveLength(0);
   });
 
-  it('o administrador vê os totais e as quatro abas; cancelado não conta como a receber', async () => {
+  it('o administrador vê os totais e as cinco abas; cancelado não conta como a receber', async () => {
     stub('admin');
     renderAt('/financeiro');
     expect(await screen.findByText('A receber hoje')).toBeInTheDocument();
     expect(screen.getByText('A receber hoje').parentElement).toHaveTextContent(money('R$ 350,00'));
     expect(screen.getByText('Já recebido, em todos os meses').parentElement).toHaveTextContent(money('R$ 450,00'));
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Recebimentos', 'Visão do mês', 'Despesas', 'Repasse']);
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Recebimentos', 'A receber', 'Visão do mês', 'Despesas', 'Repasse']);
     const cancelled = screen.getByText('Plano: Plano Antigo').closest('article')!;
     expect(cancelled).toHaveTextContent('Cancelado');
     expect(within(cancelled).queryByRole('button', { name: 'Registrar pagamento' })).not.toBeInTheDocument();
@@ -100,7 +100,7 @@ describe('Recebimentos', () => {
     await user.clear(search);
     await user.type(search, '98765');
     expect(await screen.findAllByRole('article', { name: 'João Dias' })).toHaveLength(2);
-    await user.click(screen.getByRole('button', { name: 'A receber' }));
+    await user.click(screen.getByRole('button', { name: 'Em aberto' }));
     expect(screen.getByText(/Nada encontrado para “98765” neste filtro/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Ver todos' }));
     expect(await screen.findByRole('article', { name: 'Marina Álves' })).toBeInTheDocument();
