@@ -163,6 +163,12 @@ integration('Orçamento online com PostgreSQL', () => {
     expect((await ok(main.headers(), 'PUT', `/api/quotes/${quote.id}`, draft())).discountBy).toBeNull();
   });
 
+  it('o cartão criado pela ficha mostra o telefone atual do cadastro', async () => {
+    const patient = (await ok(main.headers(), 'POST', '/api/patients', { fullName: 'Tânia Telefone Reis', phone: '85944440000' })).id as string;
+    const quote = await ok(reception.headers, 'POST', '/api/quotes', draft({ patientId: patient }));
+    expect((await ok(reception.headers, 'GET', `/api/crm/opportunities/${quote.opportunityId}`)).phone).toContain('85944440000');
+  });
+
   it('confere o pedido, o papel e a clínica antes de gravar', async () => {
     const patient = await newPatient(main, 'Vera Validação Lima');
     const post = (body: unknown, headers: Headers_ = reception.headers) => call(headers, 'POST', '/api/quotes', body);

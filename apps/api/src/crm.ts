@@ -4,7 +4,7 @@
  */
 import { and, asc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
-  buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, encryptValue, getDatabase, normalizePhone, patients, procedures, quotes,
+  buildPatientAad, buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, encryptValue, getDatabase, normalizePhone, patients, procedures, quotes,
 } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
@@ -212,16 +212,23 @@ export async function getOpportunity(tenantId: string, id: string) {
   const names = await memberNames(db, [row.createdByUserId, ...events.map((event) => event.actorUserId)]);
   const person = (userId: string | null) => (userId ? { userId, name: names.get(userId) ?? '' } : null);
   const [patient] = row.patientId
-    ? await db.select({ id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt }).from(patients)
+    ? await db.select({
+      id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt,
+      phoneCiphertext: patients.phoneCiphertext, phoneNonce: patients.phoneNonce, phoneKeyVersion: patients.phoneKeyVersion,
+    }).from(patients)
       .where(and(eq(patients.tenantId, tenantId), eq(patients.id, row.patientId)))
     : [];
   const quote = (await quoteBadges(db, tenantId, [id])).get(id);
+  const patientPhone = patient?.phoneCiphertext
+    ? decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce!, keyVersion: patient.phoneKeyVersion! }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion!))
+    : null;
   return {
     ...(quote ? { quote } : {}),
     id: row.id, name: row.name, stage: row.stage, origin: row.origin,
     procedureId: row.procedureId, procedureName, valueCents: row.valueCents,
     patientId: row.patientId, lostReason: row.lostReason, lastMovedAt: row.lastMovedAt, createdAt: row.createdAt, updatedAt: row.updatedAt,
-    phone: revealOpportunityField(row, 'phone'),
+    // O cartão criado pela ficha não guarda telefone: vale o do cadastro, sempre o atual.
+    phone: revealOpportunityField(row, 'phone') ?? patientPhone,
     interest: revealOpportunityField(row, 'interest'),
     notes: revealOpportunityField(row, 'notes'),
     lostNote: revealOpportunityField(row, 'lostNote'),
