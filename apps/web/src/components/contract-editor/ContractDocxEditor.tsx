@@ -2,11 +2,15 @@ import '@docx-editor.dev/react/styles.css';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import ptBR from '@docx-editor.dev/i18n/pt-BR';
 import { DocxEditor, useFonts, type DocxEditorRef } from '@docx-editor.dev/react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type SyntheticEvent } from 'react';
 
 export type ContractDocxEditorApi = {
-  /** Insere `text` no cursor do documento. Devolve `false`, sem lançar, quando não há cursor ou o editor recusa. */
+  /** Insere `text` no cursor do documento. Devolve `false`, sem lançar, quando a pessoa ainda não escolheu o ponto ou o editor recusa. */
   insert(text: string): boolean;
+  /** O texto do documento, com cabeçalhos, rodapés e notas. */
+  text(): string;
+  /** Avisa a cada mudança no documento, até chamar a função devolvida. */
+  onChange(listener: () => void): () => void;
   /** Serializa o documento atual em DOCX; `null` enquanto o editor não montou. */
   save(): Promise<ArrayBuffer | null>;
   /** Se o documento mudou desde que abriu ou desde o último `save()` confirmado por `markSaved()`. */
@@ -47,14 +51,17 @@ export default function ContractDocxEditor({ source, onReady, onDirtyChange, onS
   // Revisão do pacote (monotônica) no último load ou save gravado, e a do `save()` em andamento.
   const savedRevision = useRef<number | null>(null);
   const serializedRevision = useRef<number | null>(null);
+  // O editor abre com o cursor no começo do texto, sem ninguém ter escolhido esse ponto: só vale depois de um clique ou tecla.
+  const placed = useRef(false);
+  const place = (event: SyntheticEvent) => { if ((event.target as Element).closest('[role="textbox"]')) placed.current = true; };
   const api = useMemo<ContractDocxEditorApi>(() => {
     const revision = () => ref.current?.getDocumentHandle()?.revision ?? null;
     return {
       insert(text) {
         const editor = ref.current;
-        if (!editor) return false;
+        if (!editor || !placed.current) return false;
         try {
-          // Sem seleção (documento ainda não clicado, imagem ou células selecionadas) não há onde inserir.
+          // Sem seleção de texto (imagem ou células selecionadas) não há onde inserir.
           if (!editor.getEditor()?.getSelectionRange()) return false;
           const result = editor.exec({ type: 'insertText', text });
           if (result.ok) editor.focus();
@@ -63,6 +70,8 @@ export default function ContractDocxEditor({ source, onReady, onDirtyChange, onS
           return false;
         }
       },
+      text: () => ref.current?.getEditor()?.getParagraphs().map((paragraph) => paragraph.acceptedText).join('\n') ?? '',
+      onChange: (listener) => ref.current?.getEditor()?.on('change', listener) ?? (() => {}),
       async save() {
         if (!ref.current) return null;
         serializedRevision.current = revision();
@@ -79,26 +88,28 @@ export default function ContractDocxEditor({ source, onReady, onDirtyChange, onS
   }, []);
 
   return (
-    <DocxEditor
-      ref={ref}
-      document={source}
-      fonts={fonts}
-      localFonts="off"
-      i18n={ptBR}
-      locale="pt-BR"
-      mode="edit"
-      colorMode="light"
-      rulers={rulers}
-      menu={{ reportIssue: false, onSave, onOpen, children: fileMenu }}
-      onChange={(change) => {
-        // Abrir (ou reabrir) um documento é o novo ponto limpo; edições não trazem `source`.
-        if (change.source) savedRevision.current = change.revision;
-        onDirtyChange(savedRevision.current !== null && change.revision !== savedRevision.current);
-      }}
-      onReady={() => {
-        savedRevision.current = ref.current?.getDocumentHandle()?.revision ?? null;
-        onReady(api);
-      }}
-    />
+    <div className="contract-editor-surface" onClickCapture={place} onKeyDownCapture={place}>
+      <DocxEditor
+        ref={ref}
+        document={source}
+        fonts={fonts}
+        localFonts="off"
+        i18n={ptBR}
+        locale="pt-BR"
+        mode="edit"
+        colorMode="light"
+        rulers={rulers}
+        menu={{ reportIssue: false, onSave, onOpen, children: fileMenu }}
+        onChange={(change) => {
+          // Abrir (ou reabrir) um documento é o novo ponto limpo; edições não trazem `source`.
+          if (change.source) savedRevision.current = change.revision;
+          onDirtyChange(savedRevision.current !== null && change.revision !== savedRevision.current);
+        }}
+        onReady={() => {
+          savedRevision.current = ref.current?.getDocumentHandle()?.revision ?? null;
+          onReady(api);
+        }}
+      />
+    </div>
   );
 }

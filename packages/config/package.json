@@ -19,6 +19,7 @@
     "./application-map": "./src/application-map.ts",
     "./contract-template": "./src/contract-template.ts",
     "./contract-template-cases": "./src/contract-template-cases.ts",
+    "./contract-variables": "./src/contract-variables.ts",
     "./legal": "./src/legal.ts",
     "./pix": "./src/pix.ts",
     "./whatsapp": "./src/whatsapp.ts"

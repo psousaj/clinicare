@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { readDocxTemplateParts } from '@/components/contract-editor/docx-text';
-import { CONTRACT_VARIABLES, checkTemplateVariables } from '@/components/contract-editor/variables';
+import { checkTemplateVariables } from '@/components/contract-editor/variables';
 import type { Tone } from '@/lib/format';
 import { combosQuery, DOCX_TYPE, proceduresQuery } from '@/lib/queries';
 import type { Contract } from '@/lib/schemas';
@@ -38,6 +38,5 @@ export async function docxProblem(file: File, checkVariables: boolean): Promise<
   if (!invalid) return null;
   const { shown, hidden } = invalid;
   const heading = shown.length === 1 ? 'um campo entre chaves que não funciona' : 'campos entre chaves que não funcionam';
-  const accepted = CONTRACT_VARIABLES.map(({ key }) => `{${key}}`).join(', ');
-  return `Este arquivo tem ${heading}: ${shown.join(', ')}${hidden ? ` e mais ${hidden}` : ''}. Corrija no Word ou troque por uma destas variáveis e escolha de novo: ${accepted}.`;
+  return `Este arquivo tem ${heading}: ${shown.join(', ')}${hidden ? ` e mais ${hidden}` : ''}. Corrija no Word e escolha de novo. Os códigos que funcionam estão em Variáveis, na tela do contrato.`;
 }

@@ -32,6 +32,22 @@ const tabs = async () => (await screen.findAllByRole('tab')).map((tab) => tab.te
 const activeTab = () => screen.getByRole('tab', { selected: true });
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 
+describe('dados para contratos no cadastro', () => {
+  const contractData = async () => (await screen.findByRole('heading', { name: 'Dados para contratos' })).parentElement!;
+
+  it('mostra os quatro campos, com o que falta como não informado', async () => {
+    open('reception', '?aba=cadastro', { 'GET /api/patients/p1': () => ({ ...patient, rg: '2001002003-4', address: 'Rua A, 10', maritalStatus: 'stable_union', profession: null }) });
+    const terms = within(await contractData()).getAllByRole('term').map((term) => [term.textContent, term.nextElementSibling!.textContent]);
+    expect(terms).toEqual([['RG', '2001002003-4'], ['Estado civil', 'União estável'], ['Profissão', 'Não informado'], ['Endereço', 'Rua A, 10']]);
+  });
+
+  it('sem nenhum deles, fica em uma linha', async () => {
+    open('admin', '?aba=cadastro');
+    expect(await contractData()).toHaveTextContent('RG, endereço, estado civil e profissão ainda não informados.');
+    expect(within(await contractData()).queryByRole('term')).not.toBeInTheDocument();
+  });
+});
+
 describe('abas da ficha por papel', () => {
   it.each([
     ['admin', ['Resumo', 'Atendimentos', 'Prontuário', 'Anexos', 'Acompanhamentos', 'Orçamentos', 'Financeiro', 'Cadastro']],

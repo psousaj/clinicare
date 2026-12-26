@@ -13,6 +13,10 @@ export const patientSchema = z.looseObject({
   email: z.string().nullish(),
   cpf: z.string().nullish(),
   birthDate: z.string().nullish(),
+  rg: z.string().nullish(),
+  address: z.string().nullish(),
+  maritalStatus: z.enum(['single', 'married', 'stable_union', 'separated', 'divorced', 'widowed']).nullish(),
+  profession: z.string().nullish(),
   notes: z.string().nullish(),
   /** `false`: arquivado, com a ficha só para leitura (ADR 0025). */
   active: z.boolean().optional(),

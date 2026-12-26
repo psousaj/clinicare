@@ -31,6 +31,7 @@ import { settle } from './installments';
 import { ATTACHMENT_TYPES, CATEGORY_NAMES, revealDeleteReason, revealOriginalName, revealTitle } from './patient-attachments';
 import { logger } from './logger';
 import { renderPatientHtml, type PatientExportData } from './patient-export-html';
+import { MARITAL_STATUS_WORDING } from './contract-values';
 import { isUuid, patientResponse } from './patients';
 import { permissionError } from './permissions';
 import { memberNames } from './professionals';
@@ -302,6 +303,10 @@ async function registration(ctx: Context) {
     email: values.email,
     telefone: values.phone,
     cpf: values.cpf,
+    rg: values.rg,
+    endereço: values.address,
+    estadoCivil: values.maritalStatus && MARITAL_STATUS_WORDING[values.maritalStatus],
+    profissão: values.profession,
     dataDeNascimento: values.birthDate,
     observações: values.notes ?? null,
     situação: ctx.patient.deletedAt ? 'desativado' : 'ativo',
@@ -619,12 +624,22 @@ function documentData(ctx: Context, row: typeof followupContracts.$inferSelect) 
   } catch {
     throw unreadable(ctx, 'followup_contracts', row.id, 'materialization_context');
   }
+  // O campo é guardado com o nome que foi escrito no documento: o novo ou o antigo.
+  const { paciente, patient, datas, application, contratacao, plan } = context;
+  const extra = (values: Array<[string, unknown]>) => Object.fromEntries(values.filter(([, value]) => value !== undefined));
+  const procedures = [plan?.procedures, contratacao?.procedimentos, contratacao?.procedimentos_com_sessoes].find((list) => Array.isArray(list));
   return {
-    nome: context.patient?.name ?? null,
-    cpf: context.patient?.cpf ?? null,
-    dataDeNascimento: context.patient?.birthDate ?? null,
-    dataDeAplicação: context.application?.date ?? null,
-    procedimentos: Array.isArray(context.plan?.procedures) ? context.plan.procedures.map(String) : [],
+    nome: paciente?.nome ?? patient?.name ?? null,
+    cpf: paciente?.cpf ?? patient?.cpf ?? null,
+    dataDeNascimento: paciente?.nascimento ?? patient?.birthDate ?? null,
+    dataDeAplicação: datas?.data_prevista ?? application?.date ?? null,
+    procedimentos: Array.isArray(procedures) ? procedures.map(String) : [],
+    ...extra([
+      ['idade', paciente?.idade], ['telefone', paciente?.telefone], ['email', paciente?.email], ['rg', paciente?.rg],
+      ['endereço', paciente?.endereco], ['estadoCivil', paciente?.estado_civil], ['profissão', paciente?.profissao],
+      ['valorTotal', context.valores?.total], ['valorPago', context.valores?.valor_pago], ['saldo', context.valores?.saldo],
+      ['formaDePagamento', context.valores?.forma_de_pagamento], ['parcelas', context.valores?.parcelas],
+    ]),
   };
 }
 

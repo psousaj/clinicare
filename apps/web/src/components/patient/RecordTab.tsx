@@ -1,11 +1,13 @@
 import { Download, Pencil } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { ClinicalNotesNotice } from '@/components/ClinicalNotesNotice';
+import { MARITAL_STATUS_LABELS } from '@/components/PatientContractFields';
 import { Button } from '@/components/ui/button';
 import { ageOn } from '@/lib/civilDate';
 import { formatCpf } from '@/lib/fieldKinds';
 import { civil, clinicToday } from '@/lib/finance';
 import { usePermissions } from '@/lib/permissions';
+import type { Patient } from '@/lib/schemas';
 import { ArchivePatientSection } from './ArchivePatient';
 import { EraseArchivedSection } from './ErasePatient';
 import type { PatientTabProps } from './record';
@@ -29,6 +31,7 @@ export function RecordTab({ patient, readOnly, openDialog }: PatientTabProps) {
           <Item label="CPF">{patient.cpf && formatCpf(patient.cpf)}</Item>
           {can('clinical') && <Item label="Observações" wide>{patient.notes?.trim()}</Item>}
         </dl>
+        <ContractData patient={patient} />
         {!can('clinical') && <div className="mt-4"><ClinicalNotesNotice existing /></div>}
       </section>
       {can('patients.export') && (
@@ -44,6 +47,24 @@ export function RecordTab({ patient, readOnly, openDialog }: PatientTabProps) {
       )}
       {can('patients.remove') && (readOnly ? <EraseArchivedSection patient={patient} /> : <ArchivePatientSection patient={patient} />)}
     </>
+  );
+}
+
+/** O que só o contrato usa. Sem nada preenchido, uma linha basta. */
+function ContractData({ patient: { rg, address, maritalStatus, profession } }: { patient: Patient }) {
+  const filled = !!(rg || address || maritalStatus || profession);
+  return (
+    <div className="mt-5 border-0 border-t border-solid border-border pt-4">
+      <h3 className="mt-0 mb-3 text-sm font-semibold">Dados para contratos</h3>
+      {filled ? (
+        <dl className="patient-data">
+          <Item label="RG">{rg}</Item>
+          <Item label="Estado civil">{maritalStatus && MARITAL_STATUS_LABELS[maritalStatus]}</Item>
+          <Item label="Profissão">{profession}</Item>
+          <Item label="Endereço" wide>{address}</Item>
+        </dl>
+      ) : <p className="m-0 text-sm text-foreground/75">RG, endereço, estado civil e profissão ainda não informados.</p>}
+    </div>
   );
 }
 

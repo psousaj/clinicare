@@ -10,8 +10,8 @@ const textOf = (document: typeof PRIVACY_POLICY) => [
 ].join('\n');
 
 describe('textos legais', () => {
-  it('não tem dado provisório nem revisão pendente', () => {
-    expect(legalPendencies()).toEqual([]);
+  it('não tem dado provisório; falta só a revisão jurídica da versão 2026-12-27', () => {
+    expect(legalPendencies()).toEqual(['revisão jurídica dos textos']);
   });
 
   // Portão do fechamento da versão: `bun run legal:check`.
@@ -48,13 +48,21 @@ describe('textos legais', () => {
   });
 
   it('diz de onde saem as mensagens de WhatsApp e o que a Meta recebe (ADR 0028)', () => {
-    expect(LEGAL_VERSION).toBe('2026-12-26');
     const text = textOf(PRIVACY_POLICY);
     expect(text).toContain('saem do número da própria clínica');
     expect(text).toContain('automaticamente pelo sistema');
     expect(text).toContain('O conteúdo das conversas não é guardado no Clínicare.');
     expect(text).toContain('WhatsApp (Meta): entrega as mensagens enviadas pela clínica e, para isso, recebe o número de telefone e o texto de cada uma.');
     expect(text).not.toContain('do aparelho dela');
+  });
+
+  it('cita a identificação do paciente usada nos contratos, e que ela é guardada cifrada', () => {
+    expect(LEGAL_VERSION).toBe('2026-12-27');
+    const text = textOf(PRIVACY_POLICY);
+    expect(text).toContain('RG, endereço, estado civil e profissão do paciente, quando informados: servem para identificá-lo nos contratos.');
+    expect(text).toContain('Telefone, e-mail, CPF, RG, endereço, estado civil, profissão, observações, respostas de anamnese');
+    // A versão anterior continua reconhecida nos consentimentos já gravados.
+    expect(isLegalVersion('2026-12-26')).toBe(true);
   });
 
   // As fontes são do próprio sistema: nenhuma tela chama o Google.

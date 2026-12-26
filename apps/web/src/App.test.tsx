@@ -105,8 +105,11 @@ describe('Clinic dashboard', () => {
     await user.type(screen.getByLabelText('Telefone'), '11999990000');
     await user.type(screen.getByLabelText(/e-mail/i), 'paula@example.com');
     await user.type(screen.getByLabelText('CPF'), '12345678901');
+    await user.click(screen.getByText('Dados para contratos (opcional)'));
+    await user.type(screen.getByLabelText('RG'), ' 2001002003-4 SSP/CE ');
+    await user.selectOptions(screen.getByLabelText('Estado civil'), 'União estável');
     await user.click(screen.getByRole('button', { name: /salvar paciente/i }));
-    await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ fullName: 'Paula Souza', birthDate: null, phone: '11999990000', email: 'paula@example.com', cpf: '123.456.789-01', notes: null }));
+    await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ fullName: 'Paula Souza', birthDate: null, phone: '11999990000', email: 'paula@example.com', cpf: '123.456.789-01', rg: '2001002003-4 SSP/CE', address: null, maritalStatus: 'stable_union', profession: null, notes: null }));
     expect(await screen.findByRole('heading', { name: 'Pacientes', level: 2 })).toBeInTheDocument();
   });
 });
@@ -972,7 +975,7 @@ describe('Acompanhamentos', () => {
 
   it('edits patient data from the patient detail page', async () => {
     routes['GET /api/patients/p1/history'] = () => ({
-      patient: { ...marina, phone: '5511999990000', email: 'marina@example.com', cpf: '12345678901', birthDate: '1990-04-12', notes: 'Observação atual' },
+      patient: { ...marina, phone: '5511999990000', email: 'marina@example.com', cpf: '12345678901', birthDate: '1990-04-12', notes: 'Observação atual', rg: '123', address: 'Rua A, 10', maritalStatus: 'single', profession: 'Professora' },
       events: [], pending: [],
     });
     routes['PUT /api/patients/p1'] = () => ({});
@@ -986,9 +989,16 @@ describe('Acompanhamentos', () => {
     await user.type(within(dialog).getByLabelText('Nome completo'), 'Marina Souza');
     await user.clear(within(dialog).getByLabelText('Telefone'));
     await user.type(within(dialog).getByLabelText('Telefone'), '11988887777');
+    // Fechado, o grupo envia o que já estava guardado; aberto, dá para trocar e apagar.
+    expect(within(dialog).getByText('Dados para contratos (opcional)').closest('details')).not.toHaveAttribute('open');
+    expect(within(dialog).getByLabelText('Endereço')).toHaveValue('Rua A, 10');
+    await user.click(within(dialog).getByText('Dados para contratos (opcional)'));
+    await user.selectOptions(within(dialog).getByLabelText('Estado civil'), 'Casado(a)');
+    await user.clear(within(dialog).getByLabelText('Profissão'));
     await user.click(within(dialog).getByRole('button', { name: /salvar alterações/i }));
     await waitFor(() => expect(calls.find((call) => call.url === '/api/patients/p1' && call.method === 'PUT')?.body).toEqual({
       fullName: 'Marina Souza', email: 'marina@example.com', phone: '11988887777', cpf: '123.456.789-01', birthDate: '1990-04-12', notes: 'Observação atual',
+      rg: '123', address: 'Rua A, 10', maritalStatus: 'married', profession: null,
     }));
   });
 

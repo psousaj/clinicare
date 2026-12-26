@@ -470,6 +470,13 @@
       "when": 1795663000029,
       "tag": "0066_whatsapp_automation",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1795663000030,
+      "tag": "0067_patient_contract_identity",
+      "breakpoints": true
     }
   ]
 }

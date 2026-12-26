@@ -37,7 +37,7 @@ const CSP = `default-src 'none'; style-src 'sha256-${createHash('sha256').update
 const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const escapeHtml = (value: unknown) => String(value).replace(/[&<>"']/g, (character) => ENTITIES[character]!);
 
-const ACRONYMS: Array<[RegExp, string]> = [[/\bip\b/g, 'IP'], [/\bcpf\b/g, 'CPF'], [/\bcnpj\b/g, 'CNPJ'], [/\bgov br\b/g, 'GOV.BR'], [/\bgb\b/g, 'GB'], [/\bemail\b/g, 'e-mail']];
+const ACRONYMS: Array<[RegExp, string]> = [[/\bip\b/g, 'IP'], [/\bcpf\b/g, 'CPF'], [/\brg\b/g, 'RG'], [/\bcnpj\b/g, 'CNPJ'], [/\bgov br\b/g, 'GOV.BR'], [/\bgb\b/g, 'GB'], [/\bemail\b/g, 'e-mail']];
 
 /** `dataDeNascimento` → `Data de nascimento`. */
 function label(key: string) {

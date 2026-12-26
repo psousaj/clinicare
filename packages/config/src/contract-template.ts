@@ -1,7 +1,8 @@
 // O que a API e o editor reconhecem como campo num DOCX de contrato. Os dois usam este módulo, para não divergirem.
+import { CONTRACT_VARIABLE_GROUPS } from './contract-variables';
 
-/** Variáveis que o contrato pode usar. */
-export const CONTRACT_VARIABLE_KEYS = [
+// Ordem das chaves antigas preservada: um documento só com elas deriva a mesma configuração de antes.
+const LEGACY_KEYS = [
   'patient.name',
   'patient.cpf',
   'patient.birthDate',
@@ -10,7 +11,13 @@ export const CONTRACT_VARIABLE_KEYS = [
   'clinic.name',
   'application.date',
   'plan.procedures',
-] as const;
+];
+const CATALOG = CONTRACT_VARIABLE_GROUPS.flatMap((group) => group.variables);
+
+/** Variáveis que o contrato pode usar: as do catálogo e as chaves antigas. */
+export const CONTRACT_VARIABLE_KEYS: readonly string[] = [...LEGACY_KEYS, ...CATALOG.map((variable) => variable.key)];
+// As que são listas: só dentro do bloco delas vale `{.}`.
+const LIST_KEYS = CATALOG.filter((variable) => variable.snippet.startsWith('{#')).flatMap((variable) => [variable.key, ...(variable.legacyKeys ?? [])]);
 
 /** Partes do DOCX que o Docxtemplater preenche e que têm texto. */
 export const CONTRACT_TEMPLATE_PART = /^word\/(document|header|footer|footnotes|comments|diagrams\/data|diagrams\/drawing)\d*\.xml$/;
@@ -18,7 +25,7 @@ export const CONTRACT_TEMPLATE_PART = /^word\/(document|header|footer|footnotes|
 /** `unknown`: campo completo que não existe. `broken`: chave ou bloco que não abre e fecha. `text` é o trecho como escrito. */
 export type TemplateProblem = { kind: 'unknown' | 'broken'; text: string };
 
-const isVariable = (name: string) => (CONTRACT_VARIABLE_KEYS as readonly string[]).includes(name);
+const isVariable = (name: string) => CONTRACT_VARIABLE_KEYS.includes(name);
 // Só as cinco entidades que o Docxtemplater decodifica dentro de um campo.
 const decode = (text: string) => text.replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
 
@@ -40,7 +47,7 @@ function templateText(xml: string) {
 
 /**
  * Confere os campos entre chaves de cada parte do DOCX com as regras do Docxtemplater: nada é aparado, `#`, `^`, `-` e `/`
- * abrem e fecham blocos e `{.}` só vale no bloco dos procedimentos. Tudo o que sairia em branco ou falharia ao gerar vira
+ * abrem e fecham blocos e `{.}` só vale no bloco de uma lista. Tudo o que sairia em branco ou falharia ao gerar vira
  * problema; `variables` são as variáveis usadas.
  */
 export function inspectContractTemplate(parts: readonly string[]): { variables: string[]; problems: TemplateProblem[] } {
@@ -76,7 +83,7 @@ export function inspectContractTemplate(parts: readonly string[]): { variables: 
       } else if (block) {
         if (isVariable(name)) variables.add(name);
         else report('unknown', written);
-        open.push({ name, text: written, list: name === 'plan.procedures' && !content.startsWith('^') });
+        open.push({ name, text: written, list: LIST_KEYS.includes(name) && !content.startsWith('^') });
       } else if (content === '.') {
         if (!open.some((item) => item.list)) report('broken', written);
       } else if (isVariable(content)) {

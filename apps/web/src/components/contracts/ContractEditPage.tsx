@@ -106,7 +106,7 @@ export function ContractEditPage({ contract }: { contract: Contract }) {
         {canEdit
           ? <ContractEditorFrame editor={editor} onSave={() => void save()} onImport={() => { if (canImport && !busy) setDialog('import'); }} />
           : <ContractFileCard saved={saved} canImport={canImport} downloading={download.isPending} onImport={() => setDialog('import')} onDownload={() => download.mutate()} />}
-        <ContractVariables onInsert={canEdit ? (text) => editor.api?.insert(text) ?? false : undefined} disabled={canEdit && !editor.ready} />
+        <ContractVariables mode={canEdit ? 'insert' : 'copy'} api={editor.ready ? editor.api : null} />
       </div>
 
       {dialog === 'details' && <ContractDetailsDialog contract={contract} onClose={closeDialog.onClose} />}
