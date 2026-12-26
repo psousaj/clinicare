@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   authAccounts, authSessions, authUsers, clinicClosures, clinicEntitlements, clinicStorageUsage, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanFeatures,
-  saasPlanRequests, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships,
+  saasPlanRequests, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships, migrateDatabase,
 } from '@clinicare/db';
 import { verifyClinicPassword } from '@clinicare/api/src/admin-commands';
 import { closeClinic, reopenClinic } from '@clinicare/api/src/clinic-closure';
@@ -71,6 +71,8 @@ integration('platform admin panel', () => {
   };
 
   beforeAll(async () => {
+    // Em produção quem migra é a API; num banco novo a suíte não pode depender de ela ter rodado antes.
+    await migrateDatabase();
     const db = getDatabase();
     originalCatalog = await db.select({ id: saasPlans.id, priceCents: saasPlans.priceCents, billingInterval: saasPlans.billingInterval, available: saasPlans.available }).from(saasPlans);
     originalPlanFeatures = await db.select().from(saasPlanFeatures);

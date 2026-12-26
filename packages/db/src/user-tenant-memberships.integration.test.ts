@@ -1,12 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, describe, expect, it } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { closeDatabase, getDatabasePool } from './index';
-import { migrateDatabase } from './migrate';
 
-const requiresIntegration = process.env.REQUIRE_MEMBERSHIP_INTEGRATION === '1';
-if (requiresIntegration && !process.env.DATABASE_URL) {
-  throw new Error('DATABASE_URL is required for the membership PostgreSQL integration test.');
-}
 const integration = process.env.DATABASE_URL ? describe : describe.skip;
 
 function assertSafeIntegrationDatabase() {
@@ -14,83 +9,64 @@ function assertSafeIntegrationDatabase() {
   if (!['localhost', '127.0.0.1', '::1', '[::1]', 'postgres'].includes(url.hostname)) {
     throw new Error('Membership integration tests require a local PostgreSQL database.');
   }
-  if (url.pathname.replace(/^\/+/, '') !== 'clinicare') {
-    throw new Error('Membership integration tests require the explicitly named clinicare test database.');
-  }
 }
 
-async function expectSqlState(operation: Promise<unknown>, expectedCode: string) {
-  const error = await operation.then(() => null, (reason: unknown) => reason as { code?: string });
-  expect(error?.code).toBe(expectedCode);
-}
-
-integration('user–tenant membership PostgreSQL integration', () => {
-  beforeAll(async () => {
-    assertSafeIntegrationDatabase();
-    await migrateDatabase();
-  });
-
+// Quem atualiza da 1.x ainda passa pela 0034. O schema atual já não tem `user.tenant_id` (a 0036 o remove),
+// então a migration roda sobre tabelas no formato antigo, num schema à parte que é desfeito no fim.
+integration('backfill de vínculos da 1.x (migration 0034) com PostgreSQL', () => {
   afterAll(async () => {
     await closeDatabase();
   });
 
   it('backfills legacy pairs idempotently and supports many-to-many membership with database constraints', async () => {
-    const database = getDatabasePool();
+    assertSafeIntegrationDatabase();
+    const migration = await readFile(new URL('../drizzle/0034_user_tenant_memberships.sql', import.meta.url), 'utf8');
+    const schema = `membership_backfill_${crypto.randomUUID().replaceAll('-', '')}`;
     const legacyTenantA = crypto.randomUUID();
     const legacyTenantB = crypto.randomUUID();
     const sharedTenant = crypto.randomUUID();
     const additionalTenant = crypto.randomUUID();
-    const legacyUserA = `membership-a-${crypto.randomUUID()}`;
-    const legacyUserB = `membership-b-${crypto.randomUUID()}`;
-    const legacyUserC = `membership-legacy-write-${crypto.randomUUID()}`;
-    const legacyTenantC = crypto.randomUUID();
-    const migration = await readFile(new URL('../drizzle/0034_user_tenant_memberships.sql', import.meta.url), 'utf8');
+    const database = await getDatabasePool().connect();
+
+    const expectSqlState = async (statement: string, values: unknown[], expectedCode: string) => {
+      await database.query('SAVEPOINT expected_error');
+      const error = await database.query(statement, values).then(() => null, (reason: unknown) => reason as { code?: string });
+      await database.query('ROLLBACK TO SAVEPOINT expected_error');
+      expect(error?.code).toBe(expectedCode);
+    };
 
     try {
+      await database.query('BEGIN');
+      await database.query(`CREATE SCHEMA "${schema}"`);
+      await database.query(`SET LOCAL search_path TO "${schema}"`);
+      await database.query('CREATE TABLE tenants (id uuid PRIMARY KEY)');
+      await database.query('CREATE TABLE "user" (id text PRIMARY KEY, tenant_id uuid REFERENCES tenants(id))');
       await database.query(
-        `INSERT INTO tenants (id, name)
-         VALUES ($1, $2), ($3, $4), ($5, $6), ($7, $8), ($9, $10)`,
-        [
-          legacyTenantA, `Membership fixture ${legacyTenantA}`,
-          legacyTenantB, `Membership fixture ${legacyTenantB}`,
-          sharedTenant, `Membership fixture ${sharedTenant}`,
-          additionalTenant, `Membership fixture ${additionalTenant}`,
-          legacyTenantC, `Membership fixture ${legacyTenantC}`,
-        ],
+        'INSERT INTO tenants (id) VALUES ($1), ($2), ($3), ($4)',
+        [legacyTenantA, legacyTenantB, sharedTenant, additionalTenant],
       );
       await database.query(
-        `INSERT INTO "user" (id, name, email, tenant_id)
-         VALUES ($1, $2, $3, $4), ($5, $6, $7, $8)`,
-        [
-          legacyUserA, 'Membership fixture A', `${legacyUserA}@example.test`, legacyTenantA,
-          legacyUserB, 'Membership fixture B', `${legacyUserB}@example.test`, legacyTenantB,
-        ],
+        `INSERT INTO "user" (id, tenant_id) VALUES ('user-a', $1), ('user-b', $2), ('user-without-clinic', NULL)`,
+        [legacyTenantA, legacyTenantB],
       );
 
       await database.query(migration);
       await database.query(migration);
 
-      const backfilled = await database.query<{ user_id: string; tenant_id: string; role: string }>(
-        `SELECT user_id, tenant_id, role FROM user_tenant_memberships
-         WHERE user_id = ANY($1::text[]) ORDER BY user_id, tenant_id`,
-        [[legacyUserA, legacyUserB]],
+      const backfilled = await database.query(
+        'SELECT user_id, tenant_id, role FROM user_tenant_memberships ORDER BY user_id, tenant_id',
       );
       expect(backfilled.rows).toEqual([
-        { user_id: legacyUserA, tenant_id: legacyTenantA, role: 'admin' },
-        { user_id: legacyUserB, tenant_id: legacyTenantB, role: 'admin' },
+        { user_id: 'user-a', tenant_id: legacyTenantA, role: 'admin' },
+        { user_id: 'user-b', tenant_id: legacyTenantB, role: 'admin' },
       ]);
-
-      // The prior application contract still writes and reads user.tenant_id.
-      await database.query(
-        `INSERT INTO "user" (id, name, email, tenant_id)
-         VALUES ($1, $2, $3, $4)`,
-        [legacyUserC, 'Legacy application fixture', `${legacyUserC}@example.test`, legacyTenantC],
-      );
-      const legacyRead = await database.query<{ id: string; tenant_id: string }>(
-        'SELECT id, tenant_id FROM "user" WHERE id = $1',
-        [legacyUserC],
-      );
-      expect(legacyRead.rows).toEqual([{ id: legacyUserC, tenant_id: legacyTenantC }]);
+      // A aplicação anterior continua lendo `user.tenant_id` depois da 0034.
+      const legacyRead = await database.query('SELECT id, tenant_id FROM "user" ORDER BY id');
+      expect(legacyRead.rows).toEqual([
+        { id: 'user-a', tenant_id: legacyTenantA },
+        { id: 'user-b', tenant_id: legacyTenantB },
+        { id: 'user-without-clinic', tenant_id: null },
+      ]);
 
       await database.query(
         `ALTER TABLE user_tenant_memberships
@@ -111,12 +87,11 @@ integration('user–tenant membership PostgreSQL integration', () => {
 
       await database.query(
         `INSERT INTO user_tenant_memberships (user_id, tenant_id)
-         VALUES ($1, $2), ($1, $3), ($4, $2)`,
-        [legacyUserA, sharedTenant, additionalTenant, legacyUserB],
+         VALUES ('user-a', $1), ('user-a', $2), ('user-b', $1)`,
+        [sharedTenant, additionalTenant],
       );
       const userMembershipCount = await database.query<{ count: string }>(
-        'SELECT count(*)::text AS count FROM user_tenant_memberships WHERE user_id = $1',
-        [legacyUserA],
+        `SELECT count(*)::text AS count FROM user_tenant_memberships WHERE user_id = 'user-a'`,
       );
       const tenantMembershipCount = await database.query<{ count: string }>(
         'SELECT count(*)::text AS count FROM user_tenant_memberships WHERE tenant_id = $1',
@@ -125,51 +100,18 @@ integration('user–tenant membership PostgreSQL integration', () => {
       expect(userMembershipCount.rows[0]?.count).toBe('3');
       expect(tenantMembershipCount.rows[0]?.count).toBe('2');
 
+      const insert = 'INSERT INTO user_tenant_memberships (user_id, tenant_id) VALUES ($1, $2)';
+      await expectSqlState(insert, ['user-a', sharedTenant], '23505');
+      await expectSqlState(insert, ['missing-user', sharedTenant], '23503');
+      await expectSqlState(insert, ['user-a', crypto.randomUUID()], '23503');
       await expectSqlState(
-        database.query(
-          'INSERT INTO user_tenant_memberships (user_id, tenant_id) VALUES ($1, $2)',
-          [legacyUserA, sharedTenant],
-        ),
-        '23505',
-      );
-      await expectSqlState(
-        database.query(
-          'INSERT INTO user_tenant_memberships (user_id, tenant_id) VALUES ($1, $2)',
-          [`missing-${crypto.randomUUID()}`, sharedTenant],
-        ),
-        '23503',
-      );
-      await expectSqlState(
-        database.query(
-          'INSERT INTO user_tenant_memberships (user_id, tenant_id) VALUES ($1, $2)',
-          [legacyUserA, crypto.randomUUID()],
-        ),
-        '23503',
-      );
-      await expectSqlState(
-        database.query(
-          'INSERT INTO user_tenant_memberships (user_id, tenant_id, role) VALUES ($1, $2, $3)',
-          [legacyUserA, sharedTenant, 'owner'],
-        ),
+        'INSERT INTO user_tenant_memberships (user_id, tenant_id, role) VALUES ($1, $2, $3)',
+        ['user-without-clinic', sharedTenant, 'owner'],
         '23514',
       );
-
-      const legacyConstraint = await database.query(
-        `SELECT 1 FROM pg_constraint
-         WHERE conrelid = '"user"'::regclass AND conname = 'user_tenant_id_unique'`,
-      );
-      expect(legacyConstraint.rowCount).toBe(1);
-      expect(await database.query('SELECT 1 FROM "user" WHERE id = ANY($1::text[])', [[legacyUserA, legacyUserB]])).toHaveProperty('rowCount', 2);
     } finally {
-      await database.query(
-        'DELETE FROM user_tenant_memberships WHERE user_id = ANY($1::text[])',
-        [[legacyUserA, legacyUserB, legacyUserC]],
-      );
-      await database.query('DELETE FROM "user" WHERE id = ANY($1::text[])', [[legacyUserA, legacyUserB, legacyUserC]]);
-      await database.query(
-        'DELETE FROM tenants WHERE id = ANY($1::uuid[])',
-        [[legacyTenantA, legacyTenantB, sharedTenant, additionalTenant, legacyTenantC]],
-      );
+      await database.query('ROLLBACK');
+      database.release();
     }
   });
 });

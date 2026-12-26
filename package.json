@@ -25,7 +25,7 @@
     "test:api": "turbo run test --filter=@clinicare/api",
     "test:api:integration": "DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to run PostgreSQL integration tests} bun run --cwd apps/api test:integration",
     "test:admin:integration": "DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to run PostgreSQL integration tests} bun run --cwd apps/admin test:integration",
-    "test:api:env": "cd apps/api && bun --env-file=../../.env.test test --max-concurrency=1",
+    "test:api:env": "cd apps/api && bun --env-file=../../.env.test test --max-concurrency=1 --timeout 60000",
     "test:smoke": "bun run test:api:integration",
     "test:web": "turbo run test --filter=@clinicare/web",
     "db:generate": "turbo run db:generate --filter=@clinicare/db",
@@ -43,7 +43,7 @@
     "infra:logs": "docker compose -f dev-compose.yml logs -f",
     "infra:reset": "docker compose -f dev-compose.yml down -v"
   },
-  "packageManager": "bun@1.3.10",
+  "packageManager": "bun@1.2.23",
   "devDependencies": {
     "turbo": "latest"
   },

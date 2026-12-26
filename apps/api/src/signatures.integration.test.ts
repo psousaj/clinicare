@@ -93,7 +93,6 @@ integration('PostgreSQL signatures API', () => {
     for (const [processId, group] of tokenEntries) {
       tokenByProcess[processId] = { patient: group.patient.token, professional: group.professional.token };
     }
-    patientTokens = tokenEntries.map(([, group]) => group.patient.token);
 
     documentIds = [];
     documentByContract = {};
@@ -108,7 +107,11 @@ integration('PostgreSQL signatures API', () => {
     expect(processes).toHaveLength(2);
 
     const participants = await db.select().from(signatureParticipants).where(eq(signatureParticipants.tenantId, tenantId));
-    patientParticipantIds = participants.filter((participant) => participant.role === 'patient').map((participant) => participant.id);
+    // Nem o JSON da resposta nem o banco garantem ordem: as três listas saem do mesmo processo, índice a índice.
+    const processIds = processes.map((process) => process.id);
+    patientTokens = processIds.map((processId) => tokenByProcess[processId]!.patient);
+    documentIds = processIds.map((processId) => documentByContract[processes.find((process) => process.id === processId)!.followupContractId]!);
+    patientParticipantIds = processIds.map((processId) => participants.find((participant) => participant.processId === processId && participant.role === 'patient')!.id);
     professionalParticipantId = participants.find((participant) => participant.role === 'professional')!.id;
     expect(patientParticipantIds).toHaveLength(2);
     expect(new Set(patientParticipantIds).size).toBe(2);

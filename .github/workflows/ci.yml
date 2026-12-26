@@ -1,0 +1,155 @@
+# Integração contínua. O repositório é público: nada de segredos, deploy ou acesso à produção.
+# As senhas e chaves daqui e dos scripts só abrem os serviços descartáveis do próprio job.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Um push novo no mesmo PR cancela a execução anterior; em main e nas execuções manuais nada é cancelado.
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  TZ: UTC
+  TURBO_TELEMETRY_DISABLED: '1'
+  ASTRO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  verify:
+    name: Tipos, textos legais, unitários e builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json # campo packageManager
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+          package-manager-cache: false
+      - &cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+      - &install
+        run: bun install --frozen-lockfile
+      # Os mesmos pacotes da imagem de produção (Dockerfile).
+      - &libreoffice
+        name: LibreOffice, para converter contratos em PDF
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-writer fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation
+      - run: bun run typecheck
+      - run: bun run --cwd packages/config legal:check
+      # Sem DATABASE_URL, os testes de integração são pulados aqui.
+      - run: bunx turbo run test --filter='!@clinicare/web'
+      - run: bun run build
+
+  web:
+    name: Testes da web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *bun
+      - *node
+      - *cache
+      - *install
+      - run: bun run --cwd apps/web test
+
+  api-integration:
+    name: Integração da API, parte ${{ matrix.shard }} de 3
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ao mudar a quantidade de partes, mude também o 3 do nome e o do awk.
+        shard: [1, 2, 3]
+    # Cada parte roda em sua máquina, com banco e bucket só dela.
+    services: &services
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: clinicare
+          POSTGRES_USER: clinicare
+          POSTGRES_PASSWORD: clinicare
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U clinicare -d clinicare"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+      ministack:
+        image: ministackorg/ministack:1.5.0
+        ports: ['4566:4566']
+    env:
+      DATABASE_URL: postgresql://clinicare:clinicare@localhost:5432/clinicare
+      MINISTACK_ENDPOINT: http://127.0.0.1:4566
+      MINISTACK_ACCESS_KEY_ID: test
+      MINISTACK_SECRET_ACCESS_KEY: test
+      MINISTACK_BUCKET: clinicare-ci
+    steps:
+      - *checkout
+      - *bun
+      - *node
+      - *cache
+      - *install
+      - *libreoffice
+      - &bucket
+        name: Criar o bucket no MiniStack
+        run: curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -X PUT "$MINISTACK_ENDPOINT/$MINISTACK_BUCKET"
+      - name: Testes de integração
+        env:
+          SHARD: ${{ matrix.shard }}
+        # Arquivos novos entram sozinhos numa das partes.
+        run: |
+          files=$(cd apps/api && ls src/*.integration.test.ts | awk "NR % 3 == $SHARD - 1")
+          TEST_FILES="$files" bun run --cwd apps/api test:integration
+
+  other-integration:
+    name: Integração do banco, do painel e do storage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services: *services
+    env:
+      DATABASE_URL: postgresql://clinicare:clinicare@localhost:5432/clinicare
+      MINISTACK_ENDPOINT: http://127.0.0.1:4566
+      MINISTACK_ACCESS_KEY_ID: test
+      MINISTACK_SECRET_ACCESS_KEY: test
+      MINISTACK_BUCKET: clinicare-ci
+      MINISTACK_TEST_BUCKET: clinicare-test
+    steps:
+      - *checkout
+      - *bun
+      - *node
+      - *cache
+      - *install
+      - *bucket
+      - name: Banco e migrations
+        run: bun run --cwd packages/db test:integration
+      - name: Migração do namespace, num banco à parte
+        env:
+          PGPASSWORD: clinicare
+          NAMESPACE_TEST_DATABASE_URL: postgresql://clinicare:clinicare@localhost:5432/clinicare_namespace_test_ci
+        run: |
+          psql -h localhost -U clinicare -d clinicare -c 'create database clinicare_namespace_test_ci'
+          bun run --cwd packages/db test:namespace-integration
+      - name: Painel administrativo
+        run: bun run --cwd apps/admin test:integration
+      - name: Storage no MiniStack
+        run: |
+          curl -fsS -X PUT "$MINISTACK_ENDPOINT/$MINISTACK_TEST_BUCKET"
+          bun run --cwd apps/api test:ministack

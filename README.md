@@ -148,4 +148,17 @@ bun run test:web
 bun run build
 ```
 
-Os testes unitários são locais; a suíte de integração da API usa PostgreSQL real com `DATABASE_URL`, migrations aplicadas e tenants isolados. `bun run test:smoke` executa o smoke test dos fluxos críticos (paciente, catálogo, acompanhamento, assinatura, agenda, atendimento, pagamento e histórico) contra PostgreSQL. `bun run build` gera artefatos; `docker compose build app` valida a imagem multi-stage de produção.
+Os testes unitários são locais, mas os da API precisam do LibreOffice (`libreoffice-writer`) para converter DOCX em PDF. A suíte de integração da API usa PostgreSQL real com `DATABASE_URL` (as migrations são aplicadas pelos próprios testes) e tenants isolados, além do storage quando `MINISTACK_*` estiver definido. `bun run test:api:integration` roda todos os arquivos `*.integration.test.ts`; para alguns deles, passe `TEST_FILES="src/quotes.integration.test.ts src/crm.integration.test.ts"`. Use um banco só para testes. `bun run test:smoke` é um atalho para a mesma suíte. `bun run build` gera artefatos; `docker compose build app` valida a imagem multi-stage de produção.
+
+### O que roda onde
+
+O CI (`.github/workflows/ci.yml`) roda em pull requests, em cada push para `main` e à mão (aba Actions, “Run workflow”). Ele não usa segredos, não faz deploy e não toca em produção. Usa o Bun do campo `packageManager`, o mesmo da imagem de produção (`Dockerfile`), o Node do `mise.toml`, o relógio em UTC e nenhum `.env`.
+
+| Job | O que roda | Serviços |
+| --- | --- | --- |
+| Tipos, textos legais, unitários e builds | `typecheck`, `legal:check`, testes unitários dos apps e pacotes (menos a web) e `build` | LibreOffice |
+| Testes da web | `bun run --cwd apps/web test` (os testes simulam o navegador em `America/Fortaleza`) | nenhum |
+| Integração da API, em 3 partes | todos os `apps/api/src/*.integration.test.ts`, divididos entre as partes | PostgreSQL 18, MiniStack 1.5.0 e LibreOffice |
+| Integração do banco, do painel e do storage | `test:integration` e `test:namespace-integration` de `packages/db`, `test:integration` do painel e `test:ministack` | PostgreSQL 18 e MiniStack 1.5.0 |
+
+Ficam fora do CI, por exigirem contas reais: `test:r2` (Cloudflare R2) e `test:email-integration` (Resend). A imagem de produção também não é construída no CI.
