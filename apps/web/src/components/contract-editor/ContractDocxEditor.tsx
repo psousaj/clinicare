@@ -2,7 +2,7 @@ import '@docx-editor.dev/react/styles.css';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import ptBR from '@docx-editor.dev/i18n/pt-BR';
 import { DocxEditor, useFonts, type DocxEditorRef } from '@docx-editor.dev/react';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 export type ContractDocxEditorApi = {
   /** Insere `text` no cursor do documento. Devolve `false`, sem lançar, quando não há cursor ou o editor recusa. */
@@ -18,15 +18,32 @@ export type ContractDocxEditorApi = {
 export type ContractDocxEditorProps = {
   source: ArrayBuffer | 'blank';
   onReady(api: ContractDocxEditorApi): void;
+  /** A cada mudança no documento: se há algo ainda não salvo. */
+  onDirtyChange(dirty: boolean): void;
+  /** Arquivo › Salvar e Arquivo › Abrir do próprio editor: seguem o caminho da página, com as mesmas conferências. */
+  onSave(): void;
+  onOpen(): void;
 };
 
 // Só as fontes empacotadas (servidas pelo próprio bundle): sem Google Fonts e sem ler fontes do computador.
 const packaged = packagedFonts();
+// Sem Exportar e Imprimir, que dependem de conversores que não temos: quem gera o PDF é a publicação.
+const fileMenu = (
+  <DocxEditor.Menu.File>
+    <DocxEditor.Menu.Open />
+    <DocxEditor.Menu.Save />
+    <DocxEditor.Menu.Separator />
+    <DocxEditor.Menu.PageSetup />
+  </DocxEditor.Menu.File>
+);
+// No celular a régua só tira espaço da folha.
+const showRulers = () => !window.matchMedia('(max-width: 700px)').matches;
 
 // Editor DOCX Eigenpal (Apache-2.0), roda inteiro no navegador. Carregado sob demanda (React.lazy).
-export default function ContractDocxEditor({ source, onReady }: ContractDocxEditorProps) {
+export default function ContractDocxEditor({ source, onReady, onDirtyChange, onSave, onOpen }: ContractDocxEditorProps) {
   const ref = useRef<DocxEditorRef>(null);
   const fonts = useFonts(packaged);
+  const [rulers] = useState(showRulers);
   // Revisão do pacote (monotônica) no último load ou save gravado, e a do `save()` em andamento.
   const savedRevision = useRef<number | null>(null);
   const serializedRevision = useRef<number | null>(null);
@@ -71,10 +88,12 @@ export default function ContractDocxEditor({ source, onReady }: ContractDocxEdit
       locale="pt-BR"
       mode="edit"
       colorMode="light"
-      title="Modelo do contrato"
+      rulers={rulers}
+      menu={{ reportIssue: false, onSave, onOpen, children: fileMenu }}
       onChange={(change) => {
         // Abrir (ou reabrir) um documento é o novo ponto limpo; edições não trazem `source`.
         if (change.source) savedRevision.current = change.revision;
+        onDirtyChange(savedRevision.current !== null && change.revision !== savedRevision.current);
       }}
       onReady={() => {
         savedRevision.current = ref.current?.getDocumentHandle()?.revision ?? null;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import PizZip from 'pizzip';
-import { CONTRACT_CONTEXT_INCOMPLETE, defaultContextConfiguration, inspectDocxPlaceholders, renderDocx, validateDocxPlaceholders } from './contract-materialization';
+import { CONTRACT_CONTEXT_INCOMPLETE, assertRequiredContext, defaultContextConfiguration, deriveMaterializationConfiguration, inspectDocxPlaceholders, renderDocx, validateDocxPlaceholders, validatePlaceholderConfiguration } from './contract-materialization';
 
 function docx(text: string) {
   const zip = new PizZip();
@@ -26,7 +26,30 @@ describe('contract DOCX materialization', () => {
     expect(() => validateDocxPlaceholders(docx('{arbitrary.code}'), contexts, ['patient.name'], [])).toThrow('desconhecido');
   });
   it('returns empty optional values and rejects missing required context', () => {
-    expect(() => renderDocx(docx('{patient.name}'), {}, { contexts, allowedPlaceholders: ['patient.name'], requiredPlaceholders: ['patient.name'] })).toThrow(CONTRACT_CONTEXT_INCOMPLETE);
+    expect(() => renderDocx(docx('{patient.name}'), {}, { contexts, allowedPlaceholders: ['patient.name'], requiredPlaceholders: ['patient.name'] })).toThrow('Falta o nome do paciente. Complete o cadastro e gere o contrato de novo.');
     expect(() => renderDocx(docx('{patient.name}'), {}, { contexts: { ...contexts, patient: { enabled: true, required: false } }, allowedPlaceholders: ['patient.name'], requiredPlaceholders: [] })).not.toThrow();
+  });
+  it('derives contexts, allowed and required placeholders from the document', () => {
+    const derived = deriveMaterializationConfiguration(docx('{application.date} {#plan.procedures}{.}{/plan.procedures} {patient.cpf} {patient.cpf}'));
+    expect(derived.allowedPlaceholders).toEqual(['patient.cpf', 'application.date', 'plan.procedures']);
+    expect(derived.requiredPlaceholders).toEqual(['patient.cpf', 'plan.procedures']);
+    expect(derived.contexts).toEqual({ ...defaultContextConfiguration(), patient: { enabled: true, required: true }, application: { enabled: true, required: false }, plan: { enabled: true, required: true } });
+    expect(validatePlaceholderConfiguration(derived.contexts, derived.allowedPlaceholders, derived.requiredPlaceholders)).toEqual(derived);
+    expect(deriveMaterializationConfiguration(docx('Sem variáveis'))).toEqual({ contexts: defaultContextConfiguration(), allowedPlaceholders: [], requiredPlaceholders: [] });
+  });
+  it('names unknown variables in plain Portuguese', () => {
+    expect(() => deriveMaterializationConfiguration(docx('{patient.rg}'))).toThrow('O documento usa a variável {patient.rg}, que não existe.');
+    expect(() => deriveMaterializationConfiguration(docx('{patient.rg} {foo}'))).toThrow('variáveis que não existem: {patient.rg}, {foo}.');
+  });
+  it('leaves a missing application date blank', () => {
+    const template = docx('Data: {application.date}.');
+    const result = renderDocx(template, { application: { date: null } }, deriveMaterializationConfiguration(template));
+    expect(new PizZip(result).file('word/document.xml')!.asText()).toContain('Data: .');
+  });
+  it('lists every missing value with what to fix', () => {
+    let failure: any;
+    try { assertRequiredContext({}, ['patient.cpf', 'patient.birthDate', 'professional.registration']); } catch (error) { failure = error; }
+    expect(failure.code).toBe(CONTRACT_CONTEXT_INCOMPLETE);
+    expect(failure.message).toBe('Faltam o CPF do paciente, a data de nascimento do paciente e o registro profissional. Complete o cadastro, complete o registro profissional em Configurações e gere o contrato de novo.');
   });
 });

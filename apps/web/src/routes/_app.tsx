@@ -167,7 +167,8 @@ function AppLayout() {
       : current.to === '/radar' ? 'Quem chamar hoje, e por quê.'
         : current.to === '/recepcao' ? can('payments') ? 'Quem chegou, quem falta chegar e o que receber hoje.' : 'Quem chegou e quem falta chegar hoje.'
         : current.to === '/site-da-clinica' ? 'A página pública para divulgar no WhatsApp e no Instagram.'
-          : 'Gestão de pacientes, procedimentos e cuidados.';
+          : current.to === '/contratos' ? 'Os textos que viram o documento de cada paciente.'
+            : 'Gestão de pacientes, procedimentos e cuidados.';
   const showNewPatient = path === '/pacientes' && can('patients.write');
   const allowed = matches.every(({ staticData }) => staticData.access === undefined || can(staticData.access));
   const dockNavigation = mobileShortcuts.flatMap((path) => navigation.filter(({ to, access }) => to === path && can(access) && (to !== '/oportunidades' || has('crm.pipeline')))).slice(0, MOBILE_SHORTCUTS_LIMIT);

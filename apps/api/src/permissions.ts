@@ -153,7 +153,6 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/events': 'catalog.write',
   'PUT /api/events/:id': 'catalog.write',
   'GET /api/contracts': 'catalog.read',
-  'GET /api/contracts/placeholders': 'catalog.read',
   'POST /api/contracts': 'catalog.write',
   'PATCH /api/contracts/:id': 'catalog.write',
   'POST /api/contracts/:id/versions': 'catalog.write',
@@ -162,7 +161,6 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/contracts/:id/draft/presign': 'catalog.write',
   'GET /api/contracts/:id/draft/editor': 'catalog.write',
   'PUT /api/contracts/:id/draft': 'catalog.write',
-  'PUT /api/contracts/:id/draft/configuration': 'catalog.write',
   'POST /api/contracts/:id/publish': 'catalog.write',
 
   // Acompanhamentos: a leitura serve à agenda e à cobrança (dado clínico e documentos são cortados);

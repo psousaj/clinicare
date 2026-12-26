@@ -1,10 +1,9 @@
-// Variáveis que o editor visual insere no DOCX. Espelha `PLACEHOLDERS` e o contexto de cada uma em
-// `apps/api/src/contract-materialization.ts`: a API valida o DOCX salvo contra a mesma lista.
+// Variáveis que o contrato pode usar. Espelha `PLACEHOLDERS` de `apps/api/src/contract-materialization.ts`: a API confere o
+// DOCX salvo contra a mesma lista e descobre sozinha quais ele usa.
 export type ContractVariableContext = 'patient' | 'professional' | 'clinic' | 'application' | 'plan';
-export type ContextConfiguration = Record<string, { enabled: boolean; required: boolean }>;
-export type VariableConfiguration = { contexts: ContextConfiguration; allowed: string[] };
+export type ContractVariable = { key: string; context: ContractVariableContext; label: string };
 
-export const CONTRACT_VARIABLES: { key: string; context: ContractVariableContext; label: string }[] = [
+export const CONTRACT_VARIABLES: ContractVariable[] = [
   { key: 'patient.name', context: 'patient', label: 'Nome do paciente' },
   { key: 'patient.cpf', context: 'patient', label: 'CPF do paciente' },
   { key: 'patient.birthDate', context: 'patient', label: 'Data de nascimento do paciente' },
@@ -15,23 +14,14 @@ export const CONTRACT_VARIABLES: { key: string; context: ContractVariableContext
   { key: 'plan.procedures', context: 'plan', label: 'Procedimentos do plano' },
 ];
 
+const CONTEXT_LABELS: Record<ContractVariableContext, string> = { patient: 'Paciente', professional: 'Profissional', clinic: 'Clínica', application: 'Aplicação', plan: 'Plano' };
+export const VARIABLE_GROUPS = (Object.keys(CONTEXT_LABELS) as ContractVariableContext[]).map((context) => ({
+  context, label: CONTEXT_LABELS[context], variables: CONTRACT_VARIABLES.filter((variable) => variable.context === context),
+}));
+
 /** Texto inserido no cursor. `plan.procedures` é uma lista: o laço do Docxtemplater marca cada procedimento com ☒. */
 export function variableSnippet(key: string): string {
   return key === 'plan.procedures' ? '{#plan.procedures}☒ {.}{/plan.procedures}' : `{${key}}`;
-}
-
-/**
- * Permite a variável e habilita seu contexto. Um contexto novo entra como opcional; um contexto já
- * obrigatório continua obrigatório, porque a obrigatoriedade é sempre escolha do usuário.
- */
-export function enableVariable(state: VariableConfiguration, key: string): VariableConfiguration {
-  const variable = CONTRACT_VARIABLES.find((item) => item.key === key);
-  if (!variable) return state;
-  const current = state.contexts[variable.context];
-  return {
-    contexts: { ...state.contexts, [variable.context]: { enabled: true, required: current?.enabled ? current.required : false } },
-    allowed: state.allowed.includes(key) ? state.allowed : [...state.allowed, key],
-  };
 }
 
 /** Texto visível de um XML do DOCX, como `xmlText` da API: sem as tags (une o placeholder partido em vários runs). */
@@ -50,17 +40,5 @@ export function extractTemplateVariables(xml: string): string[] {
   return [...keys];
 }
 
-export type TemplateVariableCheck = {
-  /** Variáveis conhecidas que o documento usa e ainda não estão permitidas. */
-  toEnable: string[];
-  /** Tags que não são variáveis do sistema: a API recusa o DOCX com elas. */
-  unknown: string[];
-};
-
-export function checkTemplateVariables(keys: string[], allowed: string[]): TemplateVariableCheck {
-  const known = new Set(CONTRACT_VARIABLES.map((variable) => variable.key));
-  return {
-    toEnable: keys.filter((key) => known.has(key) && !allowed.includes(key)),
-    unknown: keys.filter((key) => !known.has(key)),
-  };
-}
+/** Entre as variáveis do documento, as que não existem no sistema: a API recusa o DOCX com elas. */
+export const unknownVariables = (keys: string[]) => keys.filter((key) => !CONTRACT_VARIABLES.some((variable) => variable.key === key));

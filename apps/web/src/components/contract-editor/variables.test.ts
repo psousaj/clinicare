@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CONTRACT_VARIABLES, checkTemplateVariables, enableVariable, extractTemplateVariables, templateXmlText, variableSnippet, type ContextConfiguration } from './variables';
-
-const off = { enabled: false, required: false };
-const contexts = (overrides: ContextConfiguration = {}): ContextConfiguration => ({
-  patient: off, professional: off, clinic: off, application: off, plan: off, ...overrides,
-});
+import { CONTRACT_VARIABLES, extractTemplateVariables, templateXmlText, unknownVariables, VARIABLE_GROUPS, variableSnippet } from './variables';
 
 describe('contract editor variables', () => {
   it('lists the eight API placeholders with Portuguese labels', () => {
@@ -29,27 +24,9 @@ describe('contract editor variables', () => {
     });
   });
 
-  it('enables the variable context as optional and allows the variable', () => {
-    expect(enableVariable({ contexts: contexts(), allowed: [] }, 'clinic.name')).toEqual({
-      contexts: contexts({ clinic: { enabled: true, required: false } }),
-      allowed: ['clinic.name'],
-    });
-  });
-
-  it('does not duplicate an allowed variable', () => {
-    const state = { contexts: contexts({ patient: { enabled: true, required: false } }), allowed: ['patient.name'] };
-    expect(enableVariable(state, 'patient.name').allowed).toEqual(['patient.name']);
-    expect(enableVariable(enableVariable(state, 'patient.cpf'), 'patient.cpf').allowed).toEqual(['patient.name', 'patient.cpf']);
-  });
-
-  it('keeps a required context required', () => {
-    const state = { contexts: contexts({ plan: { enabled: true, required: true } }), allowed: [] };
-    expect(enableVariable(state, 'plan.procedures').contexts.plan).toEqual({ enabled: true, required: true });
-  });
-
-  it('ignores unknown keys', () => {
-    const state = { contexts: contexts(), allowed: [] };
-    expect(enableVariable(state, 'patient.address')).toBe(state);
+  it('groups every variable once, in Portuguese', () => {
+    expect(VARIABLE_GROUPS.map(({ label }) => label)).toEqual(['Paciente', 'Profissional', 'Clínica', 'Aplicação', 'Plano']);
+    expect(VARIABLE_GROUPS.flatMap(({ variables }) => variables)).toEqual(CONTRACT_VARIABLES);
   });
 });
 
@@ -69,11 +46,8 @@ describe('typed template variables', () => {
     expect(extractTemplateVariables('<w:t>Sem variáveis.</w:t>')).toEqual([]);
   });
 
-  it('separates known variables still to enable from unknown tags', () => {
-    expect(checkTemplateVariables(['patient.name', 'patient.cpf', 'paciente.nome', 'plan.procedures'], ['patient.name'])).toEqual({
-      toEnable: ['patient.cpf', 'plan.procedures'],
-      unknown: ['paciente.nome'],
-    });
-    expect(checkTemplateVariables(['patient.name'], ['patient.name'])).toEqual({ toEnable: [], unknown: [] });
+  it('finds the variables that do not exist', () => {
+    expect(unknownVariables(['patient.name', 'paciente.nome', 'plan.procedures', 'clinica'])).toEqual(['paciente.nome', 'clinica']);
+    expect(unknownVariables(['patient.name'])).toEqual([]);
   });
 });

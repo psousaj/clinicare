@@ -1,46 +1,24 @@
 import { useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
-import { ContractFormPage } from '@/components/ContractFormPage';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { ArrowLeft } from 'lucide-react';
+import { ContractEditPage } from '@/components/contracts/ContractEditPage';
 import { QueryError } from '@/components/QueryState';
-import { ContractVersionsButton } from '@/components/VersionsDialog';
-import { contractsQuery, useUpdateContract } from '@/lib/queries';
+import { contractsQuery } from '@/lib/queries';
 
-export const Route = createFileRoute('/_app/contratos/$contractId')({ staticData: { access: 'catalog.write' }, component: EditContract });
+export const Route = createFileRoute('/_app/contratos/$contractId')({ staticData: { access: 'catalog.write', ownHeader: true, noticesAtBottom: true }, component: EditContract });
 
 function EditContract() {
   const { contractId } = Route.useParams();
   const contracts = useQuery(contractsQuery);
   const contract = contracts.data?.find((candidate) => candidate.id === contractId);
-  if (contract) return <Editor key={`${contract.id}-v${contract.currentVersion}`} contractId={contract.id} />;
+  // Sem a versão na chave: publicar não pode remontar o editor.
+  if (contract) return <ContractEditPage key={contract.id} contract={contract} />;
   return (
     <section className="panel">
+      <Link to="/contratos" className="text-button inline-flex items-center gap-1.5"><ArrowLeft size={14} aria-hidden="true" /> Contratos</Link>
       <QueryError query={contracts} />
-      {contracts.isSuccess ? <p className="section-note" role="alert">Contrato não encontrado.</p> : <p className="section-note">Carregando…</p>}
+      {/* Logo depois de criar, a lista guardada ainda não tem o contrato: espera a releitura antes de dizer que não existe. */}
+      {contracts.isFetching ? <p role="status" className="text-sm text-muted-foreground">Carregando o contrato…</p> : contracts.isSuccess && <p className="text-sm" role="alert">Contrato não encontrado. Ele pode ter sido excluído.</p>}
     </section>
-  );
-}
-
-function Editor({ contractId }: { contractId: string }) {
-  const contracts = useQuery(contractsQuery);
-  const contract = contracts.data?.find((candidate) => candidate.id === contractId)!;
-  const update = useUpdateContract();
-  const current = contract.versions.at(-1);
-  return (
-    <ContractFormPage
-      heading={`Editar · ${contract.title}`}
-      submitLabel="Salvar alterações"
-      initial={{ title: contract.title, kind: contract.kind, procedureId: contract.procedureId, comboId: contract.comboId }}
-      saving={update.isPending}
-      contract={contract}
-      actions={<ContractVersionsButton contract={contract} />}
-      notice={(
-        <p className="m-0 max-w-2xl rounded-md bg-primary/5 p-3 text-sm">
-          {current ? <>Versão atual <strong>v{current.version}</strong> (imutável). Publicar o draft gera a <strong>v{contract.currentVersion + 1}</strong>; acompanhamentos que já usam este contrato não mudam.</> : <>Nenhuma versão publicada. Salve o draft DOCX e publique a <strong>v1</strong>.</>}
-        </p>
-      )}
-      onSave={async ({ title, kind, procedureId, comboId }) => {
-        await update.mutateAsync({ id: contract.id, settings: { title, kind, procedureId, comboId } });
-      }}
-    />
   );
 }

@@ -61,9 +61,6 @@ export const contractVersionSchema = z.looseObject({
   sourceDocxHash: z.string().nullish(),
   sourceDocxSize: z.number().nullish(),
   sourceDocxContentType: z.string().nullish(),
-  contextConfiguration: z.record(z.string(), z.looseObject({ enabled: z.boolean(), required: z.boolean() })).nullish(),
-  allowedPlaceholders: z.array(z.string()).default([]),
-  requiredPlaceholders: z.array(z.string()).default([]),
   hasRenderedPdf: z.boolean().optional(),
   renderedPdfHash: z.string().nullish(),
   renderedPdfSize: z.number().nullish(),
@@ -73,9 +70,6 @@ const contractDraftSchema = z.looseObject({
   draftDocxObjectKey: z.string().nullish(),
   draftDocxHash: z.string().nullish(),
   draftDocxSize: z.number().nullish(),
-  draftContextConfiguration: z.record(z.string(), z.looseObject({ enabled: z.boolean(), required: z.boolean() })).nullish(),
-  draftAllowedPlaceholders: z.array(z.string()).nullish(),
-  draftRequiredPlaceholders: z.array(z.string()).nullish(),
 });
 export const contractSchema = contractDraftSchema.extend({
   id: z.string(),

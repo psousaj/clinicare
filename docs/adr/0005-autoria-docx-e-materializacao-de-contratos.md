@@ -59,3 +59,13 @@ Revisa, só para clínicas com a funcionalidade `contracts.editor` (Standard e P
 - O painel do draft embute o editor Eigenpal (`@docx-editor.dev/react`, `core`, `fonts` e `i18n` com a barra em pt-BR, Apache-2.0). Ele roda só no navegador, num chunk carregado sob demanda, sem servidor de editor e sem pacotes Pro. Usa apenas as fontes empacotadas, sem Google Fonts nem fontes do computador (`localFonts: 'off'`).
 - Um painel de variáveis insere os placeholders no cursor e os permite na configuração do draft. "Salvar rascunho" serializa o DOCX no navegador e reutiliza o upload e o `PUT /draft` existentes, com a mesma validação de placeholders. Publicação, materialização, PDF e assinatura não mudam.
 - Sem `contracts.editor`, continua valendo a autoria no Word ou no LibreOffice, com importação e download do DOCX.
+
+## Emenda — 2026-12-26 (configuração de materialização derivada do DOCX)
+
+A clínica deixa de escolher contextos, variáveis permitidas e obrigatórias: toda variável do catálogo fechado pode ser usada, e a plataforma decide o que é obrigatório. Substitui o que o editor embutido (emenda de 2026-12-21) e a versão publicada diziam sobre configuração manual.
+
+- **Derivação:** ao salvar o draft (com `contracts.generation`) e ao publicar, a configuração sai do DOCX: permitidas são as variáveis usadas; obrigatórias, as usadas menos `application.date`, opcional por natureza; contextos habilitados, só os dessas variáveis, para o snapshot cifrado continuar mínimo. Mesmas colunas, sem migration. Variável desconhecida é recusada (400) pelo nome.
+- **API:** `PUT /draft` recebe só `objectKey`, `contentType`, `contentHash` e `size`; configuração enviada por uma aba antiga é ignorada. `PUT /draft/configuration` e `GET /api/contracts/placeholders` foram removidos. Sem `contracts.generation`, o draft continua sem configuração.
+- **Publicação:** deriva dos bytes do draft, então publica draft antigo ou sem configuração. Publicar o mesmo DOCX da versão corrente a mantém, ainda que ela tenha configuração manual: uma versão nova seria propagada aos contratos aplicados sem assinatura, cancelando R0 e links sem a clínica ter mudado o documento. Para adotar a regra nova, basta alterar o documento e publicar.
+- **Versões publicadas:** continuam imutáveis e geram com a própria configuração.
+- **Dado ausente:** a geração falha com `CONTRACT_CONTEXT_INCOMPLETE` e uma mensagem em português com o que completar. O contexto incompleto não é gravado como snapshot, e um incompleto já gravado é refeito no retry; snapshot de contrato gerado não muda.

@@ -69,6 +69,21 @@ export function validatePlaceholderConfiguration(contexts: unknown, allowed: unk
   return { contexts: config, allowedPlaceholders: [...allowedSet] as Placeholder[], requiredPlaceholders: [...requiredSet] as Placeholder[] };
 }
 
+const VARIABLE_LABELS: Record<Placeholder, string> = {
+  'patient.name': 'o nome do paciente', 'patient.cpf': 'o CPF do paciente', 'patient.birthDate': 'a data de nascimento do paciente',
+  'professional.name': 'o nome do profissional', 'professional.registration': 'o registro profissional',
+  'clinic.name': 'o nome da clínica', 'application.date': 'a data de aplicação do contrato', 'plan.procedures': 'os procedimentos do plano',
+};
+// O que fazer quando falta um valor, por grupo. A data de aplicação só é exigida por versões antigas e é
+// congelada ao iniciar o acompanhamento, então a saída é publicar uma versão nova.
+const MISSING_FIXES: Record<keyof MaterializationContext, string> = {
+  patient: 'complete o cadastro',
+  professional: 'complete o registro profissional em Configurações',
+  clinic: 'confira o nome da clínica em Configurações',
+  application: 'altere o documento do modelo, publique uma nova versão',
+  plan: 'confira os procedimentos do acompanhamento',
+};
+
 function xmlText(xml: string) {
   return xml.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 }
@@ -93,6 +108,26 @@ export function inspectDocxPlaceholders(bytes: Uint8Array): string[] {
   const allXml = Object.keys(zip.files).filter((name) => /^word\/(document|header|footer)\d*\.xml$/.test(name)).map((name) => zip.file(name)?.asText() ?? '').join('\n');
   if (!documentXml) throw invalid('O arquivo DOCX não possui o documento principal.');
   return [...new Set(extractTags(allXml))];
+}
+
+// A clínica não configura nada: o próprio DOCX diz o que é usado, e a plataforma decide o que é obrigatório.
+export function deriveMaterializationConfiguration(bytes: Uint8Array) {
+  const used = [...new Set(inspectDocxPlaceholders(bytes).map((tag) => tag.replace(/^[#^/]/, '')))];
+  const unknown = used.filter((name) => !(PLACEHOLDERS as readonly string[]).includes(name));
+  if (unknown.length) {
+    const names = unknown.map((name) => `{${name}}`).join(', ');
+    throw invalid(unknown.length > 1
+      ? `O documento usa variáveis que não existem: ${names}. Apague ou troque por variáveis da lista.`
+      : `O documento usa a variável ${names}, que não existe. Apague ou troque por uma variável da lista.`);
+  }
+  // Ordem do catálogo: o mesmo documento sempre gera a mesma configuração.
+  const allowedPlaceholders = PLACEHOLDERS.filter((placeholder) => used.includes(placeholder));
+  // A data de aplicação é opcional por natureza: sem ela o campo fica em branco.
+  const requiredPlaceholders = allowedPlaceholders.filter((placeholder) => placeholder !== 'application.date');
+  const contexts = defaultContextConfiguration();
+  for (const placeholder of allowedPlaceholders) contexts[PLACEHOLDER_CONTEXT[placeholder]].enabled = true;
+  for (const placeholder of requiredPlaceholders) contexts[PLACEHOLDER_CONTEXT[placeholder]].required = true;
+  return { contexts, allowedPlaceholders, requiredPlaceholders };
 }
 
 export function validateDocxPlaceholders(bytes: Uint8Array, contexts: unknown, allowed: unknown, required: unknown) {
@@ -120,9 +155,19 @@ function hasValue(context: MaterializationContext, placeholder: Placeholder) {
   const [contextKey, field] = placeholder.split('.') as [keyof MaterializationContext, string];
   return Boolean((context[contextKey] as Record<string, unknown> | undefined)?.[field]);
 }
+export function missingPlaceholders(context: MaterializationContext, required: readonly Placeholder[]) {
+  return required.filter((placeholder) => !hasValue(context, placeholder));
+}
+function missingMessage(missing: Placeholder[]) {
+  const labels = missing.map((placeholder) => VARIABLE_LABELS[placeholder]);
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} e ${labels.at(-1)}` : labels[0]!;
+  const fixes = [...new Set(missing.map((placeholder) => MISSING_FIXES[PLACEHOLDER_CONTEXT[placeholder]]))].join(', ');
+  const verb = missing.length > 1 || missing[0] === 'plan.procedures' ? 'Faltam' : 'Falta';
+  return `${verb} ${list}. ${fixes.charAt(0).toUpperCase()}${fixes.slice(1)} e gere o contrato de novo.`;
+}
 export function assertRequiredContext(context: MaterializationContext, required: readonly Placeholder[]) {
-  const missing = required.filter((placeholder) => !hasValue(context, placeholder));
-  if (missing.length) throw Object.assign(new Error(`${CONTRACT_CONTEXT_INCOMPLETE}: contexto obrigatório ausente: ${missing.join(', ')}.`), { code: CONTRACT_CONTEXT_INCOMPLETE, status: 400, missing });
+  const missing = missingPlaceholders(context, required);
+  if (missing.length) throw Object.assign(new Error(missingMessage(missing)), { code: CONTRACT_CONTEXT_INCOMPLETE, status: 400, missing });
 }
 
 export function renderDocx(template: Uint8Array, context: MaterializationContext, configuration: { contexts: unknown; allowedPlaceholders: unknown; requiredPlaceholders: unknown }): Uint8Array {
