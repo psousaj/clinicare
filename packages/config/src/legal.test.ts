@@ -13,8 +13,6 @@ describe('textos legais', () => {
   // Preencheu um dado ou o jurídico aprovou? Tire a linha daqui.
   it('lista o que ainda é provisório', () => {
     expect(legalPendencies()).toEqual([
-      'razão social',
-      'CNPJ',
       'prazo de eliminação das cópias de segurança',
       'revisão jurídica dos textos',
     ]);
@@ -25,12 +23,12 @@ describe('textos legais', () => {
     expect(legalPendencies()).toEqual([]);
   });
 
-  it('todo dado provisório sai rotulado nos textos, e nenhum CNPJ de exemplo passa por real', () => {
+  it('todo dado provisório sai rotulado nos textos, e a empresa sai com o CNPJ real', () => {
     const text = `${textOf(PRIVACY_POLICY)}\n${textOf(TERMS_OF_USE)}`;
     const pending = Object.values(LEGAL_COMPANY).filter((value) => value.includes('[PROVISÓRIO]'));
     for (const value of pending) expect(value).toEndWith(' [PROVISÓRIO]');
     expect(text.match(/\[PROVISÓRIO\]/g)!.length).toBe(pending.reduce((total, value) => total + text.split(value).length - 1, 0));
-    expect(LEGAL_COMPANY.cnpj).toStartWith('00.000.000/0000-00 ');
+    for (const document of [PRIVACY_POLICY, TERMS_OF_USE]) expect(textOf(document)).toContain('fornecido por Clinicare Gestão de Clínicas, CNPJ 62.424.617/0001-91');
   });
 
   it('identifica a clínica controladora só com o que o cadastro tem', () => {

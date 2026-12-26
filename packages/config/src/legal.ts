@@ -20,8 +20,8 @@ const provisional = (example: string) => `${example} ${PROVISIONAL}`;
  * A clínica, controladora dos dados do paciente, se identifica pelo cadastro dela (`ClinicIdentification`).
  */
 export const LEGAL_COMPANY: Record<'legalName' | 'cnpj' | 'privacyEmail' | 'forumCity' | 'hosting' | 'backupRetention', string> = {
-  legalName: provisional('Empresa de Exemplo Ltda.'),
-  cnpj: provisional('00.000.000/0000-00'),
+  legalName: 'Clinicare Gestão de Clínicas',
+  cnpj: '62.424.617/0001-91',
   privacyEmail: 'jose@pinheirodev.com.br',
   forumCity: 'Juazeiro do Norte/CE',
   hosting: 'OVHcloud, no Canadá',

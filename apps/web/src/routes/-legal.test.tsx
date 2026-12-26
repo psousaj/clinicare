@@ -30,10 +30,10 @@ describe('páginas legais', () => {
     expect(calls).toEqual([]);
   });
 
-  it('mostra os dados provisórios da empresa como estão', async () => {
+  it('identifica a empresa que fornece o sistema', async () => {
     open('/privacidade');
     await privacy();
-    expect(LEGAL_COMPANY.legalName).toContain('[PROVISÓRIO]');
+    expect(LEGAL_COMPANY.legalName).not.toContain('[PROVISÓRIO]');
     expect(screen.getByRole('article')).toHaveTextContent(LEGAL_COMPANY.legalName);
   });
 
