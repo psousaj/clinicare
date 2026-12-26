@@ -56,6 +56,7 @@ const capabilityNames: Record<string, string> = {
   'patient.attachments': 'Anexos e exames na ficha do paciente',
   'patient.clinical_notes': 'Evolução clínica, problemas e alergias no prontuário',
   'sales.quotes': 'Orçamento com link para o paciente aceitar',
+  'whatsapp.automation': 'Confirmação de presença enviada automaticamente pelo WhatsApp da clínica',
 };
 
 const formatPrice = (plan: { id: PlanId; priceCents: number | null; billingInterval: 'month' | 'year' | null }) => {

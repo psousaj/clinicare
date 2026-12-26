@@ -16,6 +16,7 @@ import { recordConsent } from './consents';
 import { appUrl } from './email-delivery';
 import { hasEntitlement, requireEntitlement } from './entitlements';
 import { logoUrl } from './identity-images';
+import { autoDeliveries, whatsappAutoStatus } from './whatsapp';
 
 const FEATURE = 'appointments.patient_confirmation' as const;
 /** Só o que ainda vai acontecer e não foi encerrado pode ser confirmado. */
@@ -102,6 +103,10 @@ export async function countPendingConfirmations(tenantId: string, now = new Date
   return { date, isTomorrow, count: Number(row!.count) };
 }
 
+const phoneOf = (tenantId: string, patient: typeof patients.$inferSelect) => patient.phoneCiphertext
+  ? decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce!, keyVersion: patient.phoneKeyVersion! }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion!))
+  : null;
+
 /** Agendamentos do dia a confirmar, com o telefone para a mensagem. */
 export async function listTomorrowConfirmations(tenantId: string, now = new Date()) {
   const { date, isTomorrow } = await confirmationDay(tenantId, now);
@@ -112,25 +117,26 @@ export async function listTomorrowConfirmations(tenantId: string, now = new Date
     .orderBy(asc(appointments.startsAt), asc(appointments.id)))
     .filter((row) => civilDateOf(row.appointment.startsAt) === date);
   const confirmations = await activeConfirmations(getDatabase(), tenantId, rows.map((row) => row.appointment.id));
+  const autoDelivery = await autoDeliveries(tenantId, rows.map((row) => row.appointment));
   return {
     date,
     isTomorrow,
     timeZone: clinicTimeZone(),
+    whatsappAuto: await whatsappAutoStatus(tenantId),
     appointments: rows.map(({ appointment, patient, professionalName }) => {
       const confirmation = confirmations.find((row) => row.appointmentId === appointment.id && sameSchedule(row, appointment));
       return {
         id: appointment.id,
         patientId: patient.id,
         patientName: patient.fullName,
-        patientPhone: patient.phoneCiphertext
-          ? decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce!, keyVersion: patient.phoneKeyVersion! }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion!))
-          : null,
+        patientPhone: phoneOf(tenantId, patient),
         professionalUserId: appointment.professionalUserId,
         professionalName,
         startsAt: appointment.startsAt,
         endsAt: appointment.endsAt,
         status: appointment.status,
         patientConfirmedAt: confirmation?.confirmedAt ?? null,
+        autoDelivery: autoDelivery(appointment),
         confirmation: {
           status: confirmation?.confirmedAt ? 'confirmed' as const : confirmation ? 'pending' as const : 'not_requested' as const,
           linkCreatedAt: confirmation?.updatedAt ?? null,
@@ -140,34 +146,98 @@ export async function listTomorrowConfirmations(tenantId: string, now = new Date
   };
 }
 
+const newToken = () => randomBytes(32).toString('base64url');
+
+/** O agendamento travado, se ainda aceita confirmação, com o paciente ativo dele. */
+async function lockConfirmable(tx: Transaction, tenantId: string, appointmentId: string) {
+  const [appointment] = await tx.select().from(appointments)
+    .where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId), isNull(appointments.deletedAt))).for('update');
+  if (!appointment) throw appointmentNotFound();
+  const [patient] = await tx.select().from(patients)
+    .where(and(eq(patients.tenantId, tenantId), eq(patients.id, appointment.patientId), isNull(patients.deletedAt)));
+  return { appointment, patient: CONFIRMABLE.includes(appointment.status) ? patient : undefined };
+}
+
+/** Grava o token no link do horário atual do agendamento, que precisa estar travado. */
+async function writeLink(tx: Transaction, tenantId: string, appointment: typeof appointments.$inferSelect, token: string, now: Date) {
+  const [current] = await tx.select().from(appointmentConfirmations).where(activeFor(tenantId, appointment.id));
+  const values = { tokenHash: hashToken(token), updatedAt: now };
+  let confirmedAt: Date | null = null;
+  if (current && sameSchedule(current, appointment)) {
+    // Trocar o link não desfaz o que o paciente já confirmou para o mesmo horário.
+    confirmedAt = current.confirmedAt;
+    await tx.update(appointmentConfirmations).set(values).where(eq(appointmentConfirmations.id, current.id));
+  } else {
+    if (current) await revokeAppointmentConfirmation(tx, tenantId, appointment.id);
+    await tx.insert(appointmentConfirmations).values({ tenantId, appointmentId: appointment.id, expiresAt: appointment.startsAt, createdAt: now, ...values });
+  }
+  return { url: appUrl(`/confirmar/${token}`).toString(), expiresAt: appointment.startsAt, confirmedAt };
+}
+
 /** Gera (ou troca) o link de um agendamento do dia a confirmar. O token só é devolvido aqui. */
 export async function createConfirmationLink(tenantId: string, appointmentId: string, now = new Date()) {
   if (!UUID.test(appointmentId)) throw appointmentNotFound();
   await requireEntitlement(tenantId, FEATURE);
-  const token = randomBytes(32).toString('base64url');
+  const token = newToken();
   return getDatabase().transaction(async (tx) => {
-    const [appointment] = await tx.select().from(appointments)
-      .where(and(eq(appointments.tenantId, tenantId), eq(appointments.id, appointmentId), isNull(appointments.deletedAt))).for('update');
-    if (!appointment) throw appointmentNotFound();
-    const [patient] = await tx.select({ id: patients.id }).from(patients)
-      .where(and(eq(patients.tenantId, tenantId), eq(patients.id, appointment.patientId), isNull(patients.deletedAt)));
-    if (!patient || !CONFIRMABLE.includes(appointment.status)) throw failure('Este agendamento não aceita confirmação.', 409, 'APPOINTMENT_NOT_CONFIRMABLE');
+    const { appointment, patient } = await lockConfirmable(tx, tenantId, appointmentId);
+    if (!patient) throw failure('Este agendamento não aceita confirmação.', 409, 'APPOINTMENT_NOT_CONFIRMABLE');
     if (civilDateOf(appointment.startsAt) !== (await confirmationDay(tenantId, now, tx)).date) {
       throw failure(`O link só é gerado para o próximo dia com agendamento a confirmar, até ${DAYS_AHEAD} dias à frente. Este agendamento é de outro dia.`, 409, 'APPOINTMENT_NOT_IN_CONFIRMATION_DAY');
     }
-    const [current] = await tx.select().from(appointmentConfirmations).where(activeFor(tenantId, appointmentId));
-    const values = { tokenHash: hashToken(token), updatedAt: now };
-    let confirmedAt: Date | null = null;
-    if (current && sameSchedule(current, appointment)) {
-      // Trocar o link não desfaz o que o paciente já confirmou para o mesmo horário.
-      confirmedAt = current.confirmedAt;
-      await tx.update(appointmentConfirmations).set(values).where(eq(appointmentConfirmations.id, current.id));
-    } else {
-      if (current) await revokeAppointmentConfirmation(tx, tenantId, appointmentId);
-      await tx.insert(appointmentConfirmations).values({ tenantId, appointmentId, expiresAt: appointment.startsAt, createdAt: now, ...values });
-    }
-    return { url: appUrl(`/confirmar/${token}`).toString(), expiresAt: appointment.startsAt, confirmedAt };
+    return writeLink(tx, tenantId, appointment, token, now);
   });
+}
+
+/** Sem link vivo para o horário atual: ninguém pediu a confirmação à mão. */
+const withoutLiveLink = sql`not exists (select 1 from appointment_confirmations c where c.tenant_id = appointments.tenant_id
+  and c.appointment_id = appointments.id and c.revoked_at is null and c.expires_at = appointments.starts_at)`;
+
+/**
+ * Para o envio automático (ADR 0028): os confirmáveis dos dias civis informados, com telefone, sem link vivo e sem
+ * envio para o horário atual.
+ */
+export async function listUnsentConfirmations(tenantId: string, days: readonly string[], now: Date) {
+  const rows = await getDatabase().select({ appointment: appointments, patient: patients }).from(appointments)
+    .innerJoin(patients, activePatientOf())
+    .where(and(
+      upcomingConfirmable(tenantId, now), withoutLiveLink,
+      sql`not exists (select 1 from whatsapp_deliveries d where d.tenant_id = appointments.tenant_id and d.appointment_id = appointments.id
+        and d.starts_at = appointments.starts_at)`,
+    ))
+    .orderBy(asc(appointments.startsAt), asc(appointments.id));
+  return rows.filter((row) => days.includes(civilDateOf(row.appointment.startsAt)) && row.patient.phoneCiphertext)
+    .map(({ appointment, patient }) => ({ id: appointment.id, phone: phoneOf(tenantId, patient) }));
+}
+
+/**
+ * Trava o agendamento e, se ele ainda pode receber o envio automático, devolve o que a mensagem precisa e como gerar o
+ * link. A rota pública continua restrita ao dia a confirmar; aqui quem chama informa os dias da rodada.
+ */
+export async function lockForAutomaticLink(tx: Transaction, tenantId: string, appointmentId: string, days: readonly string[], now: Date) {
+  const { appointment, patient } = await lockConfirmable(tx, tenantId, appointmentId);
+  if (!patient || appointment.startsAt <= now || !days.includes(civilDateOf(appointment.startsAt))) return null;
+  const [live] = await tx.select().from(appointmentConfirmations).where(activeFor(tenantId, appointmentId));
+  if (live && sameSchedule(live, appointment)) return null;
+  return {
+    startsAt: appointment.startsAt,
+    patientName: patient.fullName,
+    patientPhone: phoneOf(tenantId, patient),
+    async createLink() {
+      const token = newToken();
+      const { url } = await writeLink(tx, tenantId, appointment, token, now);
+      return { url, tokenHash: hashToken(token) };
+    },
+  };
+}
+
+/** O envio falhou com certeza: o link não chegou a ninguém. Se já foi trocado ou confirmado, fica como está. */
+export async function revokeUnsentLink(tenantId: string, tokenHash: string) {
+  const now = new Date();
+  await getDatabase().update(appointmentConfirmations).set({ revokedAt: now, updatedAt: now }).where(and(
+    eq(appointmentConfirmations.tenantId, tenantId), eq(appointmentConfirmations.tokenHash, tokenHash),
+    isNull(appointmentConfirmations.revokedAt), isNull(appointmentConfirmations.confirmedAt),
+  ));
 }
 
 /** O que um token público alcança agora. */

@@ -1,4 +1,4 @@
-# Produção: somente o app (front+back na mesma imagem).
+# Produção: o app (front+back na mesma imagem) e o WuzAPI do WhatsApp automático.
 # O Dockerfile já compila web+API e serve o frontend estático pelo Hono,
 # então não há serviço de frontend separado.
 # DB (PostgreSQL gerenciado) e storage (Cloudflare R2) são externos via envs.
@@ -36,10 +36,50 @@ services:
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID in .env}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY in .env}
       R2_BUCKET: ${R2_BUCKET:?Set R2_BUCKET in .env}
+      # WhatsApp automático (ADR 0028).
+      WHATSAPP_API_URL: http://whatsapp:8080
+      WHATSAPP_ADMIN_TOKEN: ${WHATSAPP_ADMIN_TOKEN:?Set WHATSAPP_ADMIN_TOKEN in .env}
     ports:
       - "${APP_PORT:-5173}:${WEB_PORT:-5173}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$${WEB_PORT}/api/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # WuzAPI (ADR 0028): a sessão de WhatsApp de cada clínica. Sem porta publicada: só o app fala com ele.
+  # O banco `clinicare_whatsapp` precisa existir antes (CREATE DATABASE clinicare_whatsapp). Sem as variáveis DB_*
+  # o WuzAPI cairia num SQLite dentro do contêiner, e as sessões se perderiam a cada deploy.
+  whatsapp:
+    image: asternic/wuzapi:1.1.2@sha256:d63441968c1588ba2e40d3ef16d544b267ed454a5de1e20754a2d12fd0202b7d
+    # O entrypoint pede log em console, em que o WuzAPI imprime o QR code. A última flag vale.
+    command: ["-skipmedia", "-logtype=json"]
+    restart: unless-stopped
+    mem_limit: 256m
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      WUZAPI_ADMIN_TOKEN: ${WHATSAPP_ADMIN_TOKEN:?Set WHATSAPP_ADMIN_TOKEN in .env}
+      # Exatamente 32 caracteres. Trocar invalida o que o WuzAPI já cifrou.
+      WUZAPI_GLOBAL_ENCRYPTION_KEY: ${WHATSAPP_ENCRYPTION_KEY:?Set WHATSAPP_ENCRYPTION_KEY in .env}
+      WUZAPI_GLOBAL_HMAC_KEY: ${WHATSAPP_HMAC_KEY:?Set WHATSAPP_HMAC_KEY in .env}
+      DB_HOST: ${WHATSAPP_DB_HOST:?Set WHATSAPP_DB_HOST in .env}
+      DB_PORT: ${WHATSAPP_DB_PORT:-5432}
+      DB_USER: ${WHATSAPP_DB_USER:?Set WHATSAPP_DB_USER in .env}
+      DB_PASSWORD: ${WHATSAPP_DB_PASSWORD:?Set WHATSAPP_DB_PASSWORD in .env}
+      DB_NAME: clinicare_whatsapp
+      DB_SSLMODE: ${WHATSAPP_DB_SSLMODE:-false}
+      TZ: America/Fortaleza
+      SESSION_DEVICE_NAME: Clinicare
+      WUZAPI_AUTO_PRESENCE: unavailable
+      WUZAPI_IGNORE_GROUP_EVENTS: "true"
+      WUZAPI_SKIP_CONTACTS: "true"
+      WUZAPI_WEBHOOK_VERIFY_TLS: "true"
+      WUZAPI_SOCKET_RECOVERY: "true"
+      # Em info o WuzAPI registra números e JIDs.
+      LOG_LEVEL: error
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 10

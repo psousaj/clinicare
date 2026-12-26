@@ -47,6 +47,16 @@ describe('textos legais', () => {
     for (const value of ['2000-01-01', '', undefined, null, 1, true]) expect(isLegalVersion(value)).toBe(false);
   });
 
+  it('diz de onde saem as mensagens de WhatsApp e o que a Meta recebe (ADR 0028)', () => {
+    expect(LEGAL_VERSION).toBe('2026-12-26');
+    const text = textOf(PRIVACY_POLICY);
+    expect(text).toContain('saem do número da própria clínica');
+    expect(text).toContain('automaticamente pelo sistema');
+    expect(text).toContain('O conteúdo das conversas não é guardado no Clínicare.');
+    expect(text).toContain('WhatsApp (Meta): entrega as mensagens enviadas pela clínica e, para isso, recebe o número de telefone e o texto de cada uma.');
+    expect(text).not.toContain('do aparelho dela');
+  });
+
   // As fontes são do próprio sistema: nenhuma tela chama o Google.
   it('não cita o Google entre os fornecedores', () => {
     expect(textOf(PRIVACY_POLICY)).not.toContain('Google');

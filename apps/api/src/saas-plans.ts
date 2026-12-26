@@ -42,7 +42,8 @@ export type SaasFeature =
   | 'finance.installments'
   | 'patient.attachments'
   | 'patient.clinical_notes'
-  | 'sales.quotes';
+  | 'sales.quotes'
+  | 'whatsapp.automation';
 
 const planRank: Record<SaasPlanId, number> = { free: 0, standard: 1, pro: 2 };
 

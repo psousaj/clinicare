@@ -463,6 +463,13 @@
       "when": 1795663000028,
       "tag": "0065_clinic_storage_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1795663000029,
+      "tag": "0066_whatsapp_automation",
+      "breakpoints": true
     }
   ]
 }

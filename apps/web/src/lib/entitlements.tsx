@@ -95,6 +95,9 @@ export const APPLICATION_MAP_FEATURE = 'clinical.application_map';
 /** Site público da clínica e o seu editor. */
 export const CLINIC_SITE_FEATURE = 'clinic.website';
 
+/** Conexão do WhatsApp da clínica e confirmação automática na véspera. Desconectar não depende dela. */
+export const WHATSAPP_AUTOMATION_FEATURE = 'whatsapp.automation';
+
 // Sem a funcionalidade, o que já foi gravado continua legível e exportável; só a escrita é bloqueada.
 export const INSTALLMENTS_FEATURE = 'finance.installments';
 export const ATTACHMENTS_FEATURE = 'patient.attachments';

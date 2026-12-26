@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { and, eq, sql } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
-  appliedAnamneses, appliedAnamnesisNotes, appointmentConfirmations, appointments, authSessions, authUsers, clinicalNotes, clinicClosures,
+  appliedAnamneses, appliedAnamnesisNotes, appointmentConfirmations, appointments, authSessions, authUsers, clinicalNotes, clinicClosures, clinicWhatsapp,
   clinicExpenses, clinicInvitations, clinicSiteSlugs, closeDatabase, getDatabase, migrateDatabase, patients, platformAdmins, quotes, signatureTokens, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { reactivateTenant } from './admin-commands';
@@ -14,7 +14,7 @@ import { app } from './app';
 import { closeClinic, closureStatus, CLOSURE_GRACE_DAYS, recordDelivery, reopenClinic } from './clinic-closure';
 import { assertClassified, CLINIC_TABLES, eraseOrder, objectKeysOf, readClinicSchema, unclassifiedTables } from './clinic-data-map';
 import { exportClinic } from './clinic-export';
-import { closedClinic, newClinic, newPatient, removeSeededClinics, seedClinicLevel, seedFull, seedLegacyDocuments, sha, signedIn, storedSecrets } from './clinic-fixtures';
+import { closedClinic, newClinic, newPatient, removeSeededClinics, seedClinicLevel, seedFull, seedLegacyDocuments, seedWhatsapp, sha, signedIn, storedSecrets } from './clinic-fixtures';
 import { checkSiteSlug } from './clinic-site-editor';
 import { assertSafeIntegrationDatabase, integration } from './integration-support';
 import { runManage } from './manage';
@@ -162,11 +162,14 @@ integration('encerramento de clínica', () => {
   });
 
   it('semeia uma linha em cada tabela e lê do catálogo todas as chaves do storage, só as da clínica', async () => {
+    // Só neste teste: com a linha, os de encerramento precisariam de um WuzAPI no ar.
+    await seedWhatsapp(clinic.tenantId);
     for (const table of Object.keys(CLINIC_TABLES)) {
       if (table === 'clinic_closures') continue;
       const { rows } = await getDatabase().execute(sql`select count(*)::int as total from ${sql.identifier(table)} where tenant_id = ${clinic.tenantId}`);
       expect([table, (rows[0] as { total: number }).total > 0]).toEqual([table, true]);
     }
+    await getDatabase().delete(clinicWhatsapp).where(eq(clinicWhatsapp.tenantId, clinic.tenantId));
     const schema = await readClinicSchema();
     const keys = await objectKeysOf(getDatabase(), clinic.tenantId, schema);
     const others = await objectKeysOf(getDatabase(), neighbor.tenantId, schema);

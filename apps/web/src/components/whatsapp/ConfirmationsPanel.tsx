@@ -1,7 +1,7 @@
 import { fillMessageTemplate, whatsappUrl } from '@clinicare/config/whatsapp';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Copy, ExternalLink, MessageCircle, UserCheck } from 'lucide-react';
+import { Copy, ExternalLink, MessageCircle, TriangleAlert, UserCheck } from 'lucide-react';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 import { CopyButton } from '@/components/CopyButton';
@@ -28,6 +28,7 @@ const FEATURE = 'appointments.patient_confirmation';
 export function ConfirmationsPanel() {
   const list = useQuery(upcomingConfirmationsQuery);
   const { has, isPending } = useEntitlements();
+  const { can, account } = usePermissions();
   const canSendLink = has(FEATURE);
   const { data } = list;
   const day = data && (data.isTomorrow ? 'amanhã' : spokenDate(data.date));
@@ -44,6 +45,15 @@ export function ConfirmationsPanel() {
         )}
       </div>
       <StandardPlanNotice feature={FEATURE} upsell="O link para o paciente confirmar a presença está disponível no Standard e no Pró. Sem ele, você ainda pode lembrar cada paciente pelo WhatsApp." />
+      {data?.whatsappAuto.dropped && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          <p className="m-0"><strong>O WhatsApp da clínica desconectou.</strong> As confirmações não estão saindo automaticamente. Envie pelos botões abaixo.{' '}
+            {can('clinic.manage') ? <Link to="/configuracoes" search={{ tab: 'whatsapp' }} className="font-medium text-inherit underline underline-offset-2">Reconectar em Configurações &gt; WhatsApp</Link> : account.data && 'Avise um administrador da clínica para reconectar.'}
+          </p>
+        </div>
+      )}
+      {data?.whatsappAuto.active && !data.whatsappAuto.dropped && <p className="m-0 text-sm">As confirmações são enviadas automaticamente pelo WhatsApp na véspera.</p>}
       <QueryError query={list} />
       {(list.isPending || (data && isPending)) && <p role="status" className="m-0 text-sm text-muted-foreground">Carregando agendamentos…</p>}
       {data && !isPending && data.appointments.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhum agendamento a confirmar nos próximos 7 dias.</p>}
@@ -66,7 +76,7 @@ function ConfirmationRow({ appointment, date, time, timeZone, canSendLink }: { a
   const [ready, setReady] = useState<ReadyMessage | null>(null);
   const [blocked, setBlocked] = useState(false);
   const id = useId();
-  const { patientName, patientPhone, confirmation } = appointment;
+  const { patientName, patientPhone, confirmation, autoDelivery } = appointment;
   const problem = phoneProblem(patientPhone);
   const waiting = confirmation.status === 'pending', confirmed = confirmation.status === 'confirmed';
   // Outra pessoa gerou um link novo, ou o horário mudou: o que está nesta tela não vale mais.
@@ -120,9 +130,13 @@ function ConfirmationRow({ appointment, date, time, timeZone, canSendLink }: { a
             <p className="m-0 text-xs text-muted-foreground">{appointment.professionalName ?? NO_PROFESSIONAL}</p>
           </div>
         </div>
-        {confirmed
-          ? <StatusBadge tone="success" icon={<UserCheck className="size-3" aria-hidden="true" />}>Confirmado pelo paciente</StatusBadge>
-          : canSendLink && <StatusBadge tone={waiting ? 'warning' : 'neutral'}>{waiting ? 'Aguardando resposta' : 'Não enviado'}</StatusBadge>}
+        <div className="flex flex-wrap gap-1.5">
+          {autoDelivery === 'sent' && <StatusBadge tone="neutral">Enviado automaticamente</StatusBadge>}
+          {autoDelivery === 'failed' && !confirmed && <StatusBadge tone="danger">Envio automático falhou</StatusBadge>}
+          {confirmed
+            ? <StatusBadge tone="success" icon={<UserCheck className="size-3" aria-hidden="true" />}>Confirmado pelo paciente</StatusBadge>
+            : canSendLink && (waiting || !autoDelivery) && <StatusBadge tone={waiting ? 'warning' : 'neutral'}>{waiting ? 'Aguardando resposta' : 'Não enviado'}</StatusBadge>}
+        </div>
       </div>
       {!confirmed && !canSendLink && <WhatsAppButton phone={patientPhone} text={compose()} label="Lembrar pelo WhatsApp" size="sm" variant="outline" className="justify-self-start" />}
       {!confirmed && canSendLink && (

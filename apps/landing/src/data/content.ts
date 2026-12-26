@@ -18,7 +18,7 @@ export const plans = [
     price: 'Plano pago',
     summary: 'Para clínicas que fazem eventos e querem mais relacionamento.',
     includes: 'Tudo do Standard, mais:',
-    items: ['Eventos com procedimentos e inscrições', 'Indicadores de relacionamento por paciente', 'Assinaturas externas GOV.BR'],
+    items: ['Eventos com procedimentos e inscrições', 'Indicadores de relacionamento por paciente', 'Assinaturas externas GOV.BR', 'Confirmação de presença enviada automaticamente pelo WhatsApp da clínica'],
   },
 ] as const;
 

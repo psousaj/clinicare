@@ -21,6 +21,7 @@ import { quoteRoutes } from './quote-routes';
 import { receivableRoutes } from './receivable-routes';
 import { receptionRoutes } from './reception-routes';
 import { scheduleBlockRoutes } from './schedule-block-routes';
+import { whatsappRoutes } from './whatsapp-routes';
 
 export const featureRoutes = new Hono();
 featureRoutes.route('/', patientRemovalRoutes);
@@ -32,3 +33,4 @@ featureRoutes.route('/', scheduleBlockRoutes);
 featureRoutes.route('/', receivableRoutes);
 featureRoutes.route('/', quoteRoutes);
 featureRoutes.route('/', managementReportRoutes);
+featureRoutes.route('/', whatsappRoutes);

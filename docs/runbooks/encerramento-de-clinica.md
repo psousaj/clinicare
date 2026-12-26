@@ -13,6 +13,8 @@ Para quando a clínica pede para deixar o serviço. A decisão está no [ADR 002
 
 - Tenha o pedido da clínica por escrito. A referência dele (data e canal, número do chamado) vai no registro. Não escreva ali dado de paciente.
 - `--operator` é o e-mail de um administrador da plataforma ativo (`bun run platform-admin list`).
+- `close` e `erase` desconectam e apagam o WhatsApp conectado da clínica (ADR 0028). Se o WuzAPI não responder, o comando para com `WHATSAPP_UNAVAILABLE` sem encerrar nem apagar nada: rode onde `WHATSAPP_API_URL` e `WHATSAPP_ADMIN_TOKEN` estão definidas, com o serviço `whatsapp` no ar.
+- Depois de um rollback para a 2.2, encerrar uma clínica **não** encerra a sessão dela no WhatsApp. Desconecte antes: em Configurações > WhatsApp, ainda na 2.3, ou no celular da clínica, em Aparelhos conectados.
 - A clínica precisa saber: o acesso, o site e os links param na hora; há pelo menos 60 dias para voltar atrás; a guarda do prontuário pelo prazo legal é dela.
 
 ## Passos
@@ -105,6 +107,7 @@ Apagado o banco, sai uma linha JSON, o **recibo**. Guarde-o fora do banco e do s
 | `EXPORT_REQUIRED`, `DELIVERY_REQUIRED` | Exporte e registre a entrega. |
 | `EXPORT_HAS_GAPS` | Arquivos faltaram na exportação. Tente recuperá-los e exporte de novo; só use `--accept-missing-files` se eles não existem mais e a clínica foi avisada. |
 | `CLINIC_ACTIVE` | A clínica foi desbloqueada por fora. Descubra por quê; depois bloqueie, **exporte e entregue de novo**. Se o apagamento já tinha começado (`apagando`), não dá mais para exportar: bloqueie e repita o comando. |
+| `WHATSAPP_UNAVAILABLE` | O WhatsApp conectado não pôde ser desconectado. Suba o serviço `whatsapp` (ou defina as variáveis) e repita. Nada foi apagado. |
 | `CONFIRMATION_MISMATCH` | O nome ou a palavra não conferem. Nada mudou. |
 | `OBJECT_SHARED` | Um arquivo dela é citado por outra clínica ou conta. Nada mudou. Corrija a referência; a mensagem diz a tabela e a coluna. |
 | `TABLE_UNCLASSIFIED`, `FK_CYCLE` | O banco ganhou algo que o apagador não conhece. Não contorne: é correção de código. |

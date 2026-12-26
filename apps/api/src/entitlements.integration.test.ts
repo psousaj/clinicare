@@ -15,7 +15,7 @@ const PRO_0037 = [...STANDARD_0037, 'events', 'patient.relationship_indicators',
 // 0054 (2.1): vencimentos, anexos e evolução em Standard e Pró; orçamento só no Pró.
 const ADDED = ['contracts.editor', 'team.members', 'finance.pix_charge', 'appointments.patient_confirmation', 'finance.installments', 'patient.attachments', 'patient.clinical_notes'];
 const STANDARD_CURRENT = [...STANDARD_0037, ...ADDED];
-const PRO_CURRENT = [...PRO_0037, ...ADDED, 'finance.reports', 'crm.pipeline', 'crm.recovery', 'clinic.website', 'clinical.application_map', 'sales.quotes'];
+const PRO_CURRENT = [...PRO_0037, ...ADDED, 'finance.reports', 'crm.pipeline', 'crm.recovery', 'clinic.website', 'clinical.application_map', 'sales.quotes', 'whatsapp.automation'];
 
 integration('Entitlements by feature with PostgreSQL', () => {
   let free: IntegrationClinic;

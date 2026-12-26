@@ -2,6 +2,7 @@
 
 - **Status:** Aceito.
 - **Data:** 2026-12-23.
+- **Emenda:** o envio só manual deixou de valer para a confirmação de presença de quem conecta o WhatsApp no Pró ([ADR 0028](0028-whatsapp-automatico-por-clinica.md)).
 
 ## Contexto
 

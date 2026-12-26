@@ -319,8 +319,16 @@ Endereço público de uso do paciente, gerado em "Confirmar próximos" para um a
 _Avoid_: convite
 
 **Modelo de mensagem**:
-Texto de WhatsApp da clínica para confirmação, cobrança, retorno ou recuperação, com variáveis de uma lista fechada e um padrão embutido. O envio é sempre manual, pelo `wa.me`.
+Texto de WhatsApp da clínica para confirmação, cobrança, retorno ou recuperação, com variáveis de uma lista fechada e um padrão embutido. O envio é manual, pelo `wa.me`; a confirmação também pode sair sozinha pelo WhatsApp conectado.
 _Avoid_: template (como termo oficial), notificação, disparo
+
+**WhatsApp conectado**:
+Número da própria clínica ligado ao sistema por QR code, como um aparelho conectado, por uma conexão não oficial (ADR 0028). Só no Pró. "Conexão perdida" é a que já funcionou e deixou de funcionar.
+_Avoid_: integração oficial, API do WhatsApp Business, chatbot
+
+**Envio automático**:
+Confirmação de presença que o sistema manda na véspera pelo WhatsApp conectado (no sábado, também a de segunda), no máximo uma vez por agendamento e horário. Não alcança quem já confirmou nem quem recebeu o link de alguém da equipe. Falha não é repetida sozinha.
+_Avoid_: disparo em massa, lembrete automático, campanha
 
 **Status do agendamento**:
 Estado operacional de um agendamento, como planejado, confirmado, remarcado, cancelado ou não compareceu. O status não prova que uma sessão foi realizada.

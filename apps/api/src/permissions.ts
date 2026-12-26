@@ -198,6 +198,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/payments/pix-charge': 'payments',
   'GET /api/payments/:id/receipt': 'payments',
 
+  // WhatsApp automático (ADR 0028). Conectar e ligar exigem também `whatsapp.automation`; ler e desconectar, não.
+  'GET /api/whatsapp': 'clinic.manage',
+  'POST /api/whatsapp/connect': 'clinic.manage',
+  'PATCH /api/whatsapp': 'clinic.manage',
+  'DELETE /api/whatsapp': 'clinic.manage',
+
   // Financeiro da clínica: despesas, relatório e repasse. Todos exigem também `finance.reports` no plano.
   'GET /api/finance/expenses': 'finance',
   'POST /api/finance/expenses': 'finance',

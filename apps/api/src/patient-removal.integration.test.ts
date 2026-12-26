@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments,
   appointmentConfirmations, appointmentItems, appointments, attendanceApplications, attendancePhotos, attendances, clinicalNotes, clinicAuditLog,
-  closeDatabase, contracts, contractVersions, crmOpportunities, crmOpportunityEvents, events, followupContracts, followupItems,
+  closeDatabase, contracts, whatsappDeliveries, contractVersions, crmOpportunities, crmOpportunityEvents, events, followupContracts, followupItems,
   followups, followupSnapshots, getDatabase, migrateDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, payments, procedures, recoveryActions,
   signatureParticipants, signatureProcesses, publicConsents, quotes,
 } from '@clinicare/db';
@@ -126,6 +126,7 @@ async function erasablePatient(own: IntegrationClinic, fullName: string) {
   const appointment = await ok(headers, 'POST', '/api/appointments', { patientId: id, startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), items: [{ procedureId }], fitIn: true });
   await appointmentAt(own.tenantId, id, new Date(Date.now() - 86_400_000), 'cancelled');
   const link = await ok(headers, 'POST', `/api/appointments/${appointment.id}/confirmation-link`);
+  await db().insert(whatsappDeliveries).values({ tenantId: own.tenantId, appointmentId: appointment.id, startsAt, status: 'sent' });
   const confirmationToken = (link.url as string).split('/').at(-1)!;
   const anamnesis = await anamnesisLink(own, id, procedureId);
   await ok({ 'content-type': 'application/json' }, 'PUT', `/public/anamnesis/${anamnesis.token}/draft`, { draft: {}, consent: true, consentVersion: LEGAL_VERSION });
@@ -145,7 +146,7 @@ async function erasablePatient(own: IntegrationClinic, fullName: string) {
 
 const ERASED = {
   consents: 2, appointmentConfirmations: 1, appointmentItems: 1, recoveryActions: 1, quotes: 3, opportunityEvents: 2, opportunities: 2, appointments: 2,
-  anamneses: 1, pendingOperations: 1,
+  anamneses: 1, pendingOperations: 1, whatsappDeliveries: 1,
 };
 
 /** As tabelas em que o id ainda aparece, em qualquer coluna de texto, id ou JSON. */
@@ -181,7 +182,7 @@ integration('arquivar paciente com PostgreSQL', () => {
       await tx.delete(appliedDocuments).where(inArray(appliedDocuments.tenantId, tenantIds));
     });
     for (const table of [
-      publicConsents, patientAttachments, clinicalNotes, patientProblems, attendanceApplications, attendancePhotos, recoveryActions, quotes, crmOpportunityEvents, crmOpportunities, appointmentConfirmations, appointmentItems,
+      publicConsents, patientAttachments, clinicalNotes, patientProblems, attendanceApplications, attendancePhotos, recoveryActions, quotes, crmOpportunityEvents, crmOpportunities, appointmentConfirmations, whatsappDeliveries, appointmentItems,
       attendances, appointments, payments, appliedAnamneses, signatureParticipants, signatureProcesses, followupContracts, followupItems,
       followupSnapshots, followups, events, anamnesisProcedures, anamnesisVersions, anamneses, contractVersions, contracts, procedures,
       patientPendingOperations, patients,
@@ -214,7 +215,7 @@ integration('arquivar paciente com PostgreSQL', () => {
     expect(await ok(main.headers(), 'GET', `/api/patients/${id}/removal`)).toEqual({
       archived: false, action: 'erase', records: { attendances: 0, followups: 0, payments: 0, answeredAnamneses: 0, clinicalNotes: 0, problems: 0, attachments: 0, acceptedQuotes: 0 },
       pending: [], openBalanceCents: 0, anamnesisLinks: 0,
-      removes: { consents: 0, appointmentConfirmations: 0, appointmentItems: 0, recoveryActions: 0, quotes: 0, opportunityEvents: 0, opportunities: 0, appointments: 0, anamneses: 0, pendingOperations: 0 },
+      removes: { consents: 0, appointmentConfirmations: 0, appointmentItems: 0, recoveryActions: 0, quotes: 0, opportunityEvents: 0, opportunities: 0, appointments: 0, anamneses: 0, pendingOperations: 0, whatsappDeliveries: 0 },
     });
 
     await attended(main, id);
@@ -515,9 +516,10 @@ integration('arquivar paciente com PostgreSQL', () => {
     // O pagamento aponta para o agendamento, que o apagar remove: quem impede é o próprio pagamento.
     expect(edges).toContainEqual({ child: 'payments', parent: 'appointments', onDelete: 'a' });
     // Cascatas que já existiam, as duas debaixo do que impede apagar (e a das observações ainda tem o gatilho de só
-    // acrescentar). O apagar não conta com nenhuma: uma nova precisa ser vista aqui.
+    // acrescentar). A dos envios pelo WhatsApp é para a 2.2, que não os conhece, ainda apagar depois de um rollback.
+    // O apagar não conta com nenhuma: uma nova precisa ser vista aqui.
     expect(edges.filter((edge) => edge.onDelete !== 'a').map((edge) => `${edge.child}>${edge.parent}`).sort())
-      .toEqual(['applied_anamnesis_notes>applied_anamneses', 'applied_document_revisions>applied_documents']);
+      .toEqual(['applied_anamnesis_notes>applied_anamneses', 'applied_document_revisions>applied_documents', 'whatsapp_deliveries>appointments']);
     // O que só se diz coberto não pode pender de algo que o apagar remove.
     const holds = new Set([...blocking, ...covered]);
     expect(edges.filter((edge) => covered.includes(edge.child) && !holds.has(edge.parent)).map((edge) => `${edge.child}>${edge.parent}`))

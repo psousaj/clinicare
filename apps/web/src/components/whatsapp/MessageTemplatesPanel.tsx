@@ -14,7 +14,7 @@ import { messageTemplatesQuery, useResetMessageTemplate, useSaveMessageTemplate 
 import type { MessageTemplate } from '@/lib/schemas';
 
 const kinds: Record<MessageTemplateKind, { title: string; use: string }> = {
-  confirmation: { title: 'Confirmação de presença', use: 'Enviada em Agenda > Confirmar próximos, com o link para o paciente confirmar.' },
+  confirmation: { title: 'Confirmação de presença', use: 'Enviada em Agenda > Confirmar próximos ou automaticamente na véspera, com o link para o paciente confirmar.' },
   charge: { title: 'Cobrança no Pix', use: 'Enviada ao cobrar no Pix, com o código copia e cola.' },
   return: { title: 'Retorno', use: 'Para chamar quem está na hora de voltar.' },
   recovery: { title: 'Recuperação', use: 'Para retomar o contato com quem parou de vir.' },
@@ -40,7 +40,7 @@ export function MessageTemplatesPanel() {
     <div className="grid gap-4">
       <section className="panel grid gap-3" aria-label="Mensagens">
         <div className="panel-header mb-0"><div><div className="section-kicker">MENSAGENS</div><h2>Textos prontos do WhatsApp</h2></div></div>
-        <p className="m-0 text-sm text-muted-foreground">O sistema abre o WhatsApp com o texto preenchido, e quem envia é sempre uma pessoa da equipe.</p>
+        <p className="m-0 text-sm text-muted-foreground">O sistema abre o WhatsApp com o texto preenchido, e alguém da equipe envia. No Pró, a confirmação de presença também pode sair automaticamente: veja a aba WhatsApp.</p>
         <StandardPlanNotice feature="appointments.patient_confirmation" upsell="Escrever as próprias mensagens está disponível no Standard e no Pró. Sem isso valem os textos padrão abaixo, e o que a clínica já tinha escrito fica guardado." />
         <QueryError query={templates} />
         {templates.isPending && <p role="status" className="m-0 text-sm text-muted-foreground">Carregando mensagens…</p>}

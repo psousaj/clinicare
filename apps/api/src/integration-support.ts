@@ -1,6 +1,6 @@
 import { describe } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
-import { applicationProducts, attendanceApplications, authAccounts, authSessions, authUsers, clinicalNotes, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions, crmOpportunities, documentCleanupJobs, crmOpportunityEvents, followupInstallments, getDatabase, patientAttachments, patientProblems, professionalCommissions, professionals, publicConsents, quotes, recoveryActions, scheduleBlocks, tenants, userTenantMemberships } from '@clinicare/db';
+import { applicationProducts, attendanceApplications, authAccounts, authSessions, authUsers, clinicalNotes, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSitePhotos, clinicWhatsapp, whatsappDeliveries, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions, crmOpportunities, documentCleanupJobs, crmOpportunityEvents, followupInstallments, getDatabase, patientAttachments, patientProblems, professionalCommissions, professionals, publicConsents, quotes, recoveryActions, scheduleBlocks, tenants, userTenantMemberships } from '@clinicare/db';
 import { hashClinicPassword, provisionClinic } from './admin-commands';
 
 type AppLike = { request(path: string, init?: RequestInit): Response | Promise<Response> };
@@ -96,6 +96,9 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   // Convites e auditoria apontam para vínculos.
   await database.delete(clinicInvitations).where(inArray(clinicInvitations.tenantId, tenantIds));
   await database.delete(clinicAuditLog).where(inArray(clinicAuditLog.tenantId, tenantIds));
+  // Quem apaga agendamentos antes daqui precisa apagar os envios primeiro.
+  await database.delete(whatsappDeliveries).where(inArray(whatsappDeliveries.tenantId, tenantIds));
+  await database.delete(clinicWhatsapp).where(inArray(clinicWhatsapp.tenantId, tenantIds));
   await database.delete(clinicPixSettings).where(inArray(clinicPixSettings.tenantId, tenantIds));
   await database.delete(clinicMessageTemplates).where(inArray(clinicMessageTemplates.tenantId, tenantIds));
   await database.delete(clinicExpenses).where(inArray(clinicExpenses.tenantId, tenantIds));

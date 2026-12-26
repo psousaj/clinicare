@@ -18,7 +18,7 @@ import { checkSiteSlug } from './clinic-site-editor';
 import { retryDocumentCleanupJobs } from './clinical';
 import { runDocumentCleanupRound } from './document-cleanup';
 import { exportClinic } from './clinic-export';
-import { clinicSnapshot, closedClinic, keysUnder, newClinic, newOperator, removeSeededClinics } from './clinic-fixtures';
+import { clinicSnapshot, closedClinic, keysUnder, newClinic, newOperator, removeSeededClinics, seedWhatsapp } from './clinic-fixtures';
 import { assertSafeIntegrationDatabase, integration } from './integration-support';
 import { runManage } from './manage';
 import * as storageModule from './storage';
@@ -307,6 +307,12 @@ integration('apagar uma clínica: o que apaga', () => {
     const [site] = await db.select().from(clinicSites).where(eq(clinicSites.tenantId, tenantId));
     await db.insert(clinicSiteSlugs).values({ slug: `nunca-no-ar-${tenantId.slice(0, 8)}`, tenantId });
 
+    // O WhatsApp é desconectado antes de tudo, num WuzAPI que aceita o logout e a exclusão.
+    await seedWhatsapp(tenantId);
+    const wuzapi = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => Response.json({ code: 200, data: {}, success: true }) });
+    const environment = { url: process.env.WHATSAPP_API_URL, token: process.env.WHATSAPP_ADMIN_TOKEN };
+    Object.assign(process.env, { WHATSAPP_API_URL: `http://127.0.0.1:${wuzapi.port}`, WHATSAPP_ADMIN_TOKEN: 'teste' });
+
     for (const table of Object.keys(CLINIC_TABLES)) expect([table, (await count(table, tenantId)) > 0]).toEqual([table, true]);
     const own = await clinicSnapshot(tenantId);
     const theirs = await clinicSnapshot(neighbor.tenantId);
@@ -314,7 +320,12 @@ integration('apagar uma clínica: o que apaga', () => {
     const bucketBefore = await keysUnder();
     const patientIds = (await db.select({ id: patients.id }).from(patients).where(eq(patients.tenantId, tenantId))).map((row) => row.id);
 
-    const receipt = await erase(clinic);
+    const receipt = await erase(clinic).finally(async () => {
+      for (const [name, value] of [['WHATSAPP_API_URL', environment.url], ['WHATSAPP_ADMIN_TOKEN', environment.token]] as const) {
+        if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+      await wuzapi.stop(true);
+    });
 
     for (const table of Object.keys(CLINIC_TABLES)) {
       if (table !== 'clinic_closures') expect([table, await count(table, tenantId)]).toEqual([table, 0]);
