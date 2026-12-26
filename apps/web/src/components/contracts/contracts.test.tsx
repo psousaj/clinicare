@@ -172,6 +172,20 @@ describe('Criar contrato', () => {
     expect(called('POST', '/api/contracts')).toHaveLength(1);
   });
 
+  it('com um arquivo recusado, cria o contrato mesmo assim e explica na tela dele, sem enviar o arquivo', async () => {
+    const { writes } = clinic({ empty: true });
+    const user = userEvent.setup();
+    renderAt('/contratos/novo');
+    await user.type(await screen.findByLabelText('Nome do contrato'), 'Meu contrato');
+    await waitFor(() => expect(fileInput()).toBeInTheDocument());
+    await user.upload(fileInput(), docxFile(await testDocx({ 'word/document.xml': paragraph('{nome do paciente}') })));
+    await screen.findByRole('alert');
+    await user.click(button('Criar contrato'));
+    expect(await screen.findByText('O contrato foi criado, mas o arquivo “Contrato_de_prestacao.docx” não foi importado.')).toHaveFocus();
+    expect(screen.getByText(/não funciona: \{nome do paciente\}\. .*Você não precisa criar outro contrato/)).toBeInTheDocument();
+    expect(writes()).toEqual(['POST /api/contracts']);
+  });
+
   it('exige o nome e o procedimento, com foco no que falta', async () => {
     const { called, writes } = clinic({ empty: true });
     const user = userEvent.setup();
@@ -191,7 +205,7 @@ describe('Criar contrato', () => {
     await waitFor(() => expect(called('POST', '/api/contracts')[0]?.body).toEqual({ title: 'Contrato do peeling', kind: 'procedure', procedureId: 'pr1', comboId: null }));
   });
 
-  it('recusa na hora o que não é .docx e o arquivo com variáveis que não existem', async () => {
+  it('recusa na hora o que não é .docx e o arquivo com campos inválidos', async () => {
     clinic({ empty: true });
     const user = userEvent.setup({ applyAccept: false });
     renderAt('/contratos/novo');
@@ -200,7 +214,7 @@ describe('Criar contrato', () => {
     await user.upload(fileInput(), new File(['pdf'], 'contrato.pdf', { type: 'application/pdf' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Escolha um arquivo do Word no formato .docx.');
     await user.upload(fileInput(), docxFile(await testDocx({ 'word/document.xml': paragraph('{paciente.nome}') })));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('uma variável que não existe: {paciente.nome}'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('um campo entre chaves que não funciona: {paciente.nome}. Corrija no Word'));
     expect(screen.getByLabelText('Nome do contrato')).toHaveValue('');
   });
 });
@@ -296,16 +310,16 @@ describe('Editar contrato', () => {
     expect(editor.mounts).toBe(1);
   });
 
-  it('bloqueia salvar e publicar com variáveis que não existem, com foco no aviso', async () => {
+  it('bloqueia salvar e publicar com campos que não funcionam, com foco no aviso', async () => {
     const { writes } = clinic({ contract: published });
-    editor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{paciente.nome} e {patient.cpf}'), 'word/footer1.xml': '<w:ftr><w:t>{clinica}</w:t></w:ftr>' }));
+    editor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{ patient.name }, {paciente.nome} e {patient.cpf}'), 'word/footer1.xml': '<w:ftr><w:t>{endereço</w:t></w:ftr>' }));
     const { user } = await openEditor();
     write();
     await user.click(button('Publicar'));
     const summary = await screen.findByRole('alert');
-    expect(summary).toHaveTextContent('Contrato não salvo: estas variáveis não existem.');
+    expect(summary).toHaveTextContent('Contrato não salvo: há campos entre chaves que não funcionam.');
     expect(summary).toHaveFocus();
-    expect(within(screen.getByRole('list', { name: 'Variáveis que não existem' })).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['{paciente.nome}', '{clinica}']);
+    expect(within(screen.getByRole('list', { name: 'Campos que não funcionam' })).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['{ patient.name }', '{paciente.nome}', '{endereço']);
     expect(writes()).toEqual([]);
 
     editor.api.save.mockResolvedValue(editorDocx);
@@ -331,6 +345,17 @@ describe('Editar contrato', () => {
     await user.click(button('Baixar minha versão'));
     expect(clicked).toEqual(['blob:contrato Contrato padrão.docx']);
     expect(new Uint8Array(await created[0]!.arrayBuffer())).toEqual(new Uint8Array(generated));
+    expect(writes()).toEqual([]);
+  });
+
+  it('na importação, explica os campos inválidos antes de trocar o documento', async () => {
+    const { writes } = clinic({ contract: published });
+    const { user } = await openEditor();
+    await more(user, 'Importar arquivo do Word');
+    const dialog = await screen.findByRole('dialog');
+    await user.upload(fileInput(), docxFile(await testDocx({ 'word/document.xml': paragraph('{patient.name }') })));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('não funciona: {patient.name }.');
+    expect(within(dialog).getByRole('button', { name: 'Importar' })).toBeDisabled();
     expect(writes()).toEqual([]);
   });
 

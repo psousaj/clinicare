@@ -15,6 +15,7 @@ import {
   buildPatientAad, buildProtectedAad, decryptValue, encryptValue, normalizePhone,
 } from '@clinicare/db';
 import { isUuid, notOfArchivedPatient, requireActiveOwner, requireActivePatient } from './patients';
+import { publicGenerationError } from './contract-materialization';
 
 const idShape = (row: { id: string }) => ({ ...row, _id: row.id });
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
@@ -257,7 +258,7 @@ async function describeFollowups(executor: any, tenantId: string, rows: any[], v
   return rows.map((row) => {
     const responseItems = itemsOf(row.id).map((item: any) => ({ ...idShape(item), procedureId: item.procedureId, procedureName: item.procedureName, priceCents: item.priceCents, sessionsTotal: item.sessionsTotal, sessionsPerformed: item.sessionsPerformed, comboId: item.comboId ?? null, comboName: item.comboName ?? null, packagePriceCents: item.packagePriceCents ?? null, cancelledAt: item.cancelledAt ?? null }));
     const responseAnamneses = anamnesesOf(row.id).map((form: any) => ({ id: form.id, title: form.titleSnapshot, required: form.required, schemaSnapshot: form.schemaSnapshot, answered: !!form.submittedAt, submittedAt: form.submittedAt, validUntil: form.validUntil }));
-    const responseContracts = contractsOf(row.id).map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed' }; });
+    const responseContracts = contractsOf(row.id).map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, ...(contract.status === 'failed' ? { generationError: publicGenerationError(contract.generationError) } : {}), signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed' }; });
     const livePayments = paymentsOf(row.id).filter((payment: any) => !payment.deletedAt);
     // Parcelas e saldo repartido são de cobrança: só saem para quem tem `payments`.
     const money = () => {

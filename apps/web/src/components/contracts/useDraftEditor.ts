@@ -2,14 +2,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useState, useRef } from 'react';
 import { toast } from 'sonner';
 import type { ContractDocxEditorApi } from '@/components/contract-editor/ContractDocxEditor';
-import { readDocxTemplateXml } from '@/components/contract-editor/docx-text';
-import { extractTemplateVariables, unknownVariables } from '@/components/contract-editor/variables';
+import { readDocxTemplateParts } from '@/components/contract-editor/docx-text';
+import { checkTemplateVariables } from '@/components/contract-editor/variables';
 import { contractDraftDocxQuery, DOCX_TYPE, saveContractDraft } from '@/lib/queries';
 import type { Contract } from '@/lib/schemas';
 import { sha256Hex } from '@/lib/sha256';
 
 /** `bytes`: o DOCX que o editor gerou e o navegador não leu, guardado para a pessoa baixá-lo. */
-export type SaveBlock = { kind: 'unknown'; tags: string[] } | { kind: 'unreadable'; bytes: ArrayBuffer };
+export type SaveBlock = { kind: 'invalid'; shown: string[]; hidden: number } | { kind: 'unreadable'; bytes: ArrayBuffer };
 
 /** Baixa pelo navegador um DOCX que já está na memória. */
 export function downloadDocx(bytes: ArrayBuffer, title: string) {
@@ -34,7 +34,7 @@ export function useDraftEditor(contract: Contract, { enabled, checkVariables }: 
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const running = useRef(false);
-  // Salvamento bloqueado antes do envio: variáveis que não existem, ou DOCX que o navegador não leu para conferi-las.
+  // Salvamento bloqueado antes do envio: campos que não funcionam, ou DOCX que o navegador não leu para conferi-las.
   const [blocked, setBlocked] = useState<SaveBlock | null>(null);
   // `source` é o documento salvo que abriu o editor e `shown`, o que ele exibe agora (o aberto ou o último salvo por ele).
   // `pending` é o salvamento em andamento. Se o salvo no servidor for o exibido ou o pendente, o editor não recarrega
@@ -73,10 +73,10 @@ export function useDraftEditor(contract: Contract, { enabled, checkVariables }: 
       if (!bytes) throw new Error('O editor ainda está abrindo o contrato. Tente de novo em instantes.');
       // As variáveis são lidas das mesmas partes do DOCX que a API valida; um DOCX que o navegador não lê não é enviado.
       if (checkVariables) {
-        const xml = await readDocxTemplateXml(bytes);
-        const tags = xml === null ? [] : unknownVariables(extractTemplateVariables(xml));
-        if (xml === null || tags.length) {
-          setBlocked(xml === null ? { kind: 'unreadable', bytes } : { kind: 'unknown', tags });
+        const parts = await readDocxTemplateParts(bytes);
+        const invalid = parts === null ? null : checkTemplateVariables(parts);
+        if (parts === null || invalid) {
+          setBlocked(invalid ? { kind: 'invalid', ...invalid } : { kind: 'unreadable', bytes });
           return false;
         }
       }

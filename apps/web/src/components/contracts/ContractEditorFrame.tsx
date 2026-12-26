@@ -39,13 +39,14 @@ export function SaveBlockNotice({ blocked, title }: { blocked: SaveBlock; title:
       <p id={id} ref={summary} role="alert" tabIndex={-1}>
         {blocked.kind === 'unreadable'
           ? 'Contrato não salvo: não foi possível conferir o documento. Tente salvar de novo. Se continuar, baixe a sua versão e importe em Mais ações.'
-          : `Contrato não salvo: ${blocked.tags.length === 1 ? 'esta variável não existe' : 'estas variáveis não existem'}.`}
+          : `Contrato não salvo: ${blocked.shown.length === 1 ? 'há um campo entre chaves que não funciona' : 'há campos entre chaves que não funcionam'}.`}
       </p>
       {blocked.kind === 'unreadable'
         ? <Button type="button" variant="outline" size="sm" className="pointer-coarse:h-11" onClick={() => downloadDocx(blocked.bytes, title)}><Download aria-hidden="true" /> Baixar minha versão</Button>
         : <>
-          <ul aria-label="Variáveis que não existem">{blocked.tags.map((tag) => <li key={tag}><code>{`{${tag}}`}</code></li>)}</ul>
-          <p>Apague do texto e, no lugar, escolha uma opção em Variáveis. Depois salve de novo.</p>
+          <ul aria-label="Campos que não funcionam">{blocked.shown.map((text, index) => <li key={index}><code>{text}</code></li>)}</ul>
+          {blocked.hidden > 0 && <p>E mais {blocked.hidden}.</p>}
+          <p>Corrija no texto ou apague e escolha uma opção em Variáveis. Depois salve de novo.</p>
         </>}
     </div>
   );

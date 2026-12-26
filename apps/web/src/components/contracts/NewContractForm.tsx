@@ -44,7 +44,8 @@ export function NewContractForm() {
     setStep('creating');
     try {
       const { id } = await create.mutateAsync(body);
-      let contractImportFailure: ImportFailure | undefined;
+      // Um arquivo recusado na escolha não impede a criação: a tela do contrato explica o que ficou de fora.
+      let contractImportFailure: ImportFailure | undefined = docx.rejected && docx.error ? { fileName: docx.rejected, reason: docx.error } : undefined;
       if (docx.file) {
         setStep('sending');
         try {

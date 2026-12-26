@@ -7,9 +7,11 @@ export function useDocxFile() {
   const checkVariables = useEntitlements().has('contracts.generation');
   const [file, setFile] = useState<File | null>(null), [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  // Nome do arquivo recusado, para quem precisa contar depois que ele ficou de fora.
+  const [rejected, setRejected] = useState<string | null>(null);
   const latest = useRef<File | null>(null);
   return {
-    file, error, checking, setError,
+    file, error, checking, rejected, setError,
     /** `true` se o arquivo serviu. Escolher outro durante a conferência descarta esta. */
     async choose(chosen: File) {
       latest.current = chosen;
@@ -19,8 +21,9 @@ export function useDocxFile() {
       setChecking(false);
       setError(problem);
       setFile(problem ? null : chosen);
+      setRejected(problem ? chosen.name : null);
       return problem === null;
     },
-    remove() { latest.current = null; setFile(null); setError(null); setChecking(false); },
+    remove() { latest.current = null; setFile(null); setError(null); setChecking(false); setRejected(null); },
   };
 }

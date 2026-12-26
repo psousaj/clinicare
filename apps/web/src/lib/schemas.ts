@@ -210,7 +210,7 @@ export const followupSchema = z.looseObject({
   validUntil: z.string().nullish(),
   createdAt: z.string().nullish(),
   completedAt: z.string().nullish(),
-  contracts: z.array(z.looseObject({ id: z.string().optional(), title: z.string().optional(), signedAt: z.string().nullish(), status: z.string().optional(), patientSigned: z.boolean().optional(), professionalSigned: z.boolean().optional() })).default([]),
+  contracts: z.array(z.looseObject({ id: z.string().optional(), title: z.string().optional(), signedAt: z.string().nullish(), status: z.string().optional(), generationError: z.string().nullish(), patientSigned: z.boolean().optional(), professionalSigned: z.boolean().optional() })).default([]),
   anamneses: z.array(followupAnamnesisSchema).default([]),
   blocked: z.boolean().default(false),
   items: z.array(followupItemSchema),
@@ -571,6 +571,8 @@ export type Relationship = z.infer<typeof relationshipSchema>;
 export type PatientHistory = z.infer<typeof patientHistorySchema>;
 
 export const signatureHistorySchema = z.looseObject({
+  /** Só em geração que falhou: o que completar, ou a mensagem genérica. */
+  generationError: z.string().nullish(),
   process: z.looseObject({ id: z.string(), status: z.string(), statusLabel: z.string(), followupContractId: z.string() }),
   contract: z.looseObject({ id: z.string(), title: z.string(), version: z.number(), required: z.boolean(), status: z.string() }),
   document: z.looseObject({

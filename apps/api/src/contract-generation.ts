@@ -7,11 +7,11 @@ import {
 import { closedView, getFollowup, type FollowupView } from './followups';
 import { requireActiveContractOwner } from './patients';
 import { findProfessionalProfile } from './professionals';
-import { assertRequiredContext, decryptMaterializationContext, encryptMaterializationContext, missingPlaceholders, renderDocx, validatePlaceholderConfiguration, type MaterializationContext } from './contract-materialization';
+import { assertRequiredContext, decryptMaterializationContext, encryptMaterializationContext, missingPlaceholders, renderDocx, storedGenerationError, validatePlaceholderConfiguration, type MaterializationContext } from './contract-materialization';
 import { createLibreOfficeConverter } from './docx-pdf';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObject, newObjectKey } from './storage';
 
-const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
+const invalid = (message: string, status = 400, code?: string) => Object.assign(new Error(message), { status, ...(code && { code }) });
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PDF = 'application/pdf';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -45,7 +45,7 @@ async function buildContext(tenantId: string, followupId: string, professionalUs
   const user = professional
     ? (await db.select().from(authUsers).where(eq(authUsers.id, professional.userId)))[0]
     : null;
-  if (!user || !professional) throw invalid('Falta o seu registro profissional. Preencha em Configurações e gere o contrato de novo.', 409);
+  if (!user || !professional) throw invalid('Falta o seu registro profissional. Preencha em Configurações e gere o contrato de novo.', 409, 'PROFESSIONAL_PROFILE_REQUIRED');
   const tenant = (await db.execute(sql`select id, name from tenants where id = ${tenantId}`)).rows[0] as any;
   const cpf = protectedValue(patient, tenantId, 'cpf', patient.id);
   const phone = protectedValue(patient, tenantId, 'phone', patient.id);
@@ -101,7 +101,8 @@ export async function generateFollowupContract(tenantId: string, followupContrac
     await tx.update(followupContracts).set({ status: 'generating', generationError: null }).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, followupContractId)));
     return { row, skip: false as const, patientId: followup.patientId };
   });
-  if (locked.skip) return locked.row;
+  // Nada a gerar: responde com o acompanhamento, nunca com a linha crua (chaves de storage e erro técnico).
+  if (locked.skip) return getFollowup(tenantId, locked.row.followupId, db, view);
   const generatedObjectKeys: string[] = [];
   try {
     const version = (await db.select().from(contractVersions).where(and(eq(contractVersions.tenantId, tenantId), eq(contractVersions.contractId, locked.row.contractId), eq(contractVersions.version, locked.row.contractVersion))))[0];
@@ -150,7 +151,7 @@ export async function generateFollowupContract(tenantId: string, followupContrac
     return await getFollowup(tenantId, locked.row.followupId, db, view);
   } catch (error) {
     await Promise.all(generatedObjectKeys.map((key) => deleteObject(key).catch(() => undefined)));
-    await db.update(followupContracts).set({ status: 'failed', generationError: error instanceof Error ? error.message : String(error) }).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, locked.row.id), sql`${followupContracts.status} = 'generating'`));
+    await db.update(followupContracts).set({ status: 'failed', generationError: storedGenerationError(error) }).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.id, locked.row.id), sql`${followupContracts.status} = 'generating'`));
     throw error;
   }
 }

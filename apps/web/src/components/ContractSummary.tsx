@@ -32,6 +32,7 @@ export function ContractSummary({ followups, patientId }: { followups: Followup[
             <div className="patient-row-main">
               <Link className="patient-link" to="/pacientes/$patientId" params={{ patientId }} search={{ aba: 'acompanhamentos' }} hash={`followup-contract-${contract.id}`}>{contract.title ?? 'Contrato'}</Link>
               <small>{followup.offerName}{contract.signedAt ? ` · assinado em ${shortDate(contract.signedAt)}` : ''}</small>
+              {contract.status === 'failed' && contract.generationError && <small>{contract.generationError}</small>}
             </div>
             {contract.signedAt ? <StatusBadge tone="success">Assinado</StatusBadge> : pendingBadge(contract.status)}
           </li>

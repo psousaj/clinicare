@@ -113,13 +113,19 @@ describe('ContractSignatureHistory', () => {
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/followup-contracts/c1/generate'), expect.objectContaining({ method: 'POST' }));
   });
 
-  it('puts the retry in the foreground when the generation failed', async () => {
-    mockHistory(generatingResponse());
+  it('says why the generation failed, with the retry beside it, and reads the reason again if it fails once more', async () => {
+    const reasons = ['Falta o CPF do paciente. Complete o cadastro e gere o contrato de novo.', 'Não foi possível gerar o PDF. Tente de novo; se continuar, fale com o suporte.'];
+    let attempts = 0;
+    globalThis.fetch = vi.fn(async (url: string) => String(url).endsWith('/generate')
+      ? (attempts += 1, { ok: false, status: 400, json: async () => ({ error: 'x' }) })
+      : { ok: true, status: 200, json: async () => ({ ...generatingResponse(), generationError: reasons[attempts] }) }) as unknown as typeof fetch;
     const { user } = show({ status: 'failed' });
 
-    expect(screen.getByText('Não foi possível gerar o documento')).toBeVisible();
+    expect(screen.getByText('Falha na geração')).toBeVisible();
+    expect(await screen.findByText(reasons[0]!)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Tentar gerar de novo' }));
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/followup-contracts/c1/generate'), expect.objectContaining({ method: 'POST' }));
+    expect(await screen.findByText(reasons[1]!)).toBeVisible();
   });
 
   it('asks before reprocessing the PDF from the menu', async () => {

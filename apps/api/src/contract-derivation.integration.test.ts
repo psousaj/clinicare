@@ -8,7 +8,7 @@ import {
 } from '@clinicare/db';
 import { app } from './app';
 import { deleteAppliedDocument } from './clinical';
-import { decryptMaterializationContext, defaultContextConfiguration, encryptMaterializationContext } from './contract-materialization';
+import { GENERIC_GENERATION_ERROR, decryptMaterializationContext, defaultContextConfiguration, encryptMaterializationContext } from './contract-materialization';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 import { downloadObjectBytes } from './storage';
 
@@ -48,13 +48,22 @@ integration('configuração de materialização derivada do DOCX', () => {
     const patient = await (await send('POST', '/api/patients', { fullName: name, phone })).json() as { id: string };
     const response = await send('POST', '/api/followups', { patientId: patient.id, offerType: 'plan', offerId: planId });
     expect(response.status).toBe(201);
-    const id = (await response.json() as { contracts: Array<{ id: string }> }).contracts[0]!.id;
+    const followup = await response.json() as { id: string; contracts: Array<{ id: string }> };
+    const id = followup.contracts[0]!.id;
     let row = await applied(id);
     for (let attempt = 0; attempt < 900 && row.status === 'generating'; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       row = await applied(id);
     }
-    return { patientId: patient.id, appliedId: id, row };
+    return { patientId: patient.id, followupId: followup.id, appliedId: id, row };
+  }
+
+  // O motivo da falha como o cartão o recebe: na leitura do acompanhamento e no histórico, que têm de concordar.
+  async function failureReason(followupId: string, appliedId: string) {
+    const followup = await (await app.request(`/api/followups/${followupId}`, { headers })).json() as { contracts: Array<{ generationError?: string }> };
+    const history = await (await app.request(`/api/signature-history?followupContractId=${appliedId}`, { headers })).json() as { generationError?: string; notice?: string };
+    expect(history.generationError).toBe(followup.contracts[0]!.generationError);
+    return followup.contracts[0]!.generationError;
   }
 
   beforeAll(async () => {
@@ -84,6 +93,11 @@ integration('configuração de materialização derivada do DOCX', () => {
     expect(unknown.status).toBe(400);
     expect(await unknown.text()).toContain('O documento usa a variável {patient.rg}, que não existe.');
 
+    // O que o Docxtemplater apagaria ou não conseguiria gerar também é recusado no salvamento.
+    const broken = await saveDraft('{ patient.name } e {patient.cpf');
+    expect(broken.status).toBe(400);
+    expect(await broken.text()).toContain('{ patient.name }, {patient.cpf.');
+
     // Corpo de uma aba antiga: configuração que nem valida.
     const saved = await saveDraft('{patient.name} CPF {patient.cpf} em [{application.date}]', { contexts: {}, allowedPlaceholders: ['nope'], requiredPlaceholders: ['application.date'] });
     expect(saved.status).toBe(200);
@@ -109,16 +123,36 @@ integration('configuração de materialização derivada do DOCX', () => {
   });
 
   it('explica o CPF que falta e gera depois de completar o cadastro, com a data em branco', async () => {
-    const { patientId, appliedId, row } = await follow('Paciente sem CPF', '11987650001');
-    expect(row).toMatchObject({ status: 'failed', generationError: MISSING_CPF, materializationContextCiphertext: null });
+    const { patientId, followupId, appliedId, row } = await follow('Paciente sem CPF', '11987650001');
+    expect(row).toMatchObject({ status: 'failed', generationError: `CONTRACT_CONTEXT_INCOMPLETE: ${MISSING_CPF}`, materializationContextCiphertext: null });
+    expect(await failureReason(followupId, appliedId)).toBe(MISSING_CPF);
+
+    // Erro técnico, ou gravado antes da marca: nada do texto guardado sai, mesmo que pareça a mensagem certa.
+    for (const stored of ['ENOENT /var/lib/x: tenants/abc/contratos/def.docx\n    at convert (docx-pdf.ts:10)', MISSING_CPF, null]) {
+      await getDatabase().update(followupContracts).set({ generationError: stored }).where(eq(followupContracts.id, appliedId));
+      expect(await failureReason(followupId, appliedId)).toBe(GENERIC_GENERATION_ERROR);
+    }
+
+    const [professional] = await getDatabase().delete(professionals).where(eq(professionals.tenantId, tenantId)).returning();
+    expect((await send('POST', `/api/followup-contracts/${appliedId}/generate`)).status).toBe(409);
+    expect(await failureReason(followupId, appliedId)).toBe('Falta o seu registro profissional. Preencha em Configurações e gere o contrato de novo.');
+    await getDatabase().insert(professionals).values(professional!);
+
     const refused = await send('POST', `/api/followup-contracts/${appliedId}/retry`);
     expect(refused.status).toBe(400);
     expect(await refused.json()).toEqual({ error: MISSING_CPF, code: 'CONTRACT_CONTEXT_INCOMPLETE' });
 
     expect((await send('PUT', `/api/patients/${patientId}`, { fullName: 'Paciente sem CPF', phone: '11987650001', cpf: '12345678901' })).status).toBe(200);
-    expect((await send('POST', `/api/followup-contracts/${appliedId}/retry`)).status).toBe(200);
+    // O botão do cartão chama `generate`.
+    expect((await send('POST', `/api/followup-contracts/${appliedId}/generate`)).status).toBe(200);
     expect(await applied(appliedId)).toMatchObject({ status: 'ready', generationError: null });
     expect(await documentText(appliedId)).toContain('12345678901 em []');
+    expect(await failureReason(followupId, appliedId)).toBeUndefined();
+
+    // Sem nada a gerar, a resposta é o acompanhamento, nunca a linha do banco.
+    const skipped = await (await send('POST', `/api/followup-contracts/${appliedId}/generate`)).text();
+    expect(JSON.parse(skipped)).toMatchObject({ id: followupId });
+    expect(skipped).not.toMatch(/ObjectKey"?:"[^"]*contratos\/[^"]*\.pdf|generationError|Ciphertext/);
   }, 120_000);
 
   it('refaz o snapshot incompleto gravado antes desta correção', async () => {

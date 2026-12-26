@@ -263,7 +263,7 @@ Registro dos contextos e placeholders que um draft ou uma versão de contrato us
 _Avoid_: dependência do procedimento, placeholder arbitrário, configuração do contrato aplicado
 
 **Placeholder permitido**:
-Placeholder do registry global presente no DOCX e, por isso, registrado na configuração de materialização derivada dele. Não há seleção pela clínica: variável fora do registry é recusada com uma mensagem que a nomeia. O registry distingue campos escalares de coleções; `plan.procedures` é uma coleção de strings, sem propriedade `.name` ou objeto de item, e o helper do editor pode inserir o bloco `{#plan.procedures}☒ {.}{/plan.procedures}`.
+Placeholder do registry global presente no DOCX e, por isso, registrado na configuração de materialização derivada dele. Não há seleção pela clínica: ao salvar e publicar, variável fora do registry, campo com espaços e chave ou bloco sem par são recusados com o trecho como escrito. O registry distingue campos escalares de coleções; `plan.procedures` é uma coleção de strings, sem propriedade `.name` ou objeto de item, e o helper do editor pode inserir o bloco `{#plan.procedures}☒ {.}{/plan.procedures}`.
 _Avoid_: variável livre, código no contrato
 
 **Editor de contrato**:

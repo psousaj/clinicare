@@ -15,7 +15,7 @@ const uuid = (value: unknown): value is string => typeof value === 'string' && /
 
 function docxMetadata(input: any) {
   if (input?.contentType !== DOCX_CONTENT_TYPE || !/^[0-9a-f]{64}$/i.test(input?.contentHash ?? '') || !Number.isSafeInteger(input?.size) || input.size <= 0) {
-    throw invalid('O draft deve usar um DOCX válido com hash e tamanho declarados.');
+    throw invalid('O arquivo enviado não é um documento do Word válido. Envie de novo.');
   }
   return { contentType: DOCX_CONTENT_TYPE, contentHash: String(input.contentHash).toLowerCase(), size: input.size as number };
 }
@@ -30,7 +30,7 @@ export async function presignContractDraft(tenantId: string, contractId: string)
 export async function getContractDraftEditor(tenantId: string, contractId: string) {
   const contract = (await getDatabase().select().from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId))))[0];
   if (!contract) return null;
-  if (!contract.draftDocxObjectKey) throw invalid('O contrato não possui um draft DOCX.');
+  if (!contract.draftDocxObjectKey) throw invalid('Este contrato ainda não tem um documento salvo.');
   const url = await downloadUrl(contract.draftDocxObjectKey);
   if (!url) throw new Error('R2 is not configured.');
   return { documentKey: contract.draftDocxObjectKey, documentUrl: url, title: contract.title };
@@ -113,9 +113,9 @@ export async function publishContractDraft(tenantId: string, contractId: string,
     await tx.execute(sql`select id from contracts where tenant_id = ${tenantId} and id = ${contractId} for update`);
     const contract = (await tx.select().from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId))))[0];
     if (!contract) return null;
-    if (!contract.draftDocxObjectKey || !contract.draftDocxHash || !contract.draftDocxSize) throw invalid('O contrato não possui um draft DOCX publicável.');
+    if (!contract.draftDocxObjectKey || !contract.draftDocxHash || !contract.draftDocxSize) throw invalid('Salve o documento do contrato antes de publicar.');
     const bytes = await downloadObjectBytes(contract.draftDocxObjectKey);
-    if (bytes.byteLength !== contract.draftDocxSize || sha256(bytes) !== contract.draftDocxHash.toLowerCase()) throw invalid('O draft DOCX foi alterado ou não corresponde ao hash salvo.');
+    if (bytes.byteLength !== contract.draftDocxSize || sha256(bytes) !== contract.draftDocxHash.toLowerCase()) throw invalid('O documento salvo não confere com o que foi enviado. Salve o documento de novo.');
     const current = contract.currentVersion > 0 ? (await tx.select().from(contractVersions).where(and(eq(contractVersions.tenantId, tenantId), eq(contractVersions.contractId, contractId), eq(contractVersions.version, contract.currentVersion))))[0] : null;
     // Mesmo documento, mesma versão, ainda que a configuração dela tenha sido feita à mão: uma versão nova
     // trocaria os contratos aplicados sem assinatura sem a clínica ter mudado nada.

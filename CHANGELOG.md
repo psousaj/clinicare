@@ -10,6 +10,9 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Contratos: a clínica não escolhe mais quais dados o contrato pode usar nem quais são obrigatórios. Toda variável está sempre disponível, e o sistema exige o que o documento usa; a data de aplicação é opcional e fica em branco. Versões já publicadas continuam gerando como foram publicadas.
 - O contrato modelo é criado com nome, tipo e, se quiser, um DOCX, e abre direto no editor, com as variáveis agrupadas ao lado (abaixo, em telas pequenas).
 - Quando falta um dado para gerar o contrato, a mensagem diz em português o que completar.
+- Salvar, publicar e importar recusam, mostrando o trecho, qualquer campo entre chaves que sairia em branco ou impediria a geração: nome escrito errado ou com espaços e acentos, chave ou bloco sem par. Versões já publicadas não mudam.
+- Quando a geração do contrato falha, o cartão, o histórico e o resumo do paciente mostram o que completar; erro técnico aparece como mensagem genérica.
+- O botão da variável de procedimentos não insere mais um segundo ☒. Documentos já escritos continuam como estão até o símbolo ser apagado e publicados de novo.
 - API: `PUT /api/contracts/:id/draft` passa a ignorar a configuração enviada, e `PUT /api/contracts/:id/draft/configuration` e `GET /api/contracts/placeholders` deixam de existir.
 
 ### Corrigido
