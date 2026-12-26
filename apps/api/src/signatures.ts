@@ -9,6 +9,7 @@ import { normalizeEvidence } from './signature-evidence';
 import { loadTrustedRootFiles, loadTrustedRootsFromEnv, revalidateEmbeddedSignatures, validateExternalReturn, type ExpectedSigner } from './external-validation';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObjectBytes, newObjectKey } from './storage';
 import { permissionError } from './permissions';
+import { publicGenerationError } from './contract-materialization';
 
 const previewExpiry = () => new Date(Date.now() + 15 * 60_000);
 
@@ -1157,7 +1158,9 @@ export async function getSignatureHistory(tenantId: string, followupContractId: 
     // recebe um histórico pendente com aviso, no mesmo formato do histórico completo.
     if (!process) {
       const pendingStatusLabel: Record<string, string> = { generating: 'Gerando documento', ready: 'Pronto para assinatura', failed: 'Falha na geração' };
+      const generationError = contract.status === 'failed' && viewer.kind === 'panel' ? publicGenerationError(contract.generationError) : undefined;
       return {
+        ...(generationError && { generationError }),
         process: { id: contract.id, status: contract.status, statusLabel: pendingStatusLabel[contract.status] ?? signatureStatusPt[contract.status] ?? contract.status, followupContractId: contract.id },
         contract: {
           id: contract.id, title: contract.titleSnapshot, version: contract.contractVersion, required: contract.required,
@@ -1168,7 +1171,7 @@ export async function getSignatureHistory(tenantId: string, followupContractId: 
         operations: [],
         externalAttempts: [],
         events: [],
-        notice: 'O documento do contrato ainda está sendo gerado a partir do modelo. O histórico de assinaturas ficará disponível assim que a materialização concluir.',
+        notice: generationError ?? 'O documento do contrato ainda está sendo gerado a partir do modelo. O histórico de assinaturas ficará disponível assim que a materialização concluir.',
       };
     }
     if (viewer.kind === 'public') {

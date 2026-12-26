@@ -15,7 +15,7 @@ const FROZEN = 'Acompanhamento congelado no plano Free.';
 const stateColor: Record<Tone, string> = { neutral: 'text-[#5b6862]', success: 'text-[#26785f]', warning: 'text-[#7a5610]', danger: 'text-[#8a2a1f]' };
 
 /** Uma linha por contrato, no mesmo desenho das linhas de sessão do cartão: nome, um estado e as ações. */
-export function ContractRow({ title, state, tone, children }: { title: string; state: string; tone: Tone; children?: ReactNode }) {
+export function ContractRow({ title, state, tone, detail, children }: { title: string; state: string; tone: Tone; detail?: string | null; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
       <div className="flex min-w-48 flex-1 items-start gap-2">
@@ -23,6 +23,7 @@ export function ContractRow({ title, state, tone, children }: { title: string; s
         <div className="grid min-w-0 gap-0.5">
           <span className="text-sm leading-snug font-semibold text-foreground">{title}</span>
           <span className={cn('text-xs font-medium', stateColor[tone])} aria-live="polite">{state}</span>
+          {detail && <span className="text-xs leading-snug text-[#5b6862]">{detail}</span>}
         </div>
       </div>
       {children && <div className="flex flex-wrap items-center gap-1.5">{children}</div>}
@@ -99,7 +100,7 @@ export function ContractSignatureHistory({ followupContractId, title, signedAt, 
   function state(): { text: string; tone: Tone } {
     if (reprocess.isPending || generate.isPending) return { text: 'Gerando o documento…', tone: 'warning' };
     if (generating) return { text: 'Gerando o documento. As assinaturas começam quando ele ficar pronto.', tone: 'warning' };
-    if (failed) return { text: 'Não foi possível gerar o documento', tone: 'danger' };
+    if (failed) return { text: 'Falha na geração', tone: 'danger' };
     const signing = data && shortSigningState(data.participants);
     if (signing) return { text: signing.text, tone: signing.done ? 'success' : 'warning' };
     if (data) return { text: data.process.statusLabel, tone: 'neutral' };
@@ -107,10 +108,14 @@ export function ContractSignatureHistory({ followupContractId, title, signedAt, 
     return { text: unavailable ? `${known}. Não foi possível carregar os detalhes.` : known, tone: 'neutral' };
   }
   const current = state();
+  // O motivo some enquanto uma nova tentativa está em andamento.
+  const reason = failed && !generate.isPending && !reprocess.isPending ? data?.generationError : null;
+  // Se a nova tentativa falhar, o motivo pode ter mudado.
+  const regenerate = () => generate.mutate(followupContractId, { onError: () => void refetch() });
 
   return (
     <>
-      <ContractRow title={title} state={current.text} tone={current.tone}>
+      <ContractRow title={title} state={current.text} tone={current.tone} detail={reason}>
         {hasHistory && (
           <Button type="button" variant="ghost" size="sm" className="bg-transparent text-[#5b6862]" aria-label={`Histórico de ${title}`} aria-expanded={open} aria-controls={historyId} onClick={() => setOpen((value) => !value)}>
             Histórico <ChevronDown className={cn('size-4 transition-transform duration-150 motion-reduce:transition-none', open && 'rotate-180')} aria-hidden="true" />
@@ -127,7 +132,7 @@ export function ContractSignatureHistory({ followupContractId, title, signedAt, 
           </Button>
         )}
         {primary === 'generate' && (
-          <Button type="button" variant="outline" size="sm" disabled={frozen || generate.isPending} title={frozen ? FROZEN : undefined} onClick={() => generate.mutate(followupContractId)}>
+          <Button type="button" variant="outline" size="sm" disabled={frozen || generate.isPending} title={frozen ? FROZEN : undefined} onClick={regenerate}>
             <RefreshCw aria-hidden="true" /> {generate.isPending ? 'Gerando…' : 'Tentar gerar de novo'}
           </Button>
         )}

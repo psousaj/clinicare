@@ -1,6 +1,6 @@
 {
   "name": "@clinicare/config",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -17,6 +17,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./application-map": "./src/application-map.ts",
+    "./contract-template": "./src/contract-template.ts",
+    "./contract-template-cases": "./src/contract-template-cases.ts",
     "./legal": "./src/legal.ts",
     "./pix": "./src/pix.ts",
     "./whatsapp": "./src/whatsapp.ts"

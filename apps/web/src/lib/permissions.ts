@@ -22,6 +22,8 @@ declare module '@tanstack/react-router' {
     access?: AccessRequirement;
     /** A tela traz o próprio título: o layout não repete o da seção. */
     ownHeader?: boolean;
+    /** As ações da tela ficam fixas no canto de cima: os avisos rápidos vão para baixo, para não as cobrir. */
+    noticesAtBottom?: boolean;
   }
 }
 

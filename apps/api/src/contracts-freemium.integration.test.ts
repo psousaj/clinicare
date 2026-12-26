@@ -4,7 +4,6 @@ import { eq } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import { appliedDocuments, clinicSubscriptions, closeDatabase, contractVersions, contracts, documentCleanupJobs, followupContracts, followupItems, followupSnapshots, followups, getDatabase, migrateDatabase, patients, planVersionContracts, planVersionItems, planVersions, plans, procedures, procedureVersions, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens, contractVersionPdfUploadIntents } from '@clinicare/db';
 import { app } from './app';
-import { defaultContextConfiguration } from './contract-materialization';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 import { deleteObject, downloadObjectBytes, verifyObject, newObjectKey, ownsObjectKey, uploadObjectBytesForDocument } from './storage';
 import * as storageModule from './storage';
@@ -56,7 +55,7 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
     await closeDatabase();
   });
 
-  it('imports and retrieves a Free DOCX, then configures and materializes that same model on Standard', async () => {
+  it('imports and retrieves a Free DOCX, then publishes and materializes that same model on Standard', async () => {
     const freeHeaders = clinic.headers();
     const source = docxWithPatientPlaceholder();
     const sourceHash = sha256(source);
@@ -89,21 +88,11 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
     expect(await verifyObject(uploadIntent.objectKey, sourceHash, source.byteLength, DOCX)).toBe(true);
     expect(Buffer.from(await (await fetch(draftUrl)).arrayBuffer())).toEqual(Buffer.from(source));
     expect(await getDatabase().select().from(appliedDocuments).where(eq(appliedDocuments.tenantId, clinic.tenantId))).toHaveLength(0);
-    expect((await app.request(`/api/contracts/${model.id}/draft/configuration`, {
-      method: 'PUT', headers: freeHeaders,
-      body: JSON.stringify({ contexts: defaultContextConfiguration(), allowedPlaceholders: ['patient.name'], requiredPlaceholders: ['patient.name'] }),
-    })).status).toBe(403);
     expect((await app.request(`/api/contracts/${model.id}/publish`, { method: 'POST', headers: freeHeaders, body: '{}' })).status).toBe(403);
 
     await getDatabase().insert(clinicSubscriptions).values({ tenantId: clinic.tenantId, planId: 'standard', status: 'active', startedAt: new Date() });
     const standardHeaders = clinic.headers();
-    const contexts = { ...defaultContextConfiguration(), patient: { enabled: true, required: true } };
-    const configured = await app.request(`/api/contracts/${model.id}/draft/configuration`, {
-      method: 'PUT', headers: standardHeaders,
-      body: JSON.stringify({ contexts, allowedPlaceholders: ['patient.name'], requiredPlaceholders: ['patient.name'] }),
-    });
-    expect(configured.status).toBe(200);
-    expect((await configured.json() as { hash: string })).toHaveProperty('hash', sourceHash);
+    // O rascunho importado no Free, sem configuração, publica direto depois do upgrade.
     const published = await app.request(`/api/contracts/${model.id}/publish`, { method: 'POST', headers: standardHeaders, body: '{}' });
     expect(published.status).toBe(201);
     const persistedModel = (await getDatabase().select().from(contracts).where(eq(contracts.id, model.id)))[0]!;
@@ -183,8 +172,7 @@ integration('Free DOCX import and Standard contract generation with PostgreSQL a
     expect(sha256(historicalBytes)).toBe(historical.head.contentHash);
     expect(historicalBytes.byteLength).toBe(historical.head.contentSize);
 
-    // Free may replace its own model, but the imported content is a new draft
-    // and must not inherit Standard-only settings from the replaced DOCX.
+    // Assinatura pausada volta ao Free: o documento novo fica sem configuração, sem herdar a do anterior.
     const replacement = docxWithPatientPlaceholder(' - modelo substituído');
     const replacementHash = sha256(replacement);
     const replacementPresign = await app.request(`/api/contracts/${model.id}/draft/presign`, {

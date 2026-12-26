@@ -321,7 +321,7 @@ export const useUpdateAnamnesis = () =>
   });
 export const useDeleteAnamnesis = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/anamneses/${id}`, { method: 'PATCH', body: { active: false }, schema: anySchema }), invalidate: [keys.anamneses], success: 'Formulário excluído.' });
-export const useCreateContract = () => useApiMutation({ mutationFn: (body: { title: string; kind: string; procedureId?: string | null; comboId?: string | null }) => post('/api/contracts', body), invalidate: [keys.contracts], success: 'Contrato criado. Agora envie o draft DOCX.' });
+export const useCreateContract = () => useApiMutation({ mutationFn: (body: { title: string; kind: string; procedureId?: string | null; comboId?: string | null }) => post('/api/contracts', body, createdSchema), invalidate: [keys.contracts] });
 export const useUpdateContract = () =>
   useApiMutation({
     mutationFn: ({ id, settings }: { id: string; settings: { title?: string; kind?: string; procedureId?: string | null; comboId?: string | null; active?: boolean } }) =>
@@ -331,30 +331,19 @@ export const useUpdateContract = () =>
   });
 export const useDeleteContract = () =>
   useApiMutation({ mutationFn: (id: string) => api(`/api/contracts/${id}`, { method: 'PATCH', body: { active: false }, schema: anySchema }), invalidate: [keys.contracts, keys.followups], success: 'Contrato excluído.' });
-export const contractPlaceholdersQuery = queryOptions({ queryKey: ['contract-placeholders'] as const, queryFn: () => api('/api/contracts/placeholders', { schema: z.array(z.string()), fallbackError: 'Não foi possível carregar os placeholders.' }) });
-export const useSaveContractDraft = () =>
-  useApiMutation({
-    // `file` é o .docx importado ou o `File` serializado pelo editor visual; qualquer `Blob` serve.
-    mutationFn: async ({ id, file, contexts, allowedPlaceholders, requiredPlaceholders }: { id: string; file: Blob; contexts: Record<string, { enabled: boolean; required: boolean }>; allowedPlaceholders: string[]; requiredPlaceholders: string[] }) => {
-      const contentHash = await sha256Hex(file);
-      const presign = await post(`/api/contracts/${id}/draft/presign`, {}, z.looseObject({ objectKey: z.string(), uploadUrl: z.string() }));
-      const upload = await fetchOrExplain(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }, body: file });
-      if (!upload.ok) throw new Error('Não foi possível enviar o DOCX.');
-      return api(`/api/contracts/${id}/draft`, { method: 'PUT', body: { objectKey: presign.objectKey, contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', contentHash, size: file.size, contexts, allowedPlaceholders, requiredPlaceholders }, schema: anySchema });
-    },
-    invalidate: [keys.contracts],
-    success: 'Draft DOCX salvo.',
-  });
-export const useSaveContractDraftConfiguration = () =>
-  useApiMutation({
-    mutationFn: ({ id, contexts, allowedPlaceholders, requiredPlaceholders }: { id: string; contexts: Record<string, { enabled: boolean; required: boolean }>; allowedPlaceholders: string[]; requiredPlaceholders: string[] }) =>
-      api(`/api/contracts/${id}/draft/configuration`, { method: 'PUT', body: { contexts, allowedPlaceholders, requiredPlaceholders }, schema: anySchema }),
-    invalidate: [keys.contracts],
-    success: 'Configuração salva sem reenviar o DOCX.',
-  });
+export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** Envia e guarda o documento do contrato: o .docx importado ou o que o editor gerou. Quem chama explica a falha e avisa do sucesso. */
+export async function saveContractDraft(client: QueryClient, { id, file }: { id: string; file: Blob }) {
+  const contentHash = await sha256Hex(file);
+  const presign = await post(`/api/contracts/${id}/draft/presign`, {}, z.looseObject({ objectKey: z.string(), uploadUrl: z.string() }));
+  const upload = await fetchOrExplain(presign.uploadUrl, { method: 'PUT', headers: { 'content-type': DOCX_TYPE }, body: file });
+  if (!upload.ok) throw new Error('O arquivo não foi recebido. Tente de novo.');
+  await api(`/api/contracts/${id}/draft`, { method: 'PUT', body: { objectKey: presign.objectKey, contentType: DOCX_TYPE, contentHash, size: file.size }, schema: anySchema });
+  await client.invalidateQueries({ queryKey: keys.contracts });
+}
 export const fetchContractDraftUrl = async (id: string) =>
-  (await api(`/api/contracts/${id}/draft/editor`, { schema: z.looseObject({ documentUrl: z.string().url() }), fallbackError: 'Não foi possível recuperar o DOCX.' })).documentUrl;
-// Bytes do draft para o editor visual, pela mesma URL assinada do download; sem draft, documento em branco.
+  (await api(`/api/contracts/${id}/draft/editor`, { schema: z.looseObject({ documentUrl: z.string().url() }), fallbackError: 'Não foi possível buscar o contrato salvo.' })).documentUrl;
+// Bytes do contrato salvo para o editor visual, pela mesma URL assinada do download; sem nada salvo, documento em branco.
 export const contractDraftDocxQuery = (id: string, draftHash: string | null | undefined) =>
   queryOptions({
     queryKey: ['contract-draft-docx', id, draftHash ?? 'blank'] as const,
@@ -366,9 +355,9 @@ export const contractDraftDocxQuery = (id: string, draftHash: string | null | un
         response = await fetch(url);
       } catch {
         // Falha de rede ou CORS do armazenamento: o navegador não dá detalhes.
-        throw new Error('Não foi possível baixar o DOCX salvo para abrir no editor. Verifique a conexão e tente de novo.');
+        throw new Error('Não foi possível abrir o contrato salvo. Confira a internet e tente de novo.');
       }
-      if (!response.ok) throw new Error('O armazenamento recusou o download do DOCX salvo. Tente de novo em instantes.');
+      if (!response.ok) throw new Error('Não foi possível abrir o contrato salvo agora. Tente de novo em instantes.');
       return response.arrayBuffer();
     },
     retry: false,
@@ -377,8 +366,9 @@ export const contractDraftDocxQuery = (id: string, draftHash: string | null | un
     refetchOnWindowFocus: false,
     structuralSharing: false,
   });
+/** `version`: a versão que ficou valendo; a mesma de antes quando o documento não mudou desde a última publicação. */
 export const usePublishContractDraft = () =>
-  useApiMutation({ mutationFn: (id: string) => post(`/api/contracts/${id}/publish`, {}, anySchema), invalidate: [keys.contracts, keys.followups], success: 'Nova versão publicada a partir do draft.' });
+  useApiMutation({ mutationFn: (id: string) => post(`/api/contracts/${id}/publish`, {}, z.looseObject({ version: z.number() })), invalidate: [keys.contracts, keys.followups] });
 export const usePresignContractVersionPdf = () =>
   useApiMutation({
     mutationFn: async ({ id, file }: { id: string; file: File }) => {
@@ -389,7 +379,7 @@ export const usePresignContractVersionPdf = () =>
       return api(`/api/contracts/${id}/versions/rendered-pdf`, { method: 'POST', body: { uploadIntentId: presign.uploadIntentId }, schema: anySchema });
     },
     invalidate: [keys.contracts],
-    success: 'PDF renderizado anexado à versão atual.',
+    success: 'PDF anexado à versão atual.',
   });
 export const useUpdateProcedure = () =>
   useApiMutation({ mutationFn: ({ id, ...body }: { id: string } & Record<string, unknown>) => api(`/api/procedures/${id}`, { method: 'PUT', body, schema: anySchema }), invalidate: [keys.procedures], success: 'Procedimento atualizado.' });

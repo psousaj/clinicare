@@ -3,10 +3,8 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { buildProtectedAad, contracts, contractVersions, encryptValue, followupContracts, followups, getDatabase, signatureEvents, signatureParticipants, signatureProcesses } from '@clinicare/db';
 import {
   DOCX_CONTENT_TYPE,
-  PLACEHOLDERS,
+  deriveMaterializationConfiguration,
   inspectDocxPlaceholders,
-  validatePlaceholderConfiguration,
-  validateDocxPlaceholders,
 } from './contract-materialization';
 import { copyVerifiedObject, downloadObjectBytes, downloadUrl, uploadUrlForDocument, verifyObject, newObjectKey, ownsObjectKey, isRecentUpload, RESEND_UPLOAD_MESSAGE } from './storage';
 import { generateFollowupContract, replaceUnsignedAppliedContract } from './contract-generation';
@@ -17,7 +15,7 @@ const uuid = (value: unknown): value is string => typeof value === 'string' && /
 
 function docxMetadata(input: any) {
   if (input?.contentType !== DOCX_CONTENT_TYPE || !/^[0-9a-f]{64}$/i.test(input?.contentHash ?? '') || !Number.isSafeInteger(input?.size) || input.size <= 0) {
-    throw invalid('O draft deve usar um DOCX válido com hash e tamanho declarados.');
+    throw invalid('O arquivo enviado não é um documento do Word válido. Envie de novo.');
   }
   return { contentType: DOCX_CONTENT_TYPE, contentHash: String(input.contentHash).toLowerCase(), size: input.size as number };
 }
@@ -32,17 +30,15 @@ export async function presignContractDraft(tenantId: string, contractId: string)
 export async function getContractDraftEditor(tenantId: string, contractId: string) {
   const contract = (await getDatabase().select().from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId))))[0];
   if (!contract) return null;
-  if (!contract.draftDocxObjectKey) throw invalid('O contrato não possui um draft DOCX.');
+  if (!contract.draftDocxObjectKey) throw invalid('Este contrato ainda não tem um documento salvo.');
   const url = await downloadUrl(contract.draftDocxObjectKey);
   if (!url) throw new Error('R2 is not configured.');
   return { documentKey: contract.draftDocxObjectKey, documentUrl: url, title: contract.title };
 }
 
 export async function saveContractDraft(tenantId: string, contractId: string, input: any, canConfigure: boolean) {
+  // Campos de configuração enviados por uma aba antiga são ignorados.
   const metadata = docxMetadata(input);
-  const contexts = canConfigure
-    ? validatePlaceholderConfiguration(input.contexts, input.allowedPlaceholders, input.requiredPlaceholders)
-    : null;
   const contract = (await getDatabase().select().from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId))))[0];
   if (!contract) return null;
   // A chave vem do navegador: só a gerada para esta clínica, ou a que o rascunho já usa (inclusive a antiga, sem dono).
@@ -51,50 +47,21 @@ export async function saveContractDraft(tenantId: string, contractId: string, in
   if (!current && !await isRecentUpload(input.objectKey)) throw invalid(RESEND_UPLOAD_MESSAGE);
   if (!await verifyObject(input.objectKey, metadata.contentHash, metadata.size, DOCX_CONTENT_TYPE)) throw invalid('O DOCX enviado não corresponde aos metadados declarados.');
   const bytes = await downloadObjectBytes(input.objectKey);
-  if (contexts) validateDocxPlaceholders(bytes, contexts.contexts, contexts.allowedPlaceholders, contexts.requiredPlaceholders);
-  else inspectDocxPlaceholders(bytes);
+  // Sem geração de contratos o documento é só guardado; a configuração sai do DOCX na publicação.
+  const configuration = canConfigure ? deriveMaterializationConfiguration(bytes) : null;
+  const discoveredPlaceholders = inspectDocxPlaceholders(bytes);
   await getDatabase().update(contracts).set({
     draftDocxObjectKey: input.objectKey,
     draftDocxHash: metadata.contentHash,
     draftDocxSize: metadata.size,
     draftDocxContentType: metadata.contentType,
-    ...(contexts ? {
-      draftContextConfiguration: contexts.contexts,
-      draftAllowedPlaceholders: contexts.allowedPlaceholders,
-      draftRequiredPlaceholders: contexts.requiredPlaceholders,
-    } : {
-      // DOCX and its materialization settings form one mutable draft. A Free
-      // import replaces the document without being allowed to retain stale
-      // Standard-only settings that belonged to the previous DOCX.
-      draftContextConfiguration: null,
-      draftAllowedPlaceholders: null,
-      draftRequiredPlaceholders: null,
-    }),
+    // Documento e configuração formam um só rascunho: um nunca fica com a configuração do outro.
+    draftContextConfiguration: configuration?.contexts ?? null,
+    draftAllowedPlaceholders: configuration?.allowedPlaceholders ?? null,
+    draftRequiredPlaceholders: configuration?.requiredPlaceholders ?? null,
     updatedAt: new Date(),
   }).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId)));
-  return { contractId, objectKey: input.objectKey, hash: metadata.contentHash, size: metadata.size, discoveredPlaceholders: inspectDocxPlaceholders(bytes) };
-}
-
-export async function saveContractDraftConfiguration(tenantId: string, contractId: string, input: any) {
-  const configuration = validatePlaceholderConfiguration(input?.contexts, input?.allowedPlaceholders, input?.requiredPlaceholders);
-  const [contract] = await getDatabase().select().from(contracts)
-    .where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId)));
-  if (!contract) return null;
-  if (!contract.draftDocxObjectKey || !contract.draftDocxHash || !contract.draftDocxSize) {
-    throw invalid('Importe um draft DOCX antes de configurar os campos.');
-  }
-  if (!await verifyObject(contract.draftDocxObjectKey, contract.draftDocxHash, contract.draftDocxSize, DOCX_CONTENT_TYPE)) {
-    throw invalid('O draft DOCX foi alterado ou não corresponde ao hash salvo.');
-  }
-  const bytes = await downloadObjectBytes(contract.draftDocxObjectKey);
-  const validated = validateDocxPlaceholders(bytes, configuration.contexts, configuration.allowedPlaceholders, configuration.requiredPlaceholders);
-  await getDatabase().update(contracts).set({
-    draftContextConfiguration: configuration.contexts,
-    draftAllowedPlaceholders: configuration.allowedPlaceholders,
-    draftRequiredPlaceholders: configuration.requiredPlaceholders,
-    updatedAt: new Date(),
-  }).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId)));
-  return { contractId, hash: contract.draftDocxHash, size: contract.draftDocxSize, discoveredPlaceholders: validated.discoveredPlaceholders };
+  return { contractId, objectKey: input.objectKey, hash: metadata.contentHash, size: metadata.size, discoveredPlaceholders };
 }
 
 // Publicar propaga a nova versão aos contratos aplicados ainda sem nenhuma
@@ -146,13 +113,14 @@ export async function publishContractDraft(tenantId: string, contractId: string,
     await tx.execute(sql`select id from contracts where tenant_id = ${tenantId} and id = ${contractId} for update`);
     const contract = (await tx.select().from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId))))[0];
     if (!contract) return null;
-    if (!contract.draftDocxObjectKey || !contract.draftDocxHash || !contract.draftDocxSize || !contract.draftContextConfiguration || !contract.draftAllowedPlaceholders || !contract.draftRequiredPlaceholders) throw invalid('O contrato não possui um draft DOCX publicável.');
+    if (!contract.draftDocxObjectKey || !contract.draftDocxHash || !contract.draftDocxSize) throw invalid('Salve o documento do contrato antes de publicar.');
     const bytes = await downloadObjectBytes(contract.draftDocxObjectKey);
-    if (bytes.byteLength !== contract.draftDocxSize || sha256(bytes) !== contract.draftDocxHash.toLowerCase()) throw invalid('O draft DOCX foi alterado ou não corresponde ao hash salvo.');
-    const configuration = validatePlaceholderConfiguration(contract.draftContextConfiguration, contract.draftAllowedPlaceholders, contract.draftRequiredPlaceholders);
-    validateDocxPlaceholders(bytes, configuration.contexts, configuration.allowedPlaceholders, configuration.requiredPlaceholders);
+    if (bytes.byteLength !== contract.draftDocxSize || sha256(bytes) !== contract.draftDocxHash.toLowerCase()) throw invalid('O documento salvo não confere com o que foi enviado. Salve o documento de novo.');
     const current = contract.currentVersion > 0 ? (await tx.select().from(contractVersions).where(and(eq(contractVersions.tenantId, tenantId), eq(contractVersions.contractId, contractId), eq(contractVersions.version, contract.currentVersion))))[0] : null;
-    if (current && current.sourceDocxHash === contract.draftDocxHash && JSON.stringify(current.contextConfiguration) === JSON.stringify(configuration.contexts) && JSON.stringify(current.allowedPlaceholders) === JSON.stringify(configuration.allowedPlaceholders) && JSON.stringify(current.requiredPlaceholders) === JSON.stringify(configuration.requiredPlaceholders)) return current;
+    // Mesmo documento, mesma versão, ainda que a configuração dela tenha sido feita à mão: uma versão nova
+    // trocaria os contratos aplicados sem assinatura sem a clínica ter mudado nada.
+    if (current && current.sourceDocxHash === contract.draftDocxHash) return current;
+    const configuration = deriveMaterializationConfiguration(bytes);
     const version = (contract.currentVersion || 0) + 1;
     const immutableKey = newObjectKey({ tenantId, kind: 'modelos-de-contrato' });
     await copyVerifiedObject(contract.draftDocxObjectKey, immutableKey, contract.draftDocxHash, contract.draftDocxSize, DOCX_CONTENT_TYPE);
@@ -180,8 +148,4 @@ export async function publishContractDraft(tenantId: string, contractId: string,
     }
   }
   return result;
-}
-
-export async function listContractPlaceholders() {
-  return [...PLACEHOLDERS];
 }

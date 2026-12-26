@@ -2,21 +2,13 @@ import { createHash } from 'node:crypto';
 import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { buildProtectedAad, decryptValue, encryptValue } from '@clinicare/db';
+import { CONTRACT_TEMPLATE_PART, CONTRACT_VARIABLE_KEYS, extractTemplateTags, inspectContractTemplate, templateProblemMessage } from '@clinicare/config/contract-template';
 
 export const CONTRACT_CONTEXT_INCOMPLETE = 'CONTRACT_CONTEXT_INCOMPLETE';
 export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export const PDF_CONTENT_TYPE = 'application/pdf';
 
-export const PLACEHOLDERS = [
-  'patient.name',
-  'patient.cpf',
-  'patient.birthDate',
-  'professional.name',
-  'professional.registration',
-  'clinic.name',
-  'application.date',
-  'plan.procedures',
-] as const;
+export const PLACEHOLDERS = CONTRACT_VARIABLE_KEYS;
 export type Placeholder = (typeof PLACEHOLDERS)[number];
 export type MaterializationContext = {
   patient?: { name?: string | null; cpf?: string | null; birthDate?: string | null };
@@ -53,46 +45,63 @@ export function validateContextConfiguration(value: unknown): ContextConfigurati
 
 export function validatePlaceholderConfiguration(contexts: unknown, allowed: unknown, required: unknown) {
   const config = validateContextConfiguration(contexts);
-  if (!Array.isArray(allowed) || !Array.isArray(required)) throw invalid('A configuração de placeholders é inválida.');
+  if (!Array.isArray(allowed) || !Array.isArray(required)) throw invalid('A configuração de variáveis é inválida.');
   const allowedSet = new Set(allowed);
   const requiredSet = new Set(required);
   for (const placeholder of [...allowed, ...required]) {
-    if (typeof placeholder !== 'string' || !(PLACEHOLDERS as readonly string[]).includes(placeholder)) throw invalid(`Placeholder desconhecido: ${String(placeholder)}.`);
+    if (typeof placeholder !== 'string' || !(PLACEHOLDERS as readonly string[]).includes(placeholder)) throw invalid(`Variável desconhecida: ${String(placeholder)}.`);
   }
-  if (allowedSet.size !== allowed.length || requiredSet.size !== required.length) throw invalid('Placeholders duplicados não são permitidos.');
+  if (allowedSet.size !== allowed.length || requiredSet.size !== required.length) throw invalid('Variáveis duplicadas não são permitidas.');
   for (const placeholder of requiredSet) {
-    if (!allowedSet.has(placeholder)) throw invalid(`Placeholder obrigatório não permitido: ${placeholder}.`);
+    if (!allowedSet.has(placeholder)) throw invalid(`Variável obrigatória não permitida: ${placeholder}.`);
     const context = PLACEHOLDER_CONTEXT[placeholder as Placeholder];
-    if (!config[context].enabled || !config[context].required) throw invalid(`Placeholder obrigatório exige contexto obrigatório habilitado: ${placeholder}.`);
+    if (!config[context].enabled || !config[context].required) throw invalid(`Variável obrigatória exige contexto obrigatório habilitado: ${placeholder}.`);
   }
-  for (const placeholder of allowedSet) if (!config[PLACEHOLDER_CONTEXT[placeholder as Placeholder]].enabled) throw invalid(`Placeholder exige contexto habilitado: ${placeholder}.`);
+  for (const placeholder of allowedSet) if (!config[PLACEHOLDER_CONTEXT[placeholder as Placeholder]].enabled) throw invalid(`Variável exige contexto habilitado: ${placeholder}.`);
   return { contexts: config, allowedPlaceholders: [...allowedSet] as Placeholder[], requiredPlaceholders: [...requiredSet] as Placeholder[] };
 }
 
-function xmlText(xml: string) {
-  return xml.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
-}
-function extractTags(xml: string): string[] {
-  const text = xmlText(xml);
-  const tags: string[] = [];
-  const pattern = /{\s*([#^/]?)\s*([a-zA-Z][a-zA-Z0-9_.]*)\s*}/g;
-  for (const match of text.matchAll(pattern)) {
-    const prefix = match[1] ?? '';
-    const tag = match[2]!;
-    if (tag !== '.') tags.push(`${prefix}${tag}`);
-  }
-  // Word may split a placeholder across multiple runs. Removing XML tags above
-  // makes the common split-run representation contiguous before validation.
-  return tags;
-}
+const VARIABLE_LABELS: Record<Placeholder, string> = {
+  'patient.name': 'o nome do paciente', 'patient.cpf': 'o CPF do paciente', 'patient.birthDate': 'a data de nascimento do paciente',
+  'professional.name': 'o nome do profissional', 'professional.registration': 'o registro profissional',
+  'clinic.name': 'o nome da clínica', 'application.date': 'a data de aplicação do contrato', 'plan.procedures': 'os procedimentos do plano',
+};
+// O que fazer quando falta um valor, por grupo. A data de aplicação só é exigida por versões antigas e é
+// congelada ao iniciar o acompanhamento, então a saída é publicar uma versão nova.
+const MISSING_FIXES: Record<keyof MaterializationContext, string> = {
+  patient: 'complete o cadastro',
+  professional: 'complete o registro profissional em Configurações',
+  clinic: 'confira o nome da clínica em Configurações',
+  application: 'altere o documento do modelo, publique uma nova versão',
+  plan: 'confira os procedimentos do acompanhamento',
+};
 
-export function inspectDocxPlaceholders(bytes: Uint8Array): string[] {
+function openDocx(bytes: Uint8Array) {
   let zip: any;
   try { zip = new PizZip(bytes); } catch { throw invalid('O arquivo DOCX é inválido.'); }
-  const documentXml = zip.file('word/document.xml')?.asText() ?? '';
-  const allXml = Object.keys(zip.files).filter((name) => /^word\/(document|header|footer)\d*\.xml$/.test(name)).map((name) => zip.file(name)?.asText() ?? '').join('\n');
-  if (!documentXml) throw invalid('O arquivo DOCX não possui o documento principal.');
-  return [...new Set(extractTags(allXml))];
+  if (!zip.file('word/document.xml')?.asText()) throw invalid('O arquivo DOCX não possui o documento principal.');
+  return zip;
+}
+const partsXml = (zip: any, pattern: RegExp): string[] => Object.keys(zip.files).filter((name) => pattern.test(name)).map((name) => zip.file(name)?.asText() ?? '');
+
+/** Leitura tolerante, usada na geração das versões publicadas e na importação sem geração de contratos. */
+export function inspectDocxPlaceholders(bytes: Uint8Array): string[] {
+  return [...new Set(extractTemplateTags(partsXml(openDocx(bytes), /^word\/(document|header|footer)\d*\.xml$/).join('\n')))];
+}
+
+// A clínica não configura nada: o próprio DOCX diz o que é usado, e a plataforma decide o que é obrigatório.
+export function deriveMaterializationConfiguration(bytes: Uint8Array) {
+  const { variables: used, problems } = inspectContractTemplate(partsXml(openDocx(bytes), CONTRACT_TEMPLATE_PART));
+  if (problems.length) throw invalid(templateProblemMessage(problems));
+  assertRenders(bytes);
+  // Ordem do catálogo: o mesmo documento sempre gera a mesma configuração.
+  const allowedPlaceholders = PLACEHOLDERS.filter((placeholder) => used.includes(placeholder));
+  // A data de aplicação é opcional por natureza: sem ela o campo fica em branco.
+  const requiredPlaceholders = allowedPlaceholders.filter((placeholder) => placeholder !== 'application.date');
+  const contexts = defaultContextConfiguration();
+  for (const placeholder of allowedPlaceholders) contexts[PLACEHOLDER_CONTEXT[placeholder]].enabled = true;
+  for (const placeholder of requiredPlaceholders) contexts[PLACEHOLDER_CONTEXT[placeholder]].required = true;
+  return { contexts, allowedPlaceholders, requiredPlaceholders };
 }
 
 export function validateDocxPlaceholders(bytes: Uint8Array, contexts: unknown, allowed: unknown, required: unknown) {
@@ -100,8 +109,8 @@ export function validateDocxPlaceholders(bytes: Uint8Array, contexts: unknown, a
   const tags = inspectDocxPlaceholders(bytes);
   for (const tag of tags) {
     const normalized = tag.replace(/^[#^/]/, '');
-    if (!(PLACEHOLDERS as readonly string[]).includes(normalized)) throw invalid(`Placeholder desconhecido no DOCX: ${normalized}.`);
-    if (!configuration.allowedPlaceholders.includes(normalized as Placeholder)) throw invalid(`Placeholder não permitido no DOCX: ${normalized}.`);
+    if (!(PLACEHOLDERS as readonly string[]).includes(normalized)) throw invalid(`Variável desconhecida no documento: ${normalized}.`);
+    if (!configuration.allowedPlaceholders.includes(normalized as Placeholder)) throw invalid(`Variável não permitida no documento: ${normalized}.`);
   }
   return { ...configuration, discoveredPlaceholders: tags };
 }
@@ -120,37 +129,81 @@ function hasValue(context: MaterializationContext, placeholder: Placeholder) {
   const [contextKey, field] = placeholder.split('.') as [keyof MaterializationContext, string];
   return Boolean((context[contextKey] as Record<string, unknown> | undefined)?.[field]);
 }
+export function missingPlaceholders(context: MaterializationContext, required: readonly Placeholder[]) {
+  return required.filter((placeholder) => !hasValue(context, placeholder));
+}
+function missingMessage(missing: Placeholder[]) {
+  const labels = missing.map((placeholder) => VARIABLE_LABELS[placeholder]);
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} e ${labels.at(-1)}` : labels[0]!;
+  const fixes = [...new Set(missing.map((placeholder) => MISSING_FIXES[PLACEHOLDER_CONTEXT[placeholder]]))].join(', ');
+  const verb = missing.length > 1 || missing[0] === 'plan.procedures' ? 'Faltam' : 'Falta';
+  return `${verb} ${list}. ${fixes.charAt(0).toUpperCase()}${fixes.slice(1)} e gere o contrato de novo.`;
+}
 export function assertRequiredContext(context: MaterializationContext, required: readonly Placeholder[]) {
-  const missing = required.filter((placeholder) => !hasValue(context, placeholder));
-  if (missing.length) throw Object.assign(new Error(`${CONTRACT_CONTEXT_INCOMPLETE}: contexto obrigatório ausente: ${missing.join(', ')}.`), { code: CONTRACT_CONTEXT_INCOMPLETE, status: 400, missing });
+  const missing = missingPlaceholders(context, required);
+  if (missing.length) throw Object.assign(new Error(missingMessage(missing)), { code: CONTRACT_CONTEXT_INCOMPLETE, status: 400, missing });
+}
+
+// Falhas de geração que a própria pessoa resolve: só essas mensagens voltam na leitura. A marca é o código do erro, posto
+// ao gravar; o resto (erro técnico, ou gravado antes da marca) vira a mensagem genérica.
+const ACTIONABLE_CODES = [CONTRACT_CONTEXT_INCOMPLETE, 'PROFESSIONAL_PROFILE_REQUIRED'];
+export const GENERIC_GENERATION_ERROR = 'Não foi possível gerar o PDF. Tente de novo; se continuar, fale com o suporte.';
+
+export function storedGenerationError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = (error as { code?: unknown } | null)?.code;
+  return ACTIONABLE_CODES.includes(code as string) ? `${code}: ${message}` : message;
+}
+
+export function publicGenerationError(stored: string | null | undefined): string {
+  const code = ACTIONABLE_CODES.find((item) => stored?.startsWith(`${item}: `));
+  return code ? stored!.slice(code.length + 2) : GENERIC_GENERATION_ERROR;
+}
+
+function fillTemplate(template: Uint8Array, data: Record<string, unknown>): Uint8Array {
+  const document = new Docxtemplater(new PizZip(template), {
+    paragraphLoop: true,
+    linebreaks: true,
+    // O erro volta como exceção; o log da biblioteca só repetiria o documento no console.
+    errorLogging: false,
+    nullGetter: () => '',
+    delimiters: { start: '{', end: '}' },
+    // Placeholders são caminhos (`patient.name`), não chaves literais com
+    // ponto. O parser padrão trata o caminho inteiro como uma chave e,
+    // silenciosamente, nullGetter substituía tudo por string vazia.
+    parser: (tag: string) => ({
+      get: (scope: unknown) => {
+        if (tag === '.') return scope;
+        return tag.split('.').reduce<unknown>((value, key) =>
+          value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, scope);
+      },
+    }),
+  });
+  document.render(data);
+  return document.getZip().generate({ type: 'uint8array', compression: 'DEFLATE' });
+}
+
+// Gera com dados de exemplo para recusar já no salvamento o que só falharia ao gerar, como um bloco que começa
+// numa tabela e termina fora dela.
+function assertRenders(bytes: Uint8Array) {
+  try {
+    fillTemplate(bytes, values({ plan: { procedures: ['Procedimento'] } }));
+  } catch (error: any) {
+    const misplaced = (error?.properties?.errors ?? [error]).find((item: any) => item?.properties?.id === 'loop_position_invalid');
+    const name = misplaced?.properties?.xtag;
+    throw invalid(name
+      ? `O bloco {#${name}} e {/${name}} precisa abrir e fechar no mesmo lugar: os dois dentro da mesma tabela ou os dois fora dela.`
+      : 'O documento tem um erro nos campos entre chaves e não geraria o contrato. Revise os campos e salve de novo.');
+  }
 }
 
 export function renderDocx(template: Uint8Array, context: MaterializationContext, configuration: { contexts: unknown; allowedPlaceholders: unknown; requiredPlaceholders: unknown }): Uint8Array {
   const checked = validatePlaceholderConfiguration(configuration.contexts, configuration.allowedPlaceholders, configuration.requiredPlaceholders);
-  const tags = validateDocxPlaceholders(template, checked.contexts, checked.allowedPlaceholders, checked.requiredPlaceholders).discoveredPlaceholders;
+  validateDocxPlaceholders(template, checked.contexts, checked.allowedPlaceholders, checked.requiredPlaceholders);
   assertRequiredContext(context, checked.requiredPlaceholders);
-  const zip = new PizZip(template);
   try {
-    const document = new Docxtemplater(zip, {
-      paragraphLoop: true,
-      linebreaks: true,
-      nullGetter: () => '',
-      delimiters: { start: '{', end: '}' },
-      // Placeholders são caminhos (`patient.name`), não chaves literais com
-      // ponto. O parser padrão trata o caminho inteiro como uma chave e,
-      // silenciosamente, nullGetter substituía tudo por string vazia.
-      parser: (tag: string) => ({
-        get: (scope: unknown) => {
-          if (tag === '.') return scope;
-          return tag.split('.').reduce<unknown>((value, key) =>
-            value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, scope);
-        },
-      }),
-    });
-    document.render(values(context));
-    const output = document.getZip().generate({ type: 'uint8array', compression: 'DEFLATE' });
+    const output = fillTemplate(template, values(context));
     if (output.byteLength === 0) throw invalid('O DOCX renderizado está vazio.');
-    void tags;
     return output;
   } catch (error) {
     if (error && typeof error === 'object' && 'code' in error && (error as any).code === CONTRACT_CONTEXT_INCOMPLETE) throw error;

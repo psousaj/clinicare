@@ -1,7 +1,7 @@
-// Lê, do DOCX gerado pelo editor, as mesmas partes em que a API procura variáveis
-// (`inspectDocxPlaceholders`): `word/document.xml`, cabeçalhos e rodapés. Usa o `DecompressionStream` do
-// navegador, sem biblioteca de ZIP no bundle.
-const PARTS = /^word\/(document|header|footer)\d*\.xml$/;
+import { CONTRACT_TEMPLATE_PART } from '@clinicare/config/contract-template';
+
+// Lê, do DOCX gerado pelo editor, as mesmas partes em que a API confere os campos entre chaves. Usa o
+// `DecompressionStream` do navegador, sem biblioteca de ZIP no bundle.
 const EOCD = 0x06054b50;
 const CENTRAL = 0x02014b50;
 const LOCAL = 0x04034b50;
@@ -13,12 +13,12 @@ export const MAX_TEMPLATE_XML_BYTES = 32 * 1024 * 1024;
 export type ReadDocxOptions = { maxUncompressedBytes?: number };
 
 /**
- * XML das partes com variáveis, unidas por quebra de linha. `null` quando os bytes não são um DOCX que
+ * XML de cada parte que pode ter variáveis. `null` quando os bytes não são um DOCX que
  * dê para ler aqui (ZIP inválido, truncado ou ZIP64, entrada cifrada, compressão diferente de deflate,
  * deflate corrompido, partes acima de `maxUncompressedBytes` ou sem `word/document.xml`): quem confere
  * variáveis não deve enviar um documento que não conseguiu ler.
  */
-export async function readDocxTemplateXml(bytes: ArrayBuffer, options: ReadDocxOptions = {}): Promise<string | null> {
+export async function readDocxTemplateParts(bytes: ArrayBuffer, options: ReadDocxOptions = {}): Promise<string[] | null> {
   let budget = options.maxUncompressedBytes ?? MAX_TEMPLATE_XML_BYTES;
   try {
     const view = new DataView(bytes);
@@ -39,7 +39,7 @@ export async function readDocxTemplateXml(bytes: ArrayBuffer, options: ReadDocxO
       const localOffset = view.getUint32(offset + 42, true);
       const name = new TextDecoder().decode(new Uint8Array(bytes, offset + 46, nameLength));
       offset += 46 + nameLength + extraLength + commentLength;
-      if (!PARTS.test(name)) continue;
+      if (!CONTRACT_TEMPLATE_PART.test(name)) continue;
       if (view.getUint32(localOffset, true) !== LOCAL) return null;
       if ((flags | view.getUint16(localOffset + 6, true)) & ENCRYPTED) return null;
       const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true) + view.getUint16(localOffset + 28, true);
@@ -49,7 +49,7 @@ export async function readDocxTemplateXml(bytes: ArrayBuffer, options: ReadDocxO
       parts.push({ name, xml: new TextDecoder().decode(content) });
     }
     if (!parts.some((part) => part.name === 'word/document.xml')) return null;
-    return parts.map((part) => part.xml).join('\n');
+    return parts.map((part) => part.xml);
   } catch {
     return null;
   }
