@@ -1,4 +1,4 @@
-// Mensagens prontas e link `wa.me`. Módulo puro: roda no navegador e no Bun. O envio é sempre manual.
+// Mensagens prontas e link `wa.me`. Módulo puro: roda no navegador e no Bun. Só a confirmação sai também sozinha (ADR 0028).
 import { BRAZIL_AREA_CODES } from './pix';
 
 export const MESSAGE_TEMPLATE_KINDS = ['confirmation', 'charge', 'return', 'recovery', 'quote'] as const;

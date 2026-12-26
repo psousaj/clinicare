@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { DEFAULT_MESSAGE_TEMPLATES, normalizeWhatsappPhone, type MessageTemplateKind } from '@clinicare/config/whatsapp';
 import { useEntitlements } from '@/lib/entitlements';
+import { formatPhone } from '@/lib/fieldKinds';
 import { currency } from '@/lib/format';
 import { messageTemplatesQuery } from '@/lib/queries';
 
@@ -9,6 +10,9 @@ export function phoneProblem(phone: string | null | undefined): string | null {
   if (!phone?.trim()) return 'Sem telefone no cadastro.';
   return normalizeWhatsappPhone(phone) ? null : 'O telefone do cadastro não serve para o WhatsApp. Confira o DDD e o número.';
 }
+
+/** Número conectado, que vem só em dígitos com o código do país. Contas antigas do Brasil não têm o nono dígito. */
+export const connectedPhone = (digits: string) => /^55\d{10,11}$/.test(digits) ? formatPhone(digits.slice(2)) : `+${digits}`;
 
 /** Como as mensagens chamam a pessoa. */
 export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? '';

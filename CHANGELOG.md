@@ -4,6 +4,17 @@ Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A v
 
 Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
 
+## [2.3.0] - Não lançado
+
+### Adicionado
+- WhatsApp automático (plano Pró): a clínica conecta o próprio número por QR code e a confirmação de presença, com o link de sempre, sai sozinha na véspera, de segunda a sábado, das 9h às 18h (a de segunda sai no sábado). Não alcança quem já confirmou nem quem recebeu o link à mão, e nunca repete um envio. A conexão é não oficial (WuzAPI), e o WhatsApp pode bloquear o número. Entra na exportação dos dados do paciente; encerrar ou apagar a clínica desconecta o número (ADR 0028, migration 0066).
+
+### Alterado
+- Política de privacidade na versão 2026-12-26: as mensagens saem do número da clínica, à mão ou automaticamente, o Clínicare não guarda o conteúdo e o WhatsApp (Meta) recebe o número e a mensagem. A nova versão ainda precisa de revisão jurídica.
+
+### Implantação
+- O `docker-compose.yml` ganhou o serviço `whatsapp`. Antes de atualizar, crie o banco `clinicare_whatsapp` e defina `WHATSAPP_ADMIN_TOKEN`, `WHATSAPP_ENCRYPTION_KEY`, `WHATSAPP_HMAC_KEY`, `WHATSAPP_DB_HOST`, `WHATSAPP_DB_USER` e `WHATSAPP_DB_PASSWORD` (veja o `.env.example`).
+
 ## [2.2.0] - 2026-12-26
 
 ### Adicionado

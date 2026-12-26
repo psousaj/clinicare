@@ -11,7 +11,7 @@ import type { PgTable } from 'drizzle-orm/pg-core';
 import {
   appliedAnamneses, appointmentConfirmations, appointmentItems, appointments, attendances, clinicalNotes, crmOpportunities, crmOpportunityEvents,
   followupContracts, followups, getDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, payments, publicConsents, quotes,
-  recoveryActions,
+  recoveryActions, whatsappDeliveries,
 } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
@@ -98,6 +98,10 @@ const ERASURES: Erasure[] = [
   {
     key: 'appointmentConfirmations', name: 'appointment_confirmations', table: appointmentConfirmations,
     where: (tx, tenantId, patientId) => and(eq(appointmentConfirmations.tenantId, tenantId), inArray(appointmentConfirmations.appointmentId, appointmentIds(tx, tenantId, patientId)))!,
+  },
+  {
+    key: 'whatsappDeliveries', name: 'whatsapp_deliveries', table: whatsappDeliveries,
+    where: (tx, tenantId, patientId) => and(eq(whatsappDeliveries.tenantId, tenantId), inArray(whatsappDeliveries.appointmentId, appointmentIds(tx, tenantId, patientId)))!,
   },
   {
     key: 'appointmentItems', name: 'appointment_items', table: appointmentItems,

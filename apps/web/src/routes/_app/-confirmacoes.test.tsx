@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const LINK = 'https://app.example.com/confirmar/token-do-paciente';
 const row = (id: string, patientName: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   id, patientId: `p-${id}`, patientName, patientPhone: '(85) 91234-5678', professionalUserId: 'u2', professionalName: 'Dr. Caio', startsAt: '2026-12-28T12:00:00.000Z', endsAt: '2026-12-28T13:00:00.000Z', status: 'planned', patientConfirmedAt: null,
-  confirmation: { status: 'not_requested', linkCreatedAt: null }, ...extra,
+  confirmation: { status: 'not_requested', linkCreatedAt: null }, autoDelivery: null, ...extra,
 });
 const waiting = { confirmation: { status: 'pending', linkCreatedAt: '2026-12-26T17:32:00.000Z' } };
 const done = { patientConfirmedAt: '2026-12-26T18:00:00.000Z', confirmation: { status: 'confirmed', linkCreatedAt: '2026-12-26T17:32:00.000Z' } };
@@ -22,10 +22,10 @@ beforeEach(() => {
   popup = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
 });
 
-function open(rows: Array<ReturnType<typeof row>>, routes: Routes = {}, day = { date: '2026-12-28', isTomorrow: false }, role: 'admin' | 'professional' | 'reception' = 'reception') {
+function open(rows: Array<ReturnType<typeof row>>, routes: Routes = {}, day: Record<string, unknown> = { date: '2026-12-28', isTomorrow: false }, role: 'admin' | 'professional' | 'reception' = 'reception') {
   let current = rows;
   const session = stubSession(role, {
-    'GET /api/appointments/tomorrow-confirmations': () => ({ ...day, timeZone: 'America/Sao_Paulo', appointments: current }),
+    'GET /api/appointments/tomorrow-confirmations': () => ({ whatsappAuto: { active: false, dropped: false }, ...day, timeZone: 'America/Sao_Paulo', appointments: current }),
     'GET /api/message-templates': () => ({ customizable: true, maxLength: 1000, templates: [{ kind: 'confirmation', body: 'Oi, {paciente}! {data} às {hora} na {clinica}.\n{link}', defaultBody: '', custom: true }] }),
     'POST /api/appointments/a1/confirmation-link': () => { current = current.map((item) => item.id === 'a1' ? { ...item, ...waiting } : item); return reply(201, { url: LINK, expiresAt: '2026-12-28T12:00:00.000Z', confirmedAt: null }); },
     ...routes,
@@ -111,6 +111,41 @@ describe('Agenda > Confirmar próximos', () => {
     expect(text).not.toMatch(/link|http/);
     expect(screen.queryByText('Não enviado')).not.toBeInTheDocument();
     expect(called('POST', '/api/appointments/a1/confirmation-link')).toHaveLength(0);
+  });
+
+  const day = (whatsappAuto: unknown) => ({ date: '2026-12-28', isTomorrow: false, whatsappAuto });
+
+  it('com o envio automático ligado, avisa e mostra o que saiu e o que falhou, sem tirar o envio manual', async () => {
+    open([row('a1', 'Marina Alves'), row('a2', 'Rui Sá', { ...waiting, autoDelivery: 'sent' }), row('a3', 'Lia Melo', { autoDelivery: 'failed' }), row('a4', 'Ana Reis', { ...done, autoDelivery: 'sent' })], {}, day({ active: true, dropped: false }));
+    expect(await screen.findByText('As confirmações são enviadas automaticamente pelo WhatsApp na véspera.')).toBeInTheDocument();
+    expect(await item('Marina Alves')).not.toHaveTextContent(/automátic/);
+    expect(await item('Rui Sá')).toHaveTextContent(/Enviado automaticamente.*Aguardando resposta/);
+    const lia = await item('Lia Melo');
+    expect(lia).toHaveTextContent('Envio automático falhou');
+    expect(lia).not.toHaveTextContent('Não enviado');
+    expect(within(lia).getByRole('button', { name: 'Enviar pelo WhatsApp para Lia Melo' })).toBeEnabled();
+    expect(await item('Ana Reis')).toHaveTextContent(/Enviado automaticamente.*Confirmado pelo paciente/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('conexão perdida: quem gerencia recebe o caminho para reconectar', async () => {
+    open([row('a1', 'Marina Alves')], {}, day({ active: false, dropped: true }), 'admin');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('O WhatsApp da clínica desconectou.');
+    expect(await within(alert).findByRole('link', { name: 'Reconectar em Configurações > WhatsApp' })).toHaveAttribute('href', '/configuracoes?tab=whatsapp');
+    expect(await screen.findByRole('button', { name: 'Enviar pelo WhatsApp para Marina Alves' })).toBeEnabled();
+  });
+
+  it('conexão perdida: a recepção é orientada a avisar um administrador, sem link', async () => {
+    open([row('a1', 'Marina Alves')], {}, day({ active: false, dropped: true }));
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('Avise um administrador da clínica para reconectar.'));
+    expect(within(alert).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('uma API sem os campos do envio automático não derruba a lista', async () => {
+    open([row('a1', 'Marina Alves', { autoDelivery: undefined })], {}, day(undefined));
+    expect(await item('Marina Alves')).toHaveTextContent('Não enviado');
   });
 });
 

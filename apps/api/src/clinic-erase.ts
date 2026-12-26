@@ -1,5 +1,6 @@
 /**
- * Apagamento definitivo de uma clínica (ADR 0027). A ordem é: conferir, confirmar, marcar, storage da clínica, banco,
+ * Apagamento definitivo de uma clínica (ADR 0027). A ordem é: conferir, confirmar, desconectar o WhatsApp,
+ * marcar, storage da clínica, banco,
  * storage das contas que saíram, recibo. Nada é escrito antes da confirmação; a marca (`erase_started_at`) não se desfaz;
  * o banco sai numa transação só. Se o storage da clínica ou o banco falhar, o banco continua inteiro e repetir o comando,
  * com nova confirmação, conclui. Depois do banco, o que o storage não apagar vai listado no recibo.
@@ -7,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import { and, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { authAccounts, authSessions, authUsers, authVerifications, clinicClosures, getDatabase, getDatabasePool, tenants } from '@clinicare/db';
-import { assertTenantId, ClosureError, clinicPeople, closureBlockers, lockClosure, notClosed, notFound, operatorId } from './clinic-closure';
+import { assertTenantId, ClosureError, clinicPeople, closureBlockers, disconnectWhatsappOrStop, lockClosure, notClosed, notFound, operatorId } from './clinic-closure';
 import { CLINIC_TABLES, eraseOrder, objectKeysOf, readClinicSchema, type ClinicSchema } from './clinic-data-map';
 import { logger } from './logger';
 import { deleteObject, listObjects, objectKeyPrefix, parseObjectKey } from './storage';
@@ -270,6 +271,9 @@ export async function eraseClinic(input: { tenantId: string; operator: string; a
     if (typed.clinicName.trim() !== preview.clinicName.trim() || typed.word.trim() !== ERASE_WORD) {
       throw new ClosureError('CONFIRMATION_MISMATCH', 'A confirmação não confere. Nada foi apagado.');
     }
+
+    // Antes de marcar e de apagar qualquer coisa: se o WuzAPI não responder, para aqui.
+    await database.transaction((tx) => disconnectWhatsappOrStop(tx, tenantId, 'Nada foi apagado.'));
 
     // Confere tudo de novo e marca na mesma transação: daqui não há volta.
     const marked = await database.transaction(async (tx) => {

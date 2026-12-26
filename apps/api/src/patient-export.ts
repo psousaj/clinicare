@@ -15,7 +15,7 @@ import {
   attendanceApplications, attendancePhotos, attendances, buildProtectedAad, clinicalNotes, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
   getDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
-  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents, quotes,
+  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents, quotes, whatsappDeliveries,
 } from '@clinicare/db';
 import type { ApplicationContent } from './application-map';
 import type { ClinicSession } from './auth-routes';
@@ -343,6 +343,20 @@ async function schedule(ctx: Context) {
     })),
     agendadoEm: iso(row.createdAt),
     atualizadoEm: iso(row.updatedAt),
+  }));
+}
+
+/** O que o sistema enviou sozinho pelo WhatsApp da clínica (ADR 0028). Telefone e texto não são guardados. */
+async function whatsappSends(ctx: Context) {
+  if (!ctx.appointments.length) return [];
+  const rows = await ctx.tx.select().from(whatsappDeliveries)
+    .where(and(eq(whatsappDeliveries.tenantId, ctx.tenantId), inArray(whatsappDeliveries.appointmentId, ctx.appointments.map((row) => row.id))))
+    .orderBy(asc(whatsappDeliveries.createdAt), asc(whatsappDeliveries.startsAt));
+  return rows.map((row) => ({
+    agendamento: ctx.appointmentNumber(row.appointmentId),
+    horárioAvisado: iso(row.startsAt),
+    situação: translate({ sending: 'não concluído', sent: 'enviada', failed: 'não enviada ou sem confirmação de envio' }, row.status),
+    registradoEm: iso(row.createdAt),
   }));
 }
 
@@ -877,6 +891,7 @@ const SECTIONS: Array<[string, (ctx: Context) => Promise<unknown>]> = [
   ['pendênciasDoCadastro', pendingOperations],
   ['agendamentos', schedule],
   ['confirmações', confirmations],
+  ['enviosPeloWhatsApp', whatsappSends],
   ['atendimentos', visits],
   ['anamneses', anamnesisForms],
   ['evolução', evolution],

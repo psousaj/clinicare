@@ -343,12 +343,22 @@ export const messageTemplateSchema = z.looseObject({
   body: z.string(), defaultBody: z.string(), custom: z.boolean(),
 });
 export const messageTemplatesSchema = z.looseObject({ customizable: z.boolean(), maxLength: z.number(), templates: z.array(messageTemplateSchema) });
+export const whatsappConnectionSchema = z.looseObject({
+  configured: z.boolean(),
+  state: z.enum(['disconnected', 'waiting_qr', 'connected', 'dropped', 'unavailable']),
+  qrCode: z.string().startsWith('data:image/png;base64,').nullable(),
+  phone: z.string().nullable(),
+  autoConfirm: z.boolean(),
+});
+// Uma API anterior ao envio automático não manda `whatsappAuto` nem `autoDelivery`: a lista e o envio manual seguem valendo.
 export const upcomingConfirmationsSchema = z.looseObject({
   date: z.string(), isTomorrow: z.boolean(), timeZone: z.string(),
+  whatsappAuto: z.looseObject({ active: z.boolean(), dropped: z.boolean() }).default({ active: false, dropped: false }),
   appointments: z.array(z.looseObject({
     id: z.string(), patientId: z.string(), patientName: z.string(), patientPhone: z.string().nullable(), professionalName: z.string().nullable(),
     startsAt: z.string(), patientConfirmedAt: z.string().nullable(),
     confirmation: z.looseObject({ status: z.enum(['not_requested', 'pending', 'confirmed']), linkCreatedAt: z.string().nullable() }),
+    autoDelivery: z.enum(['sent', 'failed']).nullable().default(null),
   })),
 });
 export const confirmationLinkSchema = z.looseObject({ url: z.string(), expiresAt: z.string(), confirmedAt: z.string().nullable() });
@@ -532,6 +542,7 @@ export type AcceptedInvitation = z.infer<typeof acceptedInvitationSchema>;
 export type PixSettings = z.infer<typeof pixSettingsSchema>;
 export type PixCharge = z.infer<typeof pixChargeSchema>;
 export type MessageTemplate = z.infer<typeof messageTemplateSchema>;
+export type WhatsappConnection = z.infer<typeof whatsappConnectionSchema>;
 export type UpcomingConfirmation = z.infer<typeof upcomingConfirmationsSchema>['appointments'][number];
 export type PublicConfirmation = z.infer<typeof publicConfirmationSchema>;
 export type Expense = z.infer<typeof expenseSchema>;

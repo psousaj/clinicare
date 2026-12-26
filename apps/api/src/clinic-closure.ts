@@ -5,6 +5,7 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { clinicClosures, crmOpportunities, getDatabase, patients, platformAdmins, tenants } from '@clinicare/db';
 import { deactivateTenant, reactivateTenant } from './admin-commands';
+import { disconnectClinicWhatsapp, lockWhatsapp } from './whatsapp';
 
 /** A data de apagar é gravada no encerramento: mudar este número não muda o que já foi combinado. */
 export const CLOSURE_GRACE_DAYS = 60;
@@ -86,14 +87,27 @@ export async function lockClosure(tx: Transaction, tenantId: string) {
   return { clinic, closure: closure as Closure | undefined };
 }
 
+/** Clínica encerrada ou apagada não fica com sessão viva no WhatsApp (ADR 0028). Sem linha, não faz nada. */
+export async function disconnectWhatsappOrStop(tx: Transaction, tenantId: string, unchanged: string) {
+  try {
+    await disconnectClinicWhatsapp(tx, tenantId);
+  } catch (error) {
+    if ((error as { code?: unknown }).code !== 'WHATSAPP_UNAVAILABLE') throw error;
+    throw new ClosureError('WHATSAPP_UNAVAILABLE', `O WhatsApp da clínica não pôde ser desconectado: o WuzAPI não respondeu ou não está configurado (WHATSAPP_API_URL e WHATSAPP_ADMIN_TOKEN). ${unchanged}`);
+  }
+}
+
 export async function closeClinic(input: { tenantId: string; request: string; operator: string }, now = new Date()) {
   assertTenantId(input.tenantId);
   const requestReference = required(input.request, 'request');
   return getDatabase().transaction(async (tx) => {
     const adminId = await operatorId(tx, input.operator);
+    // Antes da trava da clínica: é a ordem de quem está conectando.
+    await lockWhatsapp(tx, input.tenantId);
     const { clinic, closure } = await lockClosure(tx, input.tenantId);
     if (!clinic) throw notFound();
     if (closure) throw new ClosureError('CLOSURE_EXISTS', 'A clínica já está em encerramento.');
+    await disconnectWhatsappOrStop(tx, input.tenantId, 'A clínica não foi encerrada.');
     await deactivateTenant(input.tenantId, tx);
     const eraseAfter = new Date(now.getTime() + CLOSURE_GRACE_DAYS * 86_400_000);
     await tx.insert(clinicClosures).values({ tenantId: input.tenantId, clinicName: clinic.name, requestReference, closedAt: now, closedByAdminId: adminId, eraseAfter });

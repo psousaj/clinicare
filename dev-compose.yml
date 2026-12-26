@@ -58,6 +58,57 @@ services:
             exit 1
           fi
         done
+  # Banco do WuzAPI, separado do banco da aplicação. Cria se faltar e encerra.
+  whatsapp-db-init:
+    image: postgres:17
+    environment:
+      PGPASSWORD: clinicare
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        psql -h postgres -U clinicare -d clinicare -tAc "select 1 from pg_database where datname = 'clinicare_whatsapp'" | grep -q 1 ||
+          createdb -h postgres -U clinicare clinicare_whatsapp
+  # WuzAPI do WhatsApp automático (ADR 0028), só neste computador. A API usa WHATSAPP_API_URL e WHATSAPP_ADMIN_TOKEN.
+  whatsapp:
+    image: asternic/wuzapi:1.1.2@sha256:d63441968c1588ba2e40d3ef16d544b267ed454a5de1e20754a2d12fd0202b7d
+    # O entrypoint pede log em console, em que o WuzAPI imprime o QR code. A última flag vale.
+    command: ["-skipmedia", "-logtype=json"]
+    restart: unless-stopped
+    mem_limit: 256m
+    ports:
+      - "127.0.0.1:${WHATSAPP_PORT:-8080}:8080"
+    depends_on:
+      whatsapp-db-init:
+        condition: service_completed_successfully
+    environment:
+      WUZAPI_ADMIN_TOKEN: ${WHATSAPP_ADMIN_TOKEN:-clinicare-dev-whatsapp}
+      WUZAPI_GLOBAL_ENCRYPTION_KEY: ${WHATSAPP_ENCRYPTION_KEY:-clinicare-dev-whatsapp-key-32byt}
+      WUZAPI_GLOBAL_HMAC_KEY: ${WHATSAPP_HMAC_KEY:-clinicare-dev-whatsapp-hmac-32by}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_USER: clinicare
+      DB_PASSWORD: clinicare
+      DB_NAME: clinicare_whatsapp
+      DB_SSLMODE: "false"
+      TZ: America/Fortaleza
+      SESSION_DEVICE_NAME: Clinicare
+      WUZAPI_AUTO_PRESENCE: unavailable
+      WUZAPI_IGNORE_GROUP_EVENTS: "true"
+      WUZAPI_SKIP_CONTACTS: "true"
+      WUZAPI_WEBHOOK_VERIFY_TLS: "true"
+      WUZAPI_SOCKET_RECOVERY: "true"
+      # Em info o WuzAPI registra números e JIDs.
+      LOG_LEVEL: error
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
 volumes:
   postgres-data:
     name: clinicare-dev_postgres-data

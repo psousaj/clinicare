@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { BadgeCheck, Building2, FileText, History, MessageCircle, PenLine, QrCode, Settings2, Stamp, UserRound, UsersRound } from 'lucide-react';
+import { BadgeCheck, Building2, FileText, History, MessageCircle, PenLine, QrCode, Settings2, Smartphone, Stamp, UserRound, UsersRound } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { QueryError } from '@/components/QueryState';
@@ -11,6 +11,7 @@ import { Field } from '@/components/Field';
 import { IdentityImages } from '@/components/IdentityImages';
 import { PixSettingsPanel } from '@/components/pix/PixSettingsPanel';
 import { MessageTemplatesPanel } from '@/components/whatsapp/MessageTemplatesPanel';
+import { WhatsAppConnectionPanel } from '@/components/whatsapp/WhatsAppConnectionPanel';
 import { Button } from '@/components/ui/button';
 import { SignaturePadField, type SignaturePadHandle } from '@/components/signing/SignaturePadField';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
@@ -20,7 +21,7 @@ import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { defaultSignatureQuery, professionalProfileQuery, sessionQuery, useChangeAccountEmail, useChangeAccountPassword, useSaveDefaultSignature, useSaveProfessionalProfile, useUpdateAccount } from '@/lib/queries';
 
-const settingsTabs = ['account', 'clinic', 'identity', 'signature', 'team', 'pix', 'messages'] as const;
+const settingsTabs = ['account', 'clinic', 'identity', 'signature', 'team', 'pix', 'messages', 'whatsapp'] as const;
 type SettingsTab = (typeof settingsTabs)[number];
 
 export const Route = createFileRoute('/_app/configuracoes')({
@@ -95,7 +96,7 @@ function Settings() {
   }
 
   const stampLine = council && number.trim() ? `${council} ${number.trim()}${state ? `/${state}` : ''}` : null;
-  const visibleTabs: Record<SettingsTab, boolean> = { account: true, clinic: canManageClinic, identity: hasIdentity, signature: canSign, team: canManageClinic, pix: canManageClinic, messages: canManageClinic };
+  const visibleTabs: Record<SettingsTab, boolean> = { account: true, clinic: canManageClinic, identity: hasIdentity, signature: canSign, team: canManageClinic, pix: canManageClinic, messages: canManageClinic, whatsapp: canManageClinic };
   const defaultTab: SettingsTab = hasIdentity ? 'identity' : 'account';
   const activeTab = tab && visibleTabs[tab] ? tab : defaultTab;
   // No celular a lista de abas rola na horizontal: a ativa precisa estar à vista ao abrir por link.
@@ -114,6 +115,7 @@ function Settings() {
         {canManageClinic && <TabsTrigger value="team"><UsersRound aria-hidden="true" /> Equipe</TabsTrigger>}
         {canManageClinic && <TabsTrigger value="pix"><QrCode aria-hidden="true" /> Pix</TabsTrigger>}
         {canManageClinic && <TabsTrigger value="messages"><MessageCircle aria-hidden="true" /> Mensagens</TabsTrigger>}
+        {canManageClinic && <TabsTrigger value="whatsapp"><Smartphone aria-hidden="true" /> WhatsApp</TabsTrigger>}
       </TabsList>
 
       <TabsContent value="account">
@@ -144,6 +146,7 @@ function Settings() {
       {canManageClinic && <TabsContent value="team"><TeamPanel /></TabsContent>}
       {canManageClinic && <TabsContent value="pix"><PixSettingsPanel /></TabsContent>}
       {canManageClinic && <TabsContent value="messages"><MessageTemplatesPanel /></TabsContent>}
+      {canManageClinic && <TabsContent value="whatsapp"><WhatsAppConnectionPanel /></TabsContent>}
 
       {hasIdentity && <TabsContent value="identity">
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">

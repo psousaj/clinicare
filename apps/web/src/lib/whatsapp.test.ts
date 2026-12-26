@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fullDate, spokenDate, timeIn } from './civilDate';
-import { firstName, messageAmount, phoneProblem, reserveTab } from './whatsapp';
+import { connectedPhone, firstName, messageAmount, phoneProblem, reserveTab } from './whatsapp';
 
 afterEach(() => vi.restoreAllMocks());
 
 describe('mensagens de WhatsApp', () => {
+  it('mostra o número conectado como as pessoas leem, com ou sem o nono dígito', () => {
+    expect(connectedPhone('5585912345678')).toBe('(85) 91234-5678');
+    expect(connectedPhone('558591234567')).toBe('(85) 9123-4567');
+    expect(connectedPhone('351912345678')).toBe('+351912345678');
+  });
+
   it('fala a data como a clínica fala, sem depender do fuso do aparelho', () => {
     expect(spokenDate('2026-12-28')).toBe('segunda, 28 de dezembro');
     expect(spokenDate('2027-01-02')).toBe('sábado, 2 de janeiro');

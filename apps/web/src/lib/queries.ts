@@ -7,7 +7,7 @@ import { api, ApiError, CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, fetchOrExplai
 import { moveCard, putBack, type OpportunityMove } from './opportunities';
 import { createIdempotencyKey, randomUuid } from './idempotency';
 import { sha256Hex } from './sha256';
-import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type Appointment, type ClinicSite, type Expense } from './schemas';
+import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, whatsappConnectionSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type Appointment, type ClinicSite, type Expense, type WhatsappConnection } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -46,6 +46,7 @@ export const keys = {
   clinicProfile: ['clinic-profile'] as const,
   messageTemplates: ['message-templates'] as const,
   clinicSite: ['clinic-site'] as const,
+  whatsapp: ['whatsapp'] as const,
   // Sob a agenda: toda mudança em agendamento também refaz esta lista.
   upcomingConfirmations: ['appointments', 'upcoming-confirmations'] as const,
 };
@@ -884,6 +885,41 @@ export const useResetMessageTemplate = (kind: string) => useApiMutation({
   invalidate: [keys.messageTemplates],
   success: 'A mensagem voltou ao texto padrão.',
 });
+
+// Conexão do WhatsApp da clínica. O código QR dá acesso ao número: fica só na memória e some ao sair da tela.
+export const WHATSAPP_QR_REFETCH_MS = 3_000;
+export const whatsappQuery = queryOptions({
+  queryKey: keys.whatsapp,
+  queryFn: ({ signal }) => api('/api/whatsapp', { schema: whatsappConnectionSchema, signal, fallbackError: 'Não foi possível carregar a conexão do WhatsApp.' }),
+  staleTime: 0,
+  gcTime: 0,
+  refetchOnWindowFocus: 'always',
+  networkMode: 'always',
+});
+function useWhatsappMutation<V>(mutationFn: (variables: V) => Promise<WhatsappConnection>, success?: (variables: V) => string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    networkMode: 'always',
+    onSuccess: async (connection, variables) => {
+      // Uma leitura em voo, de antes da mudança, não pode desfazer o que a API acabou de responder.
+      await queryClient.cancelQueries({ queryKey: keys.whatsapp });
+      queryClient.setQueryData<WhatsappConnection>(keys.whatsapp, (current) => current && connection);
+      void queryClient.invalidateQueries({ queryKey: keys.upcomingConfirmations });
+      if (success) toast.success(success(variables));
+    },
+    onError: (error) => {
+      toast.error(error.message, { id: error.message });
+      void queryClient.invalidateQueries({ queryKey: keys.whatsapp });
+    },
+  });
+}
+export const useConnectWhatsapp = () => useWhatsappMutation((_: void) => api('/api/whatsapp/connect', { method: 'POST', schema: whatsappConnectionSchema, fallbackError: 'Não foi possível conectar. Tente de novo em alguns minutos.' }));
+export const useDisconnectWhatsapp = () => useWhatsappMutation((_: void) => api('/api/whatsapp', { method: 'DELETE', schema: whatsappConnectionSchema, fallbackError: 'Não foi possível desconectar. Tente de novo em alguns minutos.' }));
+export const useSetWhatsappAutoConfirm = () => useWhatsappMutation(
+  (autoConfirm: boolean) => api('/api/whatsapp', { method: 'PATCH', body: { autoConfirm }, schema: whatsappConnectionSchema, fallbackError: 'Não foi possível salvar.' }),
+  (autoConfirm) => autoConfirm ? 'Confirmação automática ligada.' : 'Confirmação automática desligada.',
+);
 
 // Confirmação pelo paciente. Relê ao voltar para a aba: é o caminho de quem acabou de enviar pelo WhatsApp.
 export const upcomingConfirmationsQuery = queryOptions({

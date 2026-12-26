@@ -58,6 +58,7 @@ export * from './installments-schema';
 export * from './quotes-schema';
 export * from './closure-schema';
 export * from './storage-usage-schema';
+export * from './whatsapp-schema';
 export * from './crypto';
 export * from './normalization';
 export { migrateDatabase } from './migrate';

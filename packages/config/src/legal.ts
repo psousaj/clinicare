@@ -6,7 +6,7 @@
  * guarda a versão que foi apresentada. Os textos precisam de revisão jurídica antes de publicar.
  */
 
-export const LEGAL_VERSIONS = ['2026-12-24'] as const;
+export const LEGAL_VERSIONS = ['2026-12-24', '2026-12-26'] as const;
 /** A versão vigente, que as telas enviam com o consentimento. */
 export const LEGAL_VERSION: string = LEGAL_VERSIONS[LEGAL_VERSIONS.length - 1]!;
 export const isLegalVersion = (value: unknown): value is string => (LEGAL_VERSIONS as readonly unknown[]).includes(value);
@@ -38,8 +38,11 @@ const COMPANY_FIELDS: Record<keyof typeof LEGAL_COMPANY, string> = {
   backupRetention: 'prazo de eliminação das cópias de segurança',
 };
 
-/** Revisão jurídica aprovada em 2026-12-25, conforme informado pelo dono. Mudou um texto? Volte para `false` até nova revisão. */
-export const LEGAL_REVIEWED: boolean = true;
+/**
+ * A revisão jurídica aprovada em 2026-12-25 não cobre a versão 2026-12-26 (WhatsApp automático). Volte para `true` depois
+ * da nova revisão. Mudou um texto? Volte para `false` até nova revisão.
+ */
+export const LEGAL_REVIEWED: boolean = false;
 
 /** O que ainda é provisório e impede publicar. O fechamento da versão exige a lista vazia (`bun run legal:check`). */
 export function legalPendencies(): string[] {
@@ -128,11 +131,12 @@ export const privacyPolicy = (clinic?: ClinicIdentification): LegalDocument => (
       paragraphs: [
         'Além da própria clínica e das pessoas da equipe que ela autoriza, usamos fornecedores que tratam dados para o funcionamento do serviço, listados abaixo.',
         'Alguns desses fornecedores podem tratar dados fora do Brasil, em transferência internacional regida pelo art. 33 da LGPD.',
-        'As mensagens por WhatsApp são enviadas pela própria clínica, do aparelho dela. Quando você assina um documento pelo gov.br, é você quem leva o arquivo ao serviço do governo.',
+        'As mensagens por WhatsApp saem do número da própria clínica: enviadas à mão por ela ou, quando ela conecta o WhatsApp ao Clínicare, automaticamente pelo sistema. O conteúdo das conversas não é guardado no Clínicare. Quando você assina um documento pelo gov.br, é você quem leva o arquivo ao serviço do governo.',
         'Dados também podem ser fornecidos a autoridades quando a lei ou uma ordem válida exigir.',
       ],
       items: [
         'Cloudflare: armazenamento dos arquivos (fotos, documentos e imagens) e a rede por onde o tráfego chega ao sistema.',
+        'WhatsApp (Meta): entrega as mensagens enviadas pela clínica e, para isso, recebe o número de telefone e o texto de cada uma.',
         'Resend: envio dos e-mails do sistema, como confirmação de conta, redefinição de senha, convite para a equipe e avisos sobre o plano.',
         `Hospedagem da aplicação e do banco de dados: ${LEGAL_COMPANY.hosting}.`,
       ],

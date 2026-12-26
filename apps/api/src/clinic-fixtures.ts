@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import {
-  anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
+  anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, clinicWhatsapp, whatsappDeliveries,
   appointments, attendancePhotos, attendances, buildPatientAad, buildProtectedAad, clinicalNotes, contracts, contractVersions, crmOpportunities,
   crmOpportunityEvents, encryptValue, followupContracts, followupInstallments, followupItems, followups, getDatabase, patientAttachments,
   patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, publicConsents, recoveryActions, searchHmac,
@@ -129,6 +129,7 @@ export async function seedFull(tenantId: string, patientId: string, professional
     { ...confirmation, tokenHash: sha(`confirmation-old-${tag}-${patientId}`), createdAt: at('2026-03-08T12:00:00Z'), updatedAt: at('2026-03-09T11:00:00Z'), revokedAt: at('2026-03-09T11:00:00Z') },
     { ...confirmation, tokenHash: sha(`confirmation-${tag}-${patientId}`), createdAt: at('2026-03-09T12:00:00Z'), updatedAt: at('2026-03-09T13:00:00Z'), confirmedAt: at('2026-03-09T15:00:00Z') },
   ]);
+  await db.insert(whatsappDeliveries).values({ tenantId, appointmentId: ids.appointment, startsAt: confirmation.expiresAt, status: 'sent', createdAt: at('2026-03-09T12:00:00Z') });
   await db.insert(attendances).values([
     { id: ids.attendance, tenantId, patientId, followupId: ids.followup, followupItemId: ids.item, appointmentId: ids.appointment, performedByUserId: professionalId, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, performedAt: at('2026-03-10T17:05:00Z'), durationMinutes: 55, schemaSnapshot: SCHEMA, ...protect(tenantId, 'attendances', ids.attendance, 'data', JSON.stringify({ alergia: true, qual: `Látex ${tag}`, turnos: ['manhã', 'tarde'] })), ...protect(tenantId, 'attendances', ids.attendance, 'notes', `Evolução ${tag}`) },
     { id: ids.cancelledAttendance, tenantId, patientId, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, performedAt: at('2026-03-11T17:00:00Z'), schemaSnapshot: {}, status: 'cancelled', cancellationReason: `Lançado por engano ${tag}` },
@@ -421,6 +422,12 @@ export async function closedClinic(tag: string, operator: { id: string; email: s
     if (deliver) await recordDelivery({ tenantId: clinic.tenantId, reference: `protocolo ${tag}`, operator: operator.email });
   }
   return { ...clinic, professionalId, patientId, seeded, level };
+}
+
+/** A linha que o encerramento apagaria. Fora de `closedClinic`: desconectar exige um WuzAPI no ar. */
+export async function seedWhatsapp(tenantId: string) {
+  const token = encryptValue(`token-${tenantId}`, buildProtectedAad(tenantId, 'clinic_whatsapp', tenantId, 'token'));
+  await getDatabase().insert(clinicWhatsapp).values({ tenantId, instanceId: `instancia-${tenantId}`, tokenCiphertext: token.ciphertext, tokenNonce: token.nonce, tokenKeyVersion: token.keyVersion });
 }
 
 export async function newOperator() {

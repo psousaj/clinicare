@@ -23,7 +23,7 @@ const INTERNAL = table('none');
 export const CLINIC_TABLES: Record<string, ClinicTable> = {
   // Paciente e atendimento
   patients: PATIENT, patient_pending_operations: PATIENT, patient_problems: PATIENT, clinical_notes: PATIENT, patient_attachments: PATIENT,
-  appointments: PATIENT, appointment_items: PATIENT, appointment_confirmations: PATIENT,
+  appointments: PATIENT, appointment_items: PATIENT, appointment_confirmations: PATIENT, whatsapp_deliveries: PATIENT,
   attendances: PATIENT, attendance_photos: PATIENT, attendance_applications: PATIENT,
   applied_anamneses: PATIENT, applied_anamnesis_notes: PATIENT,
   followups: PATIENT, followup_items: PATIENT, followup_installments: PATIENT, followup_contracts: PATIENT, followup_snapshots: INTERNAL,
@@ -50,6 +50,8 @@ export const CLINIC_TABLES: Record<string, ClinicTable> = {
   platform_admin_audit_log: INTERNAL,
   // Medição do bucket para o painel: totais derivados, refeitos pela API. Não é registro da clínica para exportar.
   clinic_storage_usage: INTERNAL,
+  // Segredo e estado da sessão no WuzAPI; o encerramento desconecta e apaga (ADR 0028).
+  clinic_whatsapp: INTERNAL,
   // Filas
   contract_version_pdf_upload_intents: INTERNAL, pdf_upload_intents: INTERNAL, document_cleanup_jobs: INTERNAL, signature_storage_cleanup_jobs: INTERNAL,
   clinic_closures: table('none', 'keep'),
