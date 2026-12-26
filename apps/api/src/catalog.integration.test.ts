@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { app } from './app';
 import { clinicSubscriptions, closeDatabase, getDatabase, migrateDatabase, tenants, procedures, procedureVersions, anamneses, anamnesisVersions, anamnesisProcedures, combos, comboItems, contracts, contractVersions, plans, planVersions, planVersionItems, planVersionContracts } from '@clinicare/db';
-import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
+import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 
 const tenantIds = [crypto.randomUUID(), crypto.randomUUID()];
 let clinics: IntegrationClinic[];
@@ -45,6 +45,69 @@ integration('catalog API with PostgreSQL', () => {
     expect(planResponse.status).toBe(201); expect((await planResponse.json()).items[0].offerType).toBe('procedure');
     expect((await request(a!, `/api/anamneses/${anamnesis.id}/versions`, 'POST', { schema: { ...schema, properties: { age: { type: 'number' } } }, expectedVersion: 1 })).status).toBe(201);
     expect((await request(a!, `/api/anamneses/${anamnesis.id}/versions`, 'POST', { schema, expectedVersion: 1 })).status).toBe(409);
+  });
+
+  it('lets the professional write anamnesis forms, and nothing else in the catalogue, only in their own clinic', async () => {
+    const [a, b] = tenantIds;
+    const professional = await addIntegrationMember(app, a!, 'professional');
+    const reception = await addIntegrationMember(app, a!, 'reception');
+    const outsider = await addIntegrationMember(app, b!, 'professional');
+    const as = (member: { headers: Record<string, string> }, path: string, method = 'GET', body?: unknown) =>
+      app.request(path, { method, headers: member.headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const denied = async (response: Response) => {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: 'CLINIC_PERMISSION_REQUIRED' });
+    };
+    const titles = async () => (await (await request(a!, '/api/anamneses')).json() as any[]).map((form) => form.title);
+    const edited = { type: 'object', properties: { age: { type: 'number' } } };
+
+    const created = await as(professional, '/api/anamneses', 'POST', { title: 'Professional form', schema, procedureIds: [] });
+    expect(created.status).toBe(201);
+    const form = await created.json() as any;
+    const patched = await as(professional, `/api/anamneses/${form.id}`, 'PATCH', { title: 'Professional form v2', validityMonths: 6 });
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({ title: 'Professional form v2', validityMonths: 6 });
+    expect((await as(professional, `/api/anamneses/${form.id}/versions`, 'POST', { schema: edited, expectedVersion: 1 })).status).toBe(201);
+    const restored = await as(professional, `/api/anamneses/${form.id}/versions`, 'POST', { restoreVersion: 1 });
+    expect(restored.status).toBe(201);
+    expect(await restored.json()).toMatchObject({ version: 3, origin: 'restored', schema });
+
+    await denied(await as(reception, '/api/anamneses', 'POST', { title: 'Reception form', schema }));
+    await denied(await as(reception, `/api/anamneses/${form.id}`, 'PATCH', { active: false }));
+    await denied(await as(reception, `/api/anamneses/${form.id}/versions`, 'POST', { schema: edited }));
+
+    // Desativar ou reativar muda o que a clínica exige: é do administrador. Repetir o valor atual não muda nada.
+    const stored = async () => (await getDatabase().select({ title: anamneses.title, active: anamneses.active }).from(anamneses).where(eq(anamneses.id, form.id)))[0];
+    const patch = (body: unknown) => as(professional, `/api/anamneses/${form.id}`, 'PATCH', body);
+    await denied(await patch({ title: 'Not saved', active: false }));
+    expect(await stored()).toEqual({ title: 'Professional form v2', active: true });
+    expect((await patch({ active: true })).status).toBe(200);
+    expect((await request(a!, `/api/anamneses/${form.id}`, 'PATCH', { active: false })).status).toBe(200);
+    await denied(await patch({ title: 'Not saved', active: true }));
+    expect(await stored()).toEqual({ title: 'Professional form v2', active: false });
+    expect((await patch({ title: 'Professional form v3', active: false })).status).toBe(200);
+    expect(await stored()).toEqual({ title: 'Professional form v3', active: false });
+    expect((await request(a!, `/api/anamneses/${form.id}`, 'PATCH', { active: true })).status).toBe(200);
+
+    // Escolher quais procedimentos exigem o formulário continua com o administrador, inclusive na criação.
+    const procedure = await (await request(a!, '/api/procedures', 'POST', { name: 'Permission procedure', durationMinutes: 30, priceCents: 100, sessionSchema: schema })).json() as any;
+    await denied(await as(professional, '/api/anamneses', 'POST', { title: 'Linked form', schema, procedureIds: [procedure.id] }));
+    await denied(await as(professional, `/api/procedures/${procedure.id}/anamneses`, 'PUT', { anamnesisIds: [form.id] }));
+    await denied(await as(professional, '/api/procedures', 'POST', { name: 'No', durationMinutes: 30, priceCents: 1 }));
+    await denied(await as(professional, `/api/procedures/${procedure.id}`, 'PUT', { priceCents: 1 }));
+    await denied(await as(professional, '/api/combos', 'POST', {}));
+    await denied(await as(professional, '/api/plans', 'POST', {}));
+    await denied(await as(professional, '/api/events', 'POST', {}));
+    await denied(await as(professional, '/api/contracts', 'POST', { title: 'No', kind: 'standard' }));
+
+    // Profissional de outra clínica não enxerga nem altera o formulário.
+    expect(await (await as(outsider, '/api/anamneses')).json()).toEqual([]);
+    expect((await as(outsider, `/api/anamneses/${form.id}`, 'PATCH', { title: 'Taken', active: false })).status).toBe(404);
+    expect((await as(outsider, `/api/anamneses/${form.id}/versions`, 'POST', { schema: edited })).status).toBe(404);
+
+    expect(await titles()).toContain('Professional form v3');
+    expect(await titles()).not.toContain('Linked form');
+    expect(await titles()).not.toContain('Reception form');
   });
 
   it('supports plans containing combos with combo-kind contracts', async () => {

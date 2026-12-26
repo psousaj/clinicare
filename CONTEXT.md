@@ -83,7 +83,7 @@ Identificação profissional de uma entidade profissional, composta por um tipo 
 _Avoid_: CPF, registro do paciente, papel de acesso, múltiplos registros
 
 **Perfis de acesso**:
-Os três papéis fixos de um vínculo e o que cada um pode fazer: **administrador** (tudo); **profissional** (pacientes, dado clínico, documentos, agenda e consulta ao catálogo); **recepção** (pacientes, agenda, consulta ao catálogo, pagamentos e CRM, sem dado clínico). A matriz é definida pelo produto, não editada pela clínica, e o servidor nega o que não foi declarado. Equipe e papéis são de plano pago (`team.members`): sem o recurso entra só o **administrador principal**, e os demais vínculos, inclusive de outros administradores, ficam preservados até ele voltar.
+Os três papéis fixos de um vínculo e o que cada um pode fazer: **administrador** (tudo); **profissional** (pacientes, dado clínico, documentos, agenda, consulta ao catálogo e criação e edição de formulários de anamnese, sem desativá-los, reativá-los nem escolher quais procedimentos os exigem); **recepção** (pacientes, agenda, consulta ao catálogo, pagamentos e CRM, sem dado clínico). A matriz é definida pelo produto, não editada pela clínica, e o servidor nega o que não foi declarado. Equipe e papéis são de plano pago (`team.members`): sem o recurso entra só o **administrador principal**, e os demais vínculos, inclusive de outros administradores, ficam preservados até ele voltar.
 _Avoid_: níveis de usuário (como termo oficial)
 
 ## Jornada do paciente
@@ -557,7 +557,7 @@ Impressão técnica observável do ambiente de navegador/dispositivo no momento 
 _Avoid_: biometria, hash do contrato, identidade do dispositivo, fingerprint completo
 
 **Formulário de anamnese**:
-Modelo de formulário clínico configurável que o profissional vincula na edição de cada oferta (procedimento, combo, plano ou evento) e que o paciente pode responder por um link. Na inscrição, o acompanhamento exige a união das anamneses da oferta com as dos procedimentos que a compõem. Na interface, o catálogo desses modelos é chamado de “Formulários de anamnese”.
+Modelo de formulário clínico configurável, criado e editado pelo administrador e pelo profissional, que o administrador vincula na edição de cada oferta (procedimento, combo, plano ou evento) e só ele desativa ou reativa, e que o paciente pode responder por um link. Na inscrição, o acompanhamento exige a união das anamneses da oferta com as dos procedimentos que a compõem. Na interface, o catálogo desses modelos é chamado de “Formulários de anamnese”.
 _Avoid_: anamnese (quando significar o modelo do catálogo), questionário (quando se tratar de coleta clínica do paciente)
 
 **Seção**:

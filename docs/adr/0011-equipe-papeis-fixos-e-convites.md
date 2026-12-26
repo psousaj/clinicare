@@ -43,3 +43,11 @@ Até a 1.x cada clínica tinha uma conta administrativa. A 2.0 precisa que profi
 - Uma referência nova à pessoa (coluna ou snapshot) precisa entrar em `team-history.ts`.
 - Um agendamento ainda pode apontar para um profissional que o plano impede de entrar: o vínculo continua ativo e o histórico não muda.
 - Voltar para a 1.x depois de criar membros não administradores exige desativá-los antes: a 1.x recusa papéis diferentes de `admin`, mas ignora `active`, então um administrador desativado voltaria a entrar. Vínculos não são apagados, porque o histórico aponta para eles.
+
+## Emenda — 2026-12-26 (quem atende edita os formulários de anamnese, versão 2.5)
+
+A anamnese é personalizada pela clínica **e** pelo profissional. A permissão `anamnesis.write` (administrador e profissional) passa a guardar `POST /api/anamneses`, `PATCH /api/anamneses/:id` e `POST /api/anamneses/:id/versions`, que inclui restaurar uma versão. A recepção continua sem escrever.
+
+O restante do catálogo segue em `catalog.write`, só do administrador, inclusive preços e a escolha de quais ofertas exigem o formulário. Como a criação aceita `procedureIds`, informar algum sem `catalog.write` responde 403 e nada é criado.
+
+Desativar ou reativar o formulário também é `catalog.write`: o desativado deixa de ser exigido nos novos acompanhamentos, mesmo de oferta que o vincula. Um `PATCH` que mude `active` sem essa permissão responde 403 e nada é gravado; repetir o valor atual é aceito. As funcionalidades do plano exigidas não mudam.
