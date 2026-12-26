@@ -41,7 +41,7 @@ export function stubSession(role: ClinicRole, routes: Routes = {}, denied: RegEx
     if (denied.some((pattern) => pattern.test(key))) {
       refused.push(key);
       result = reply(403, { error: 'Seu perfil de acesso não permite esta operação.', code: 'CLINIC_PERMISSION_REQUIRED' });
-    } else result = all[key]?.(body) ?? (all[key] ? null : []);
+    } else result = all[key]?.(body) ?? (all[key] ? null : /\/anamnesis-alerts$/.test(path) ? { alerts: [] } : []);
     const failed = result !== null && typeof result === 'object' && 'status' in result && 'body' in result ? result as Reply : null;
     return new Response(JSON.stringify(failed ? failed.body : result), { status: failed?.status ?? 200, headers: { 'content-type': 'application/json' } });
   }));

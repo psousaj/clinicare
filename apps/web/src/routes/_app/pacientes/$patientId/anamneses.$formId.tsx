@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { ARCHIVED_TEXT } from '@/components/patient/ArchivedPatient';
 import { usePatient } from '@/components/patient/record';
 import { QueryError } from '@/components/QueryState';
-import { SchemaForm } from '@/components/SchemaForm';
+import { SteppedForm, type FormPlace } from '@/components/anamnesis/SteppedForm';
 import { Button } from '@/components/ui/button';
 import { patientHistoryQuery, useAnswerAnamnesis } from '@/lib/queries';
 
@@ -17,7 +17,7 @@ function FillAnamnesis() {
   const history = useQuery(patientHistoryQuery(patientId));
   const { patient, archived } = usePatient(patientId);
   const answer = useAnswerAnamnesis();
-  const [answers, setAnswers] = useState<Record<string, unknown>>({});
+  const [answers, setAnswers] = useState<Record<string, unknown>>({}), [place, setPlace] = useState<FormPlace>({ step: '' });
   // A página de respostas é rota filha: quando ativa, o pai só cede o lugar.
   const respostasActive = !!useMatch({ from: '/_app/pacientes/$patientId/anamneses/$formId/respostas', shouldThrow: false });
   if (respostasActive) return <Outlet />;
@@ -54,13 +54,18 @@ function FillAnamnesis() {
       )}
       {form && !form.submittedAt && archived && <p className="m-0 text-sm text-[#5b6862]" role="status">{ARCHIVED_TEXT}</p>}
       {form && !form.submittedAt && !archived && form.schemaSnapshot && (
-        <SchemaForm
-          schema={form.schemaSnapshot}
-          value={answers}
-          onChange={setAnswers}
-          onSubmit={(value) => submit(value).catch(() => undefined)}
-          actions={<div className="mt-4"><Button type="submit" disabled={answer.isPending}>Salvar respostas</Button></div>}
-        />
+        <div className="max-w-2xl">
+          <SteppedForm
+            schema={form.schemaSnapshot}
+            answers={answers}
+            onChange={setAnswers}
+            place={place}
+            onPlace={setPlace}
+            onSubmit={(value) => { submit(value).catch(() => undefined); }}
+            pending={answer.isPending}
+            submitLabel={answer.isPending ? 'Salvando…' : 'Salvar respostas'}
+          />
+        </div>
       )}
     </section>
   );

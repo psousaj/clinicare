@@ -40,6 +40,7 @@ import { Route as AppFinanceiroIndexRouteImport } from './routes/_app/financeiro
 import { Route as AppFinanceiroRelatorioRouteImport } from './routes/_app/financeiro/relatorio'
 import { Route as AppFormulariosAnamneseIndexRouteImport } from './routes/_app/formularios-anamnese/index'
 import { Route as AppFormulariosAnamneseAnamnesisIdRouteImport } from './routes/_app/formularios-anamnese/$anamnesisId'
+import { Route as AppFormulariosAnamneseModelosRouteImport } from './routes/_app/formularios-anamnese/modelos'
 import { Route as AppFormulariosAnamneseNovaRouteImport } from './routes/_app/formularios-anamnese/nova'
 import { Route as AppPacientesIndexRouteImport } from './routes/_app/pacientes/index'
 import { Route as AppPacientesNovoRouteImport } from './routes/_app/pacientes/novo'
@@ -218,6 +219,12 @@ const AppFormulariosAnamneseAnamnesisIdRoute =
     path: '/formularios-anamnese/$anamnesisId',
     getParentRoute: () => AppRoute,
   } as any)
+const AppFormulariosAnamneseModelosRoute =
+  AppFormulariosAnamneseModelosRouteImport.update({
+    id: '/formularios-anamnese/modelos',
+    path: '/formularios-anamnese/modelos',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppFormulariosAnamneseNovaRoute =
   AppFormulariosAnamneseNovaRouteImport.update({
     id: '/formularios-anamnese/nova',
@@ -366,6 +373,7 @@ export interface FileRoutesByFullPath {
   '/eventos/novo': typeof AppEventosNovoRoute
   '/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
+  '/formularios-anamnese/modelos': typeof AppFormulariosAnamneseModelosRoute
   '/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/pacientes/novo': typeof AppPacientesNovoRoute
   '/planos/novo': typeof AppPlanosNovoRoute
@@ -419,6 +427,7 @@ export interface FileRoutesByTo {
   '/eventos/novo': typeof AppEventosNovoRoute
   '/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
+  '/formularios-anamnese/modelos': typeof AppFormulariosAnamneseModelosRoute
   '/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/pacientes/novo': typeof AppPacientesNovoRoute
   '/planos/novo': typeof AppPlanosNovoRoute
@@ -474,6 +483,7 @@ export interface FileRoutesById {
   '/_app/eventos/novo': typeof AppEventosNovoRoute
   '/_app/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/_app/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
+  '/_app/formularios-anamnese/modelos': typeof AppFormulariosAnamneseModelosRoute
   '/_app/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/_app/pacientes/novo': typeof AppPacientesNovoRoute
   '/_app/planos/novo': typeof AppPlanosNovoRoute
@@ -529,6 +539,7 @@ export interface FileRouteTypes {
     | '/eventos/novo'
     | '/financeiro/relatorio'
     | '/formularios-anamnese/$anamnesisId'
+    | '/formularios-anamnese/modelos'
     | '/formularios-anamnese/nova'
     | '/pacientes/novo'
     | '/planos/novo'
@@ -582,6 +593,7 @@ export interface FileRouteTypes {
     | '/eventos/novo'
     | '/financeiro/relatorio'
     | '/formularios-anamnese/$anamnesisId'
+    | '/formularios-anamnese/modelos'
     | '/formularios-anamnese/nova'
     | '/pacientes/novo'
     | '/planos/novo'
@@ -636,6 +648,7 @@ export interface FileRouteTypes {
     | '/_app/eventos/novo'
     | '/_app/financeiro/relatorio'
     | '/_app/formularios-anamnese/$anamnesisId'
+    | '/_app/formularios-anamnese/modelos'
     | '/_app/formularios-anamnese/nova'
     | '/_app/pacientes/novo'
     | '/_app/planos/novo'
@@ -898,6 +911,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppFormulariosAnamneseAnamnesisIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/formularios-anamnese/modelos': {
+      id: '/_app/formularios-anamnese/modelos'
+      path: '/formularios-anamnese/modelos'
+      fullPath: '/formularios-anamnese/modelos'
+      preLoaderRoute: typeof AppFormulariosAnamneseModelosRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/formularios-anamnese/nova': {
       id: '/_app/formularios-anamnese/nova'
       path: '/formularios-anamnese/nova'
@@ -1091,6 +1111,7 @@ interface AppRouteChildren {
   AppEventosNovoRoute: typeof AppEventosNovoRoute
   AppFinanceiroRelatorioRoute: typeof AppFinanceiroRelatorioRoute
   AppFormulariosAnamneseAnamnesisIdRoute: typeof AppFormulariosAnamneseAnamnesisIdRoute
+  AppFormulariosAnamneseModelosRoute: typeof AppFormulariosAnamneseModelosRoute
   AppFormulariosAnamneseNovaRoute: typeof AppFormulariosAnamneseNovaRoute
   AppPacientesNovoRoute: typeof AppPacientesNovoRoute
   AppPlanosNovoRoute: typeof AppPlanosNovoRoute
@@ -1132,6 +1153,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppFinanceiroRelatorioRoute: AppFinanceiroRelatorioRoute,
   AppFormulariosAnamneseAnamnesisIdRoute:
     AppFormulariosAnamneseAnamnesisIdRoute,
+  AppFormulariosAnamneseModelosRoute: AppFormulariosAnamneseModelosRoute,
   AppFormulariosAnamneseNovaRoute: AppFormulariosAnamneseNovaRoute,
   AppPacientesNovoRoute: AppPacientesNovoRoute,
   AppPlanosNovoRoute: AppPlanosNovoRoute,

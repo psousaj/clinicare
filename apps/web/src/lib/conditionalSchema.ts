@@ -7,7 +7,7 @@ type ConditionalSchema = Record<string, unknown> & {
   required?: string[];
 };
 
-function conditionOf(property: SchemaProperty): VisibilityCondition | undefined {
+export function conditionOf(property: SchemaProperty): VisibilityCondition | undefined {
   const condition = property['x-visibleWhen'];
   return condition && typeof condition.field === 'string' && (typeof condition.equals === 'boolean' || typeof condition.equals === 'string')
     ? condition
@@ -85,7 +85,7 @@ export function schemaForWidgets(schema: Record<string, unknown>) {
     ...source,
     properties: Object.fromEntries(Object.entries(source.properties ?? {}).map(([key, property]) => [
       key,
-      kindOf(property) === 'boolean' ? { ...property, type: 'string', enum: ['Sim', 'Não'] } : property,
+      kindOf(property) === 'boolean' ? { ...property, 'x-kind': 'boolean', type: 'string', enum: ['Sim', 'Não'] } : property,
     ])),
   };
 }

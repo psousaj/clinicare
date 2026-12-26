@@ -12,6 +12,7 @@
  * `onError`. Elas entram depois das de `app.ts`: um `.use()` daqui não alcança rota que já responde lá.
  */
 import { Hono } from 'hono';
+import { anamnesisAlertRoutes } from './anamnesis-alert-routes';
 import { clinicalNoteRoutes } from './clinical-note-routes';
 import { managementReportRoutes } from './management-report-routes';
 import { patientAttachmentRoutes } from './patient-attachment-routes';
@@ -34,3 +35,4 @@ featureRoutes.route('/', receivableRoutes);
 featureRoutes.route('/', quoteRoutes);
 featureRoutes.route('/', managementReportRoutes);
 featureRoutes.route('/', whatsappRoutes);
+featureRoutes.route('/', anamnesisAlertRoutes);

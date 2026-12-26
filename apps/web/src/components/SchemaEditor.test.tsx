@@ -15,6 +15,9 @@ const schema = {
 };
 const titles = (result: ReturnType<typeof vi.fn>) => Object.values(result.mock.lastCall?.[0].properties ?? {}).map((field: any) => field.title);
 
+/** Os campos ficam fechados; os ajustes aparecem ao abrir. */
+const openField = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: `Campo ${name}` })).getByRole('button', { expanded: false, name: new RegExp(`^${name.replace(/[?]/g, '\\?')}`) }));
+
 describe('SchemaEditor order', () => {
   afterEach(cleanup);
   it('moves a field with the keyboard-accessible controls and emits that order', async () => {
@@ -50,6 +53,7 @@ describe('SchemaEditor order', () => {
       return <SchemaEditor value={current} onChange={(next) => { setCurrent(next as typeof value); onChange(next); }} />;
     }
     render(<ControlledEditor />);
+    openField('Qual medicamento?');
     fireEvent.change(screen.getByLabelText('Pergunta que exibe Qual medicamento?'), { target: { value: 'medication_a1b2' } });
     fireEvent.change(screen.getByLabelText('Resposta que exibe Qual medicamento?'), { target: { value: 'true' } });
     expect(onChange.mock.lastCall?.[0].properties.details_c3d4['x-visibleWhen']).toEqual({ field: 'medication_a1b2', equals: true });
@@ -111,6 +115,7 @@ describe('SchemaEditor order', () => {
       return <SchemaEditor value={current} onChange={(next) => setCurrent(next as typeof value)} />;
     }
     render(<ControlledEditor />);
+    openField('Pagamento');
     const card = () => within(screen.getByRole('group', { name: 'Campo Pagamento' }));
     expect(card().queryByRole('checkbox', { name: 'Obrigatório' })).not.toBeInTheDocument();
     const content = card().getByLabelText(/Texto de Pagamento/);

@@ -65,7 +65,7 @@ const groupBy = <T>(rows: T[], key: (row: T) => string) => {
 };
 
 /** As perguntas de um formulário, na ordem em que aparecem. */
-function formFields(schema: unknown) {
+export function formFields(schema: unknown) {
   const form = (schema ?? {}) as { properties?: Record<string, Record<string, unknown>>; 'x-propertyOrder'?: unknown };
   const properties = form.properties ?? {};
   const order = Array.isArray(form['x-propertyOrder']) ? form['x-propertyOrder'] : [];

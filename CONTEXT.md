@@ -560,6 +560,18 @@ _Avoid_: biometria, hash do contrato, identidade do dispositivo, fingerprint com
 Modelo de formulário clínico configurável que o profissional vincula na edição de cada oferta (procedimento, combo, plano ou evento) e que o paciente pode responder por um link. Na inscrição, o acompanhamento exige a união das anamneses da oferta com as dos procedimentos que a compõem. Na interface, o catálogo desses modelos é chamado de “Formulários de anamnese”.
 _Avoid_: anamnese (quando significar o modelo do catálogo), questionário (quando se tratar de coleta clínica do paciente)
 
+**Seção**:
+Grupo de perguntas de um formulário de anamnese, com nome e, se houver, uma descrição curta. Só organiza o preenchimento e a leitura: não muda o que é perguntado nem a validade. Pergunta sem seção pertence à primeira.
+_Avoid_: etapa, aba, categoria
+
+**Resposta de alerta**:
+Resposta que o formulário marca como merecedora de atenção de quem atende, como "Sim" para gravidez. É calculada na leitura a partir do último envio de cada formulário, com as marcações da versão atual nas perguntas que continuam. É dado clínico, e o paciente nunca sabe quais respostas a levantam. Não é diagnóstico, contraindicação nem bloqueio (ADR 0030).
+_Avoid_: contraindicação, risco, pendência
+
+**Modelo pronto**:
+Formulário de anamnese sugerido pelo produto para a clínica copiar e adaptar. A cópia é um formulário da clínica como qualquer outro. É ponto de partida e precisa ser revisado pelo profissional responsável antes de usar (ADR 0030).
+_Avoid_: modelo (sozinho, que já significa o formulário do catálogo), protocolo
+
 **Anamnese aplicada**:
 Cópia de uma anamnese associada ao plano de um paciente, preservando a versão do formulário e permitindo que o profissional adicione, remova ou altere a obrigatoriedade daquela anamnese para o caso específico.
 _Avoid_: anamnese (quando for necessário distinguir o modelo do formulário aplicado)

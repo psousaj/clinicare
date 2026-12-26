@@ -1,0 +1,84 @@
+/* Editor de formulário configurável: anamnese e campos da sessão. */
+.builder { --soft-text: color-mix(in srgb, var(--foreground) 74%, var(--card)); display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; min-width: 0; }
+.builder-panel, .builder-preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.builder h3 { margin: 0; font: 700 16px/1.3 Manrope, sans-serif; }
+.builder :is(.builder-panel, .builder-preview) > :is(header, p):not(.sr-only) p, .builder-preview > p, .builder-panel > header p, .builder-preview > header p, .builder-new-section p, .builder-empty, .builder-rule p { margin: 2px 0 0; color: var(--soft-text); font-size: 13px; line-height: 1.5; }
+.builder-preview > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+
+/* O botão discreto e a caixa desmarcada herdariam o cinza do navegador, que parece desligado. */
+.builder button[data-variant='ghost'] { background: none; color: var(--foreground); }
+.builder button[data-variant='ghost']:hover { background: var(--accent); color: var(--accent-foreground); }
+.builder [data-slot='checkbox'][data-state='unchecked'] { border-color: color-mix(in srgb, var(--foreground) 50%, var(--card)); background: var(--card); }
+.builder :is(select, textarea) { font-family: inherit; }
+
+.builder-section { min-width: 0; padding: 12px; border-radius: 12px; background: var(--background); }
+.builder-section-head { display: flex; align-items: center; gap: 2px; margin-bottom: 10px; }
+.builder-section-head > span { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-foreground); font: 700 13px Manrope, sans-serif; }
+.builder-section-head > input { height: 44px; margin-right: 4px; border-color: transparent; background: transparent; box-shadow: none; font: 700 15px Manrope, sans-serif; }
+.builder-section-head > input:is(:hover, :focus) { border-color: var(--input); background: var(--card); }
+.builder-section-head > button { width: 44px; height: 44px; }
+
+.builder-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.builder-fields > li { position: relative; min-width: 0; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+.builder-fields > li[data-open] { border-color: var(--primary); }
+.builder-fields > li[data-dragging] { opacity: 0.4; }
+/* Onde o campo vai cair: uma linha no vão, sem empurrar os outros. */
+.builder-fields > li[data-drop-before]::before, .builder-fields[data-drop-end]::after { height: 3px; border-radius: 3px; background: var(--primary); content: ''; }
+.builder-fields > li[data-drop-before]::before { position: absolute; top: -5.5px; right: 0; left: 0; }
+.builder-row { display: flex; align-items: center; min-width: 0; }
+.builder-grip { display: none; flex: none; align-self: stretch; place-items: center; width: 32px; min-height: 44px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--soft-text); cursor: grab; }
+.builder-grip:active { cursor: grabbing; }
+.builder-grip svg { width: 17px; height: 17px; }
+/* No toque, segurar o dedo é para rolar: quem move são as setas. */
+@media (pointer: fine) { .builder-grip { display: grid; } }
+.builder-open { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; min-height: 56px; padding: 8px 4px 8px 12px; border: 0; border-radius: 9px; background: none; color: var(--foreground); font: inherit; text-align: left; }
+.builder-grip + .builder-open { padding-left: 4px; }
+.builder-open > svg { flex: none; width: 18px; height: 18px; color: var(--primary); }
+.builder-open > span { display: grid; flex: 1; gap: 1px; min-width: 0; }
+.builder-open strong { font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.builder-open small { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--soft-text); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.builder-open .builder-chevron { width: 16px; height: 16px; color: var(--soft-text); transition: transform 150ms ease-out; }
+.builder-open[aria-expanded='true'] .builder-chevron { transform: rotate(180deg); }
+.builder-alert { display: inline-flex; align-items: center; gap: 4px; color: var(--destructive); font-weight: 600; white-space: nowrap; }
+.builder-alert svg { width: 13px; height: 13px; }
+.builder :is(.builder-grip, .builder-open):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.builder-move { display: flex; flex: none; }
+.builder-move > button { width: 40px; height: 44px; }
+.builder-empty { padding: 8px 0 4px; }
+.builder-add { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+.builder-new-section { display: grid; justify-items: start; gap: 6px; }
+
+.builder-settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 14px; border-top: 1px solid var(--border); }
+.builder-settings > * { min-width: 0; }
+.builder-rule { display: grid; grid-column: 1 / -1; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border); }
+.builder-rule strong { font-size: 14px; font-weight: 600; }
+.builder-checks { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.builder-condition { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.builder-condition > [data-slot='native-select-wrapper'] { flex: 1 1 180px; width: auto; min-width: 0; }
+.builder-condition > span { font-size: 14px; }
+
+@container (min-width: 520px) {
+  .builder-settings { grid-template-columns: minmax(0, 1fr) 13rem; }
+}
+.builder-fields > li > div { container-type: inline-size; }
+
+@media (min-width: 1024px) {
+  .builder { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .builder[data-anamnesis] { grid-template-columns: minmax(0, 1fr) 400px; }
+  .builder-preview { position: sticky; top: 16px; }
+  .builder[data-anamnesis] .builder-preview { padding: 16px; }
+}
+/* Em tela estreita a prévia da anamnese abre pelo botão do topo, e não no fim de uma lista comprida. */
+@media (max-width: 1023px) {
+  .builder[data-anamnesis] > .builder-preview { display: none; }
+}
+@media (max-width: 560px) {
+  .builder-panel, .builder-preview { padding: 14px 10px; }
+  .builder-section { margin-inline: -4px; padding: 10px 6px; }
+  /* Sem largura para as setas: mover fica no menu do campo. */
+  .builder-move > button:not([aria-haspopup]) { display: none; }
+  .builder-move > button { width: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .builder-open .builder-chevron { transition: none; }
+}

@@ -21,6 +21,7 @@ const open = (routes: Routes = {}) => {
 };
 const consent = () => screen.findByRole('checkbox', { name: /^Autorizo Clínica Essenza a coletar e usar minhas respostas, inclusive o que eu preencher antes de enviar e as informações sobre a minha saúde/ });
 const question = () => screen.queryByLabelText(/alergias/i);
+const review = () => screen.getByRole('button', { name: 'Revisar respostas' });
 const save = () => screen.getByRole('button', { name: 'Salvar rascunho' });
 
 describe('anamnese pelo link do paciente', () => {
@@ -47,6 +48,7 @@ describe('anamnese pelo link do paciente', () => {
     expect(sent()).toEqual([]);
     await user.click(save());
     await waitFor(() => expect(sent()).toEqual([{ url: `${base}/draft`, method: 'PUT', body: { draft: { alergias: 'Pólen' }, ...accepted } }]));
+    await user.click(review());
     await user.click(screen.getByRole('button', { name: 'Enviar anamnese' }));
     expect(await screen.findByRole('heading', { name: 'Anamnese enviada. Obrigado!' })).toBeInTheDocument();
     expect(sent()[1]).toEqual({ url: `${base}/submit`, method: 'POST', body: { answers: { alergias: 'Pólen' }, ...accepted } });
@@ -74,9 +76,11 @@ describe('anamnese pelo link do paciente', () => {
     const { user, sent } = open({ [route]: () => limited ? reply(429, { error: 'Muitas tentativas.', code: 'RATE_LIMITED' }) : { saved: true, submitted: true } });
     await user.click(await consent());
     await user.type(question()!, 'Pólen');
+    if (name === 'Enviar anamnese') await user.click(review());
     await user.click(screen.getByRole('button', { name }));
     expect(await screen.findByRole('alert')).toHaveTextContent(`${message} Foram muitas tentativas seguidas. Suas respostas continuam nesta página`);
-    expect(question()).toHaveValue('Pólen');
+    if (name === 'Enviar anamnese') expect(screen.getByText('Pólen')).toBeVisible();
+    else expect(question()).toHaveValue('Pólen');
     limited = false;
     await user.click(screen.getByRole('button', { name }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
@@ -207,6 +211,7 @@ describe('rascunho que se salva sozinho', () => {
   it('enviada, nada mais sai: nem o que estava agendado, nem ao fechar', async () => {
     const { sent } = await start();
     write('Pólen');
+    fireEvent.click(review());
     fireEvent.click(screen.getByRole('button', { name: 'Enviar anamnese' }));
     await pass(0);
     expect(screen.getByRole('heading', { name: 'Anamnese enviada. Obrigado!' })).toBeInTheDocument();
@@ -218,6 +223,7 @@ describe('rascunho que se salva sozinho', () => {
   it('o envio falhou: o rascunho volta a ser salvo', async () => {
     const { sent } = await start({ [`POST ${base}/submit`]: () => reply(503, { error: 'Fora do ar.' }) });
     write('Pólen');
+    fireEvent.click(review());
     fireEvent.click(screen.getByRole('button', { name: 'Enviar anamnese' }));
     await pass(20_000);
     expect(sent().map((call) => call.url)).toEqual([`${base}/submit`, `${base}/draft`]);

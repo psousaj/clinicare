@@ -7,7 +7,7 @@ import { api, ApiError, CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, fetchOrExplai
 import { moveCard, putBack, type OpportunityMove } from './opportunities';
 import { createIdempotencyKey, randomUuid } from './idempotency';
 import { sha256Hex } from './sha256';
-import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, whatsappConnectionSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type Appointment, type ClinicSite, type Expense, type WhatsappConnection } from './schemas';
+import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, whatsappConnectionSchema, anamnesisAlertsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type Appointment, type ClinicSite, type Expense, type WhatsappConnection } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -300,6 +300,11 @@ export const useUpdatePatient = (id: string) =>
   useApiMutation({ mutationFn: (body: unknown) => api(`/api/patients/${id}`, { method: 'PUT', body, schema: anySchema }), invalidate: [keys.patients, keys.history(id), keys.relationship(id)], success: 'Dados do paciente atualizados.' });
 export const useCreateProcedure = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/procedures', body), invalidate: [keys.procedures], success: 'Procedimento cadastrado.' });
 export const useCreateAnamnesis = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/anamneses', body), invalidate: [keys.anamneses], success: 'Formulário de anamnese criado.' });
+/** Respostas que a clínica marcou para avisar a equipe. Dado clínico: só consulte com a permissão `clinical`. */
+export const anamnesisAlertsQuery = (patientId: string) => queryOptions({
+  queryKey: [...keys.patients, patientId, 'anamnesis-alerts'] as const,
+  queryFn: () => api(`/api/patients/${patientId}/anamnesis-alerts`, { schema: anamnesisAlertsSchema, fallbackError: 'Não foi possível carregar os alertas da anamnese.' }),
+});
 export const useCreateAppliedAnamnesis = (patientId: string) =>
   useApiMutation({ mutationFn: (body: unknown) => post('/api/patient-anamneses', body, appliedAnamnesisSchema), invalidate: [keys.history(patientId)], success: 'Anamnese aplicada ao atendimento avulso.' });
 export const useRestoreAnamnesis = () =>
@@ -312,8 +317,8 @@ export const useSaveProcedureAnamneses = () =>
   });
 export const useUpdateAnamnesis = () =>
   useApiMutation({
-    mutationFn: async ({ id, title, schema, validityMonths }: { id: string; title?: string; schema?: Record<string, unknown>; validityMonths?: number }) => {
-      if (title !== undefined) await api(`/api/anamneses/${id}`, { method: 'PATCH', body: { title, validityMonths }, schema: anySchema });
+    mutationFn: async ({ id, title, description, schema, validityMonths }: { id: string; title?: string; description?: string | null; schema?: Record<string, unknown>; validityMonths?: number }) => {
+      if (title !== undefined) await api(`/api/anamneses/${id}`, { method: 'PATCH', body: { title, description, validityMonths }, schema: anySchema });
       if (schema) await post(`/api/anamneses/${id}/versions`, { schema });
     },
     invalidate: [keys.anamneses],

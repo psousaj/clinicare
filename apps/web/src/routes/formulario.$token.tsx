@@ -1,10 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
+import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { consentFailure, ConsentField } from '@/components/ConsentField';
-import { SchemaForm } from '@/components/SchemaForm';
+import { FormIntro, PublicIdentity, type FormBranding } from '@/components/anamnesis/FormIntro';
+import { SteppedForm, type FormPlace } from '@/components/anamnesis/SteppedForm';
 import { Button } from '@/components/ui/button';
 import { ApiError, RATE_LIMITED } from '@/lib/api';
+import { isAnswered, resumeStep, visibleSteps } from '@/lib/anamnesisSteps';
 import { createDraftAutosave, type DraftStatus } from '@/lib/draftAutosave';
 import { usePrivateLinkPage } from '@/lib/privateLink';
 import { publicFormQuery, putAnamnesisDraft, useSaveDraft, useSubmitAnamnesis } from '@/lib/queries';
@@ -16,7 +19,7 @@ function PublicAnamnesis() {
   const { token } = Route.useParams();
   const form = useQuery(publicFormQuery(token));
   return (
-    <div className="mx-auto max-w-2xl px-5 py-10">
+    <div className="anamnesis-page">
       {form.isPending && <p className="section-note">Carregando formulário…</p>}
       {form.isError && <p className="section-note" role="alert">{form.error.message}</p>}
       {form.isError && !(form.error instanceof ApiError && form.error.status === 404) && <Button type="button" variant="outline" disabled={form.isFetching} onClick={() => { void form.refetch(); }}>{form.isFetching ? 'Tentando…' : 'Tentar de novo'}</Button>}
@@ -25,8 +28,12 @@ function PublicAnamnesis() {
   );
 }
 
-function AnamnesisForm({ token, title, description, schema, initialDraft, branding, privacyPath }: { token: string; title: string; description: string | null; schema: Record<string, unknown>; initialDraft: Record<string, unknown>; branding: { clinicName: string; professionalName: string | null; professionalRegistration: string | null }; privacyPath: string }) {
+function AnamnesisForm({ token, title, description, schema, initialDraft, branding, privacyPath }: { token: string; title: string; description: string | null; schema: Record<string, unknown>; initialDraft: Record<string, unknown>; branding: FormBranding; privacyPath: string }) {
   const [draft, setDraft] = useState(initialDraft), [submitted, setSubmitted] = useState(false);
+  // O rascunho guarda só as respostas: a etapa em que a pessoa parou sai delas.
+  const [start] = useState<FormPlace>(() => ({ step: resumeStep(schema, initialDraft) ?? '' })), [place, setPlace] = useState(start);
+  const steps = visibleSteps(schema, draft), atStart = place.step !== null && !steps.slice(1).some(({ id }) => id === place.step);
+  const [consentOpen, setConsentOpen] = useState(false);
   // Vale só para esta visita: quem volta pelo link autoriza de novo antes de rever o rascunho.
   const [consent, setConsent] = useState(false);
   const consentBox = useRef<HTMLButtonElement>(null);
@@ -71,36 +78,51 @@ function AnamnesisForm({ token, title, description, schema, initialDraft, brandi
     }
   }
 
-  if (submitted) return <section className="public-form-card"><PublicIdentity branding={branding} /><h1>Anamnese enviada. Obrigado!</h1><p>Suas respostas foram registradas pela clínica.</p></section>;
+  if (submitted) return <Sent branding={branding} />;
+  const showConsent = !consent || atStart || consentOpen || !!refused;
   return (
-    <section className="public-form-card">
+    <section className="anamnesis-card">
       <PublicIdentity branding={branding} />
-      <div className="section-kicker">SOLICITAÇÃO DE ANAMNESE</div>
-      <h1>{title}</h1>
-      <p>Este formulário ajuda a equipe da clínica a conhecer seu histórico e preparar seu atendimento com segurança. Responda com atenção; ao enviar, suas respostas ficam registradas de forma privada para a equipe responsável. Enquanto você preenche, o que já respondeu fica salvo como rascunho, para continuar depois por este mesmo link.</p>
-      {description && <p className="public-form-description">{description}</p>}
-      <div className="rounded-xl border border-solid border-border bg-background p-4 sm:p-5">
-        <ConsentField ref={consentBox} context="anamnesis" clinicName={branding.clinicName} privacyPath={privacyPath} checked={consent} onCheckedChange={setConsent} failure={refused?.reload ? { ...refused, message: `${refused.message} As respostas que você não salvou se perdem ao recarregar.` } : refused} />
-      </div>
-      <p role="status" className={consent ? 'sr-only' : 'text-[15px] text-foreground'}>
-        {consent ? 'As perguntas estão logo abaixo.' : Object.keys(draft).length > 0 ? 'Marque a caixa acima para ver as perguntas e as respostas que você já preencheu.' : 'Marque a caixa acima para ver as perguntas.'}
+      <FormIntro title={title} description={description} brief={consent && !atStart} />
+      {showConsent ? (
+        <div className="anamnesis-consent">
+          <ConsentField ref={consentBox} context="anamnesis" clinicName={branding.clinicName} privacyPath={privacyPath} checked={consent} onCheckedChange={setConsent} failure={refused?.reload ? { ...refused, message: `${refused.message} As respostas que você não salvou se perdem ao recarregar.` } : refused} />
+        </div>
+      ) : <p className="anamnesis-consented"><Check aria-hidden="true" /><span>Você autorizou o uso das suas respostas.</span> <button type="button" onClick={() => setConsentOpen(true)}>Rever</button></p>}
+      <p role="status" className={consent ? 'sr-only' : 'anamnesis-hint'}>
+        {consent ? 'As perguntas estão logo abaixo.' : Object.values(draft).some(isAnswered) ? 'Marque a caixa acima para ver as perguntas e as respostas que você já preencheu.' : 'Marque a caixa acima para ver as perguntas.'}
       </p>
-      {consent && <SchemaForm
+      {consent && <SteppedForm
         schema={schema}
-        value={draft}
+        answers={draft}
         onChange={(next) => { setDraft(next); autosave.update(next); }}
-        onSubmit={(answers) => send(answers).catch(() => undefined)}
-        actions={(
-          <>
-          {limited && <p role="alert" className="mt-6 text-[15px] text-destructive"><strong>{draftError ? 'O rascunho não foi salvo.' : 'A anamnese não foi enviada.'}</strong> Foram muitas tentativas seguidas. Suas respostas continuam nesta página: aguarde um minuto e tente de novo.</p>}
-          <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <Button type="button" variant="outline" className="w-full sm:w-auto" disabled={saveDraft.isPending || submit.isPending} onClick={save}>Salvar rascunho</Button>
-            <Button type="submit" className="w-full sm:w-auto" disabled={submit.isPending || saveDraft.isPending}>Enviar anamnese</Button>
-          </div>
-          </>
-        )}
+        place={place}
+        onPlace={setPlace}
+        autofill
+        resumed={place === start && !atStart}
+        onSubmit={(answers) => { send(answers).catch(() => undefined); }}
+        pending={submit.isPending}
+        submitLabel={submit.isPending ? 'Enviando…' : 'Enviar anamnese'}
+        notice={limited && <p role="alert" className="anamnesis-limited"><strong>{draftError ? 'O rascunho não foi salvo.' : 'A anamnese não foi enviada.'}</strong> Foram muitas tentativas seguidas. Suas respostas continuam nesta página: aguarde um minuto e tente de novo.</p>}
+        extra={<Button type="button" variant="ghost" disabled={saveDraft.isPending || submit.isPending} onClick={save}>Salvar rascunho</Button>}
       />}
       {consent && <SavingStatus status={saving} onShowNotice={() => consentBox.current?.focus()} />}
+    </section>
+  );
+}
+
+function Sent({ branding }: { branding: FormBranding }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { heading.current?.focus(); window.scrollTo?.(0, 0); }, []);
+  return (
+    <section className="anamnesis-card">
+      <PublicIdentity branding={branding} />
+      <div className="anamnesis-sent">
+        <span aria-hidden="true"><Check /></span>
+        <h1 ref={heading} tabIndex={-1}>Anamnese enviada. Obrigado!</h1>
+        <p>Suas respostas já estão com a equipe de {branding.clinicName} e ajudam a preparar o seu atendimento.</p>
+        <p>Lembrou de algo ou quer corrigir uma resposta? Fale com a clínica. Pode fechar esta página.</p>
+      </div>
     </section>
   );
 }
@@ -139,11 +161,4 @@ function SavingStatus({ status, onShowNotice }: { status: DraftStatus; onShowNot
       )}
     </div>
   );
-}
-
-function PublicIdentity({ branding }: { branding: { clinicName: string; professionalName: string | null; professionalRegistration: string | null } }) {
-  return <header className="public-clinic-identity">
-    <div className="public-clinic-mark" aria-hidden="true">{branding.clinicName.slice(0, 1).toUpperCase()}</div>
-    <div><strong>{branding.clinicName}</strong><span>{branding.professionalName ?? 'Equipe responsável pelo atendimento'}{branding.professionalRegistration ? ` · ${branding.professionalRegistration}` : ''}</span></div>
-  </header>;
 }
