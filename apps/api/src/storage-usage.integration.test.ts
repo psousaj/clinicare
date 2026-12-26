@@ -72,13 +72,13 @@ integration('medição do storage por clínica', () => {
     await db.update(authUsers).set({ photoObjectKey: await put(31, { userId: first.actor.userId, kind: 'foto' }) }).where(eq(authUsers.id, first.actor.userId));
     await db.update(authUsers).set({ photoObjectKey: await put(37) }).where(eq(authUsers.id, second.actor.userId));
     await put(41);
-  }, 120_000);
+  });
 
   afterAll(async () => {
     for (const key of created) await storageModule.deleteObject(key);
     await removeSeededClinics(clinics);
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('o schema do drizzle é o do banco', async () => {
     const config = getTableConfig(clinicStorageUsage);
@@ -171,7 +171,8 @@ integration('medição do storage por clínica', () => {
     const previous = await usage(first.tenantId);
     // Um storage que aceita o pedido e não responde; o pedido e o cancelamento são os do SDK de verdade.
     let requests = 0;
-    const silent = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => { requests += 1; return new Promise<Response>(() => {}); } });
+    const held: Array<() => void> = [];
+    const silent = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => { requests += 1; return new Promise<Response>((resolve) => { held.push(() => resolve(new Response(null))); }); } });
     const client = new S3Client({ region: 'us-east-1', endpoint: `http://127.0.0.1:${silent.port}`, forcePathStyle: true, credentials: { accessKeyId: 'test', secretAccessKey: 'test' } });
     const send = spyOn(storageModule.storage!, 'send').mockImplementation(((command: never, options: never) => client.send(command, options)) as never);
     const warn = spyOn(logger, 'warn');
@@ -184,6 +185,8 @@ integration('medição do storage por clínica', () => {
       warn.mockRestore();
       send.mockRestore();
       client.destroy();
+      // No Bun 1.3 o `stop` espera o pedido em aberto: sem soltar a resposta presa, o teste nunca terminava.
+      for (const release of held) release();
       await silent.stop(true);
     }
     expect((await measureStorageUsage()).state).toBe('measured');

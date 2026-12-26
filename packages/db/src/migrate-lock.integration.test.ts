@@ -98,14 +98,14 @@ integration('migration sobre banco em uso', () => {
     try { await against(url, () => migrateDatabase()); } finally {
       if (originalFolder === undefined) delete process.env.MIGRATIONS_FOLDER; else process.env.MIGRATIONS_FOLDER = originalFolder;
     }
-  }, 60_000);
+  });
 
   afterAll(async () => {
     await server(async (client) => {
       for (const name of [...databases].reverse()) await client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     });
     if (workdir) await rm(workdir, { recursive: true, force: true });
-  }, 60_000);
+  });
 
   it('com a trava presa até o fim, a API não sobe e o banco fica como estava', async () => {
     const url = await copyOfBase('held');

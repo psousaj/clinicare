@@ -17,19 +17,27 @@ function sentWhen(sentAt: string) {
   const day = clinicToday(new Date(sentAt)), time = timeIn(sentAt, CLINIC_TIME_ZONE);
   return day === clinicToday() ? `às ${time}` : `em ${civil(day).slice(0, 5)}, às ${time}`;
 }
+/** O link vale 7 dias (ADR 0029). Depois disso ele para de funcionar sozinho, e não dá para dizer que foi o telefone. */
+const LINK_LIFETIME_MS = 7 * 86_400_000;
+/** O que o paciente recebeu parou de funcionar. Se o único envio falhou, ele não recebeu link nenhum. */
+export const linkCancelled = (delivery: ContractDelivery | null | undefined) => !!delivery?.linkRevoked && (delivery.status !== 'failed' || !!delivery.sentAt);
 /** `Enviado pelo WhatsApp às 10:29`; de outro dia, com a data. `null` se nunca foi enviado. */
 export function deliveryText(delivery: ContractDelivery | null | undefined): string | null {
   if (!delivery) return null;
   const { status, sentAt } = delivery;
+  if (status === 'failed') return !sentAt ? 'Não foi enviado pelo WhatsApp'
+    : `O último envio pelo WhatsApp falhou; o anterior saiu ${sentWhen(sentAt)}${linkCancelled(delivery) ? ', e o link dele não funciona mais. Envie de novo.' : ''}`;
+  if (linkCancelled(delivery)) return sentAt && Date.now() - Date.parse(sentAt) < LINK_LIFETIME_MS
+    ? 'O telefone mudou e o link antigo foi cancelado. Envie de novo.'
+    : 'O link enviado não funciona mais. Envie de novo.';
   if (status === 'sent') return `Enviado pelo WhatsApp${sentAt ? ` ${sentWhen(sentAt)}` : ''}`;
-  if (status === 'unconfirmed') return 'Envio sem confirmação. Confira no celular da clínica.';
-  return sentAt ? `O último envio pelo WhatsApp falhou; o anterior saiu ${sentWhen(sentAt)}` : 'Não foi enviado pelo WhatsApp';
+  return 'Envio sem confirmação. Confira no celular da clínica.';
 }
-/** Classe de cor da frase acima: falha em vermelho, dúvida em âmbar. */
+/** Classe de cor da frase acima: falha em vermelho; dúvida ou link cancelado em âmbar. */
 export const deliveryColor = (delivery: ContractDelivery | null | undefined) =>
-  delivery?.status === 'failed' ? 'text-destructive' : delivery?.status === 'unconfirmed' ? 'text-warning-ink' : 'text-foreground/75';
-/** O paciente tem, ou pode ter, um link nas mãos: enviar outra vez deixa de ser a ação em destaque. */
-export const mayHaveArrived = (delivery: ContractDelivery | null | undefined) => delivery?.status === 'sent' || delivery?.status === 'unconfirmed';
+  delivery?.status === 'failed' ? 'text-destructive' : delivery?.status === 'unconfirmed' || linkCancelled(delivery) ? 'text-warning-ink' : 'text-foreground/75';
+/** O paciente tem, ou pode ter, um link que funciona nas mãos: enviar outra vez deixa de ser a ação em destaque. */
+export const mayHaveArrived = (delivery: ContractDelivery | null | undefined) => !linkCancelled(delivery) && (delivery?.status === 'sent' || delivery?.status === 'unconfirmed');
 
 /** Sem o número da clínica nada saiu: a mensagem segue pelo WhatsApp da própria pessoa. O que dizer antes disso. */
 const OPEN_INSTEAD: Record<string, string> = {

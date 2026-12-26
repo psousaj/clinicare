@@ -22,7 +22,7 @@ integration('chaves do storage no banco', () => {
   beforeAll(async () => {
     assertSafeIntegrationDatabase();
     await migrateDatabase();
-  }, 120_000);
+  });
   afterAll(async () => { await closeDatabase(); });
 
   it('aceita todo tipo de chave nova e a antiga', async () => {

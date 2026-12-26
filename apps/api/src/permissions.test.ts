@@ -39,6 +39,8 @@ describe('matriz de permissões', () => {
       'POST /api/anamneses', 'PATCH /api/anamneses/:id', 'POST /api/anamneses/:id/versions',
     ]);
     expect(ROUTE_PERMISSIONS['PUT /api/procedures/:id/anamneses']).toBe('catalog.write');
+    // O histórico do formulário é de quem pode escrevê-lo.
+    expect(ROUTE_PERMISSIONS['GET /api/anamneses/:id/history']).toBe('anamnesis.write');
   });
 
   it('perfil profissional e assinatura padrão são de quem atende', () => {

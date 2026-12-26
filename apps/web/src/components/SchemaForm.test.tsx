@@ -94,3 +94,37 @@ describe('SchemaForm boolean fields', () => {
     expect(labels).toEqual(['Terceiro', 'Primeiro', 'Segundo']);
   });
 });
+
+describe('múltipla escolha com "Nenhum destes"', () => {
+  afterEach(cleanup);
+  const schema = { type: 'object', properties: { condicoes: { type: 'array', 'x-kind': 'multi', uniqueItems: true, title: 'Marque o que você tem', items: { type: 'string', enum: ['Diabetes', 'Asma', 'Nenhum destes'] } } } };
+  const checked = () => screen.getAllByRole('checkbox', { checked: true }).map((input) => (input as HTMLInputElement).value);
+  function open(value?: Record<string, unknown>) {
+    const changes: Record<string, unknown>[] = [];
+    render(<SchemaForm schema={schema} value={value} onChange={(next) => changes.push(next)} />);
+    return { changes, user: userEvent.setup() };
+  }
+
+  it('marcar uma tira a outra, pelo mouse ou pelo teclado, e avisa o leitor de tela', async () => {
+    const { changes, user } = open();
+    await user.click(screen.getByRole('checkbox', { name: 'Diabetes' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Asma' }));
+    expect(screen.queryByText(/desmarcada/)).not.toBeInTheDocument();
+    screen.getByRole('checkbox', { name: 'Nenhum destes' }).focus();
+    await user.keyboard(' ');
+    expect(checked()).toEqual(['Nenhum destes']);
+    expect(screen.getByRole('checkbox', { name: 'Nenhum destes' })).toHaveFocus();
+    expect(screen.getByText('As outras opções foram desmarcadas.')).toHaveAttribute('aria-live', 'polite');
+    await user.click(screen.getByRole('checkbox', { name: 'Asma' }));
+    expect(changes.at(-1)).toEqual({ condicoes: ['Asma'] });
+    expect(screen.getByText('“Nenhum destes” foi desmarcada.')).toBeInTheDocument();
+  });
+
+  it('resposta antiga com as duas fica como está até a pessoa mexer', async () => {
+    const { changes, user } = open({ condicoes: ['Diabetes', 'Nenhum destes'] });
+    expect(checked()).toEqual(['Diabetes', 'Nenhum destes']);
+    expect(changes).toEqual([]);
+    await user.click(screen.getByRole('checkbox', { name: 'Asma' }));
+    expect(changes.at(-1)).toEqual({ condicoes: ['Diabetes', 'Asma'] });
+  });
+});

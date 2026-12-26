@@ -119,7 +119,7 @@ integration('encerramento de clínica', () => {
     level = await seedClinicLevel(clinic.tenantId, professionalId, adminIds[0]!, seeded, 'alfa');
     const other = await seedFull(neighbor.tenantId, neighborPatientId, neighbor.actor.userId, 'forasteiro');
     await seedClinicLevel(neighbor.tenantId, neighbor.actor.userId, adminIds[0]!, other, 'forasteiro');
-  }, 120_000);
+  });
 
   afterAll(async () => {
     const ids = [clinic?.tenantId, neighbor?.tenantId, ...extraTenants].filter((id): id is string => !!id);

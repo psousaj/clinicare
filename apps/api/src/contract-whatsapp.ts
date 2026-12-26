@@ -8,7 +8,7 @@
  * O código pedido na página acompanha o telefone para onde o link vai (`signature-phone.ts`).
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import { contractLinks, fillMessageTemplate, normalizeWhatsappPhone } from '@clinicare/config/whatsapp';
 import {
   appliedDocuments, buildPatientAad, decryptValue, followupContracts, followups, getDatabase, patients, signatureParticipants,
@@ -21,7 +21,7 @@ import { isUuid } from './patients';
 import { createRateLimiter } from './public-rate-limit';
 import { readSession, readWhatsapp, recordSession, SEND_BUSY, trySend, UNCONFIRMED_ERRORS, WHATSAPP_FEATURE, whatsappToken, withSendTurn } from './whatsapp';
 import { findRecipient, wuzapiConfig, WuzapiError } from './wuzapi';
-import { alignPhoneCode, codeMatches, phoneChanged, signingStarted } from './signature-phone';
+import { alignPhoneCode, codeMatches, signingStarted } from './signature-phone';
 
 export const SIGNATURE_FEATURE = 'contracts.patient_signatures' as const;
 /** Sem o recurso da oferta, a página de assinatura recusa a confirmação: o link não serviria. */
@@ -92,12 +92,27 @@ const automatic: SQL[] = [
     and other.followup_id = ${followupContracts.followupId} and other.status in ('generating', 'failed'))`,
 ];
 
+/**
+ * O link do envio de há pouco ainda abre? Corrigir o telefone o revoga, e aí enviar de novo não é clique repetido. O
+ * link gerado depois do envio ("Copiar link") não conta.
+ */
+async function sentLinkAlive(executor: Executor, tenantId: string, participantId: string, sendEnded: Date) {
+  const [token] = await executor.select({ id: signatureTokens.id }).from(signatureTokens).where(and(
+    eq(signatureTokens.tenantId, tenantId), eq(signatureTokens.participantId, participantId), isNull(signatureTokens.revokedAt),
+    gt(signatureTokens.expiresAt, new Date()), lte(signatureTokens.createdAt, sendEnded),
+  )).limit(1);
+  return !!token;
+}
+
 const phoneOf = (tenantId: string, patient: typeof patients.$inferSelect) => patient.phoneCiphertext
   ? normalizeWhatsappPhone(decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce!, keyVersion: patient.phoneKeyVersion! }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion!)))
   : null;
 
 type Pending = Awaited<ReturnType<typeof pendingContracts>>[number];
-/** O telefone mudou e o código antigo já foi usado: trocar mexeria no que ficou registrado. */
+/**
+ * Telefone trocado antes da 2.6 com a assinatura já começada. A rodada não mexe sozinha no que o paciente começou; o
+ * botão e o "Copiar link" sim.
+ */
 const stuck = (contract: Pending, phone: string) => contract.started && !codeMatches(contract.identity, phone);
 
 /** Os acompanhamentos com contrato a enviar sozinho, um por mensagem. Sem telefone utilizável ficam de fora. */
@@ -144,9 +159,7 @@ export async function claimContracts(tenantId: string, { followupId, contractId,
       ...(contractId ? [eq(followupContracts.id, contractId)] : automatic));
     // O telefone mudou depois da consulta: a próxima tentativa consulta o novo.
     if (!pending.length || phoneOf(tenantId, pending[0]!.patient) !== phone) return null;
-    // Abriram com o código antigo enquanto o número era consultado.
-    if (contractId && stuck(pending[0]!, phone)) throw phoneChanged();
-    const sendable = pending.filter((contract) => !stuck(contract, phone));
+    const sendable = contractId ? pending : pending.filter((contract) => !stuck(contract, phone));
     if (!sendable.length) return null;
     const state = recipient ? { status: 'sending', errorCode: null } : { status: 'failed', errorCode: 'no_whatsapp' };
     const insert = tx.insert(whatsappContractDeliveries)
@@ -187,8 +200,15 @@ export type ContractMessage = NonNullable<Awaited<ReturnType<typeof claimContrac
 export async function finishContracts(tenantId: string, message: ContractMessage, result: Awaited<ReturnType<typeof trySend>>, now: Date) {
   const database = getDatabase();
   if (!result.sent && result.definite) {
-    await database.update(signatureTokens).set({ revokedAt: new Date() })
-      .where(and(eq(signatureTokens.tenantId, tenantId), inArray(signatureTokens.tokenHash, message.tokenHashes), isNull(signatureTokens.revokedAt)));
+    const revoked = await database.update(signatureTokens).set({ revokedAt: new Date() })
+      .where(and(eq(signatureTokens.tenantId, tenantId), inArray(signatureTokens.tokenHash, message.tokenHashes), isNull(signatureTokens.revokedAt)))
+      .returning({ id: signatureTokens.id });
+    // O telefone foi corrigido durante o envio: nada saiu, e o número novo ainda não foi tentado.
+    if (!revoked.length) {
+      await database.delete(whatsappContractDeliveries).where(and(eq(whatsappContractDeliveries.tenantId, tenantId),
+        inArray(whatsappContractDeliveries.followupContractId, message.contractIds), isNull(whatsappContractDeliveries.sentAt)));
+      return;
+    }
   }
   await database.update(whatsappContractDeliveries)
     .set({ status: result.sent ? 'sent' : 'failed', errorCode: result.sent ? null : result.errorCode, updatedAt: now, ...(result.sent ? { sentAt: now } : {}) })
@@ -214,14 +234,15 @@ export async function sendContractByWhatsapp(tenantId: string, contractId: strin
     const [previous] = await database.select().from(whatsappContractDeliveries)
       .where(and(eq(whatsappContractDeliveries.tenantId, tenantId), eq(whatsappContractDeliveries.followupContractId, contractId)));
     const phone = phoneOf(tenantId, pending.patient);
-    // Com o telefone corrigido, o envio de há pouco foi para o número antigo: não é clique repetido.
+    // Com o telefone corrigido, o envio de há pouco foi para o número antigo: não é clique repetido. O código diferente
+    // cobre a troca de antes da 2.6, que não revogava o link.
     const samePhone = !phone || codeMatches(pending.identity, phone);
-    if (previous && samePhone && Math.abs(Date.now() - previous.updatedAt.getTime()) < REPEAT_GUARD_MS) {
+    if (previous && samePhone && Math.abs(Date.now() - previous.updatedAt.getTime()) < REPEAT_GUARD_MS
+      && await sentLinkAlive(database, tenantId, pending.participantId, previous.updatedAt)) {
       if (previous.status === 'sent') return { status: 'sent' as const, sentAt: previous.sentAt! };
       if (previous.status === 'failed' && UNCONFIRMED_ERRORS.includes(previous.errorCode ?? '')) throw unconfirmed();
     }
     if (!phone) throw failure('O paciente não tem um telefone que receba WhatsApp. Confira o cadastro.', 409, 'PATIENT_PHONE_MISSING');
-    if (stuck(pending, phone)) throw phoneChanged();
     const row = await readWhatsapp(tenantId);
     if (!row) throw notConnected();
     // Só conta o que vai falar com o WhatsApp: clique repetido e pedido impedido não gastam o limite.

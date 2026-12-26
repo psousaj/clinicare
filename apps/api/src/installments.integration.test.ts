@@ -103,7 +103,7 @@ integration('A receber com vencimento, com PostgreSQL', () => {
     professional = await addIntegrationMember(app, main.tenantId, 'professional', 'Paula Profissional');
     const email = `installments-operator-${crypto.randomUUID()}@example.test`;
     adminId = (await db().insert(platformAdmins).values({ name: 'Operador', email, passwordHash: 'not-a-login' }).returning({ id: platformAdmins.id }))[0]!.id;
-  }, 120_000);
+  });
 
   afterAll(async () => {
     if (tenantIds.length) {
@@ -114,7 +114,7 @@ integration('A receber com vencimento, com PostgreSQL', () => {
     }
     await db().delete(platformAdmins).where(eq(platformAdmins.id, adminId));
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('três parcelas e um pagamento de uma e meia; excluir o pagamento reabre as certas', async () => {
     const patient = await newPatient(main, 'Ana Três Vezes');

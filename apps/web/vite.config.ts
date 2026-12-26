@@ -15,7 +15,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [tanstackRouter({ target: 'react', autoCodeSplitting: true }), react(), tailwindcss()],
     resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
-    test: { root: import.meta.dirname, environment: 'jsdom', setupFiles: './src/test-setup.ts', include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], exclude: ['../../apps/api/**', '../../packages/**', '**/node_modules/**', '**/dist/**'], testTimeout: 30_000 },
+    // Os testes simulam um navegador na clínica: a agenda desenha no fuso do aparelho, e o CI roda em UTC.
+    test: { root: import.meta.dirname, environment: 'jsdom', env: { TZ: 'America/Fortaleza' }, setupFiles: './src/test-setup.ts', include: ['src/**/*.test.ts', 'src/**/*.test.tsx'], exclude: ['../../apps/api/**', '../../packages/**', '**/node_modules/**', '**/dist/**'], testTimeout: 30_000 },
     server: {
       port: webPort,
       strictPort: true,

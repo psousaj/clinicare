@@ -10,10 +10,14 @@ integration('clinic administrator account self-service with PostgreSQL', () => {
   const tenantIds: string[] = [];
   const verificationIdentifiers: string[] = [];
   const originalBetterAuthSecret = process.env.BETTER_AUTH_SECRET;
+  const originalResend = { key: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM };
 
   beforeAll(async () => {
     assertSafeIntegrationDatabase();
     process.env.BETTER_AUTH_SECRET ??= 'clinicare-account-self-service-integration-secret';
+    // O envio é interceptado no `fetch`, mas sem configuração de e-mail a API responde 503 antes de chegar nele.
+    process.env.RESEND_API_KEY = 're_test_only';
+    process.env.EMAIL_FROM = 'Clínicare <nao-responda@example.test>';
     await migrateDatabase();
     await connectPostgresDatabase();
   });
@@ -26,6 +30,10 @@ integration('clinic administrator account self-service with PostgreSQL', () => {
     await closeDatabase();
     if (originalBetterAuthSecret === undefined) delete process.env.BETTER_AUTH_SECRET;
     else process.env.BETTER_AUTH_SECRET = originalBetterAuthSecret;
+    for (const [name, value] of [['RESEND_API_KEY', originalResend.key], ['EMAIL_FROM', originalResend.from]] as const) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   });
 
   async function signIn(email: string, password: string) {
@@ -126,6 +134,8 @@ integration('clinic administrator account self-service with PostgreSQL', () => {
       const failedDelivery = await emailChangeRequest();
       expect(failedDelivery.status).toBe(503);
       expect(await failedDelivery.json()).toMatchObject({ code: 'EMAIL_DELIVERY_FAILED' });
+      // A falha vem do provedor simulado, não da falta de configuração.
+      expect(changeEmailMessages).toHaveLength(1);
       expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, normalizedEmail))).toHaveLength(0);
       expect(await getDatabase().select().from(authUsers).where(eq(authUsers.email, originalEmail))).toHaveLength(1);
       changedEmail = await emailChangeRequest();

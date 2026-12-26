@@ -1,6 +1,6 @@
 {
   "name": "@clinicare/admin",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,7 @@
     "manage": "bun server/manage.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test server src",
-    "test:integration": "DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to run PostgreSQL integration tests} bun test --max-concurrency=1 server/admin.integration.test.ts"
+    "test:integration": "DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to run PostgreSQL integration tests} bun test --max-concurrency=1 --timeout 60000 server/admin.integration.test.ts"
   },
   "dependencies": {
     "@clinicare/api": "workspace:*",

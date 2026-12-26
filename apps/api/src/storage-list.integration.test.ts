@@ -31,14 +31,14 @@ integration('listagem do storage', () => {
     await migrateDatabase();
     operator = await newOperator();
     clinic = await closedClinic('lista', operator, { export: false });
-  }, 120_000);
+  });
 
   afterAll(async () => {
     for (const key of created) await storageModule.deleteObject(key);
     await removeSeededClinics([clinic.tenantId]);
     await getDatabase().delete(platformAdmins).where(eq(platformAdmins.id, operator.id));
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('toda coluna de chave do banco tem um tipo no mapa, e sem isso a listagem não roda', async () => {
     const columns = (await readClinicSchema()).objectKeyColumns.map(({ table, column }) => `${table}.${column}`);

@@ -124,7 +124,7 @@ integration('variáveis do contrato', () => {
     await getDatabase().insert(professionals).values({ tenantId: clinic.tenantId, userId: clinic.actor.userId, registrationType: 'CREFITO', registrationNumber: '12345', registrationState: 'CE' });
     operator = `integration-operador-${randomUUID()}@example.test`;
     await getDatabase().insert(platformAdmins).values({ name: 'Operação', email: operator, passwordHash: 'sem-login', active: true });
-  }, 60_000);
+  });
 
   afterAll(async () => {
     await removeSeededClinics([clinic?.tenantId, other?.tenantId].filter((id): id is string => !!id));

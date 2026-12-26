@@ -1,10 +1,12 @@
+import { isDeepStrictEqual } from 'node:util';
 import { and, desc, eq, inArray, sql, isNull } from 'drizzle-orm';
 import {
-  anamneses, anamnesisProcedures, anamnesisVersions, comboAnamneses, planVersionAnamneses, eventAnamneses, combos, comboItems, contracts, contractVersions, contractVersionPdfUploadIntents,
+  authUsers, clinicAuditLog, anamneses, anamnesisProcedures, anamnesisVersions, comboAnamneses, planVersionAnamneses, eventAnamneses, combos, comboItems, contracts, contractVersions, contractVersionPdfUploadIntents,
   eventContracts, eventItems, events, followups, patients,
   getDatabase, planVersionContracts, planVersionItems, planVersions, plans, procedureVersions, procedures,
 } from '@clinicare/db';
 import { anamnesisExtensionsError } from '@clinicare/config/anamnesis-alerts';
+import { recordClinicAudit } from './clinic-audit';
 import { uploadUrlForPdf, verifyPdfObject, newObjectKey } from './storage';
 
 const tenantUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -108,9 +110,90 @@ export async function updateProcedure(tenantId: string, procedureId: string, inp
 
 async function anamnesisResponse(tenantId: string, row: any, executor = getDatabase()) { const [vs, links] = await Promise.all([executor.select().from(anamnesisVersions).where(and(eq(anamnesisVersions.tenantId, tenantId), eq(anamnesisVersions.anamnesisId, row.id))).orderBy(anamnesisVersions.version), executor.select().from(anamnesisProcedures).where(and(eq(anamnesisProcedures.tenantId, tenantId), eq(anamnesisProcedures.anamnesisId, row.id)))]); return { ...id(row), description: row.description ?? null, procedureIds: links.map((x: any) => x.procedureId), versions: vs.map((v: any) => ({ ...id(v), schema: v.schema })) }; }
 export async function listAnamneses(tenantId: string) { const rows = await getDatabase().select().from(anamneses).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.active, true))).orderBy(desc(anamneses.createdAt)); return Promise.all(rows.map((r) => anamnesisResponse(tenantId, r))); }
-export async function createAnamnesis(tenantId: string, input: any) { if (!schemaOk(input.schema) || typeof input.title !== 'string' || input.title.trim().length < 2) throw new Error('Informe o nome e ao menos um campo válido.'); checkAnamnesisExtensions(input.schema); const db = getDatabase(); const anamnesisId = crypto.randomUUID(); const row = await db.transaction(async (tx) => { const [created] = await tx.insert(anamneses).values({ id: anamnesisId, tenantId, title: input.title.trim(), description: typeof input.description === 'string' && input.description.trim() ? input.description.trim() : null, validityMonths: input.validityMonths ?? 12, requiredByDefault: input.requiredByDefault !== false }).returning(); await tx.insert(anamnesisVersions).values({ tenantId, anamnesisId, version: 1, schema: input.schema }); if (input.procedureIds?.length) await tx.insert(anamnesisProcedures).values(input.procedureIds.map((procedureId: string) => ({ tenantId, anamnesisId, procedureId, required: true }))); return created; }); return anamnesisResponse(tenantId, row); }
-export async function updateAnamnesis(tenantId: string, anamnesisId: string, input: any) { const db = getDatabase(); const [row] = await db.update(anamneses).set({ ...(input.title !== undefined ? { title: input.title.trim() } : {}), ...(input.description !== undefined ? { description: typeof input.description === 'string' && input.description.trim() ? input.description.trim() : null } : {}), ...(input.validityMonths !== undefined ? { validityMonths: input.validityMonths } : {}), ...(input.active !== undefined ? { active: input.active } : {}), updatedAt: new Date() }).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, anamnesisId))).returning(); return row ? anamnesisResponse(tenantId, row) : null; }
-export async function addAnamnesisVersion(tenantId: string, anamnesisId: string, input: any) { const db = getDatabase(); return db.transaction(async (tx) => { await lockAnamnesis(tx, tenantId, anamnesisId); const [row] = await tx.select().from(anamneses).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, anamnesisId))); if (!row) return null; const stale = conflict(input.expectedVersion, row.currentVersion); if (stale) throw stale; const source = input.restoreVersion ? (await tx.select().from(anamnesisVersions).where(and(eq(anamnesisVersions.tenantId, tenantId), eq(anamnesisVersions.anamnesisId, anamnesisId), eq(anamnesisVersions.version, input.restoreVersion))))[0] : null; if (input.restoreVersion && !source) throw new Error('Versão não encontrada.'); const schema = source?.schema ?? input.schema; if (!schemaOk(schema)) throw new Error('Formulário inválido.'); if (!source) checkAnamnesisExtensions(schema); const version = row.currentVersion + 1; const [created] = await tx.insert(anamnesisVersions).values({ tenantId, anamnesisId, version, schema, origin: source ? 'restored' : 'edited', restoredFromVersion: source?.version ?? null }).returning(); await tx.update(anamneses).set({ currentVersion: version, updatedAt: new Date() }).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, anamnesisId))); return { ...id(created), schema: created.schema }; }); }
+/**
+ * O histórico do formulário fica na auditoria da clínica, gravado na transação da própria mudança. No detalhe vão só os
+ * campos que mudaram e o número da versão, nunca o texto das perguntas. Salvar sem mudar nada não registra.
+ */
+const ANAMNESIS_ACTIONS = {
+  'anamnesis.create': 'created', 'anamnesis.update': 'updated', 'anamnesis.version': 'version', 'anamnesis.restore': 'restored',
+  'anamnesis.deactivate': 'deactivated', 'anamnesis.reactivate': 'reactivated',
+} as const;
+type AnamnesisChange = 'title' | 'description' | 'validity' | 'questions';
+type AnamnesisDetail = { changes: AnamnesisChange[]; version: number | null };
+const recordAnamnesisAudit = (tx: Parameters<typeof recordClinicAudit>[0], tenantId: string, actorUserId: string, anamnesisId: string, action: keyof typeof ANAMNESIS_ACTIONS, changes: AnamnesisChange[] = [], version: number | null = null) =>
+  recordClinicAudit(tx, { tenantId, actorUserId, action, targetType: 'anamnesis', targetId: anamnesisId, detail: { changes, version } satisfies AnamnesisDetail });
+const descriptionOf = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null;
+
+export async function createAnamnesis(tenantId: string, input: any, actorUserId: string) {
+  if (!schemaOk(input.schema) || typeof input.title !== 'string' || input.title.trim().length < 2) throw new Error('Informe o nome e ao menos um campo válido.');
+  checkAnamnesisExtensions(input.schema);
+  const anamnesisId = crypto.randomUUID();
+  const row = await getDatabase().transaction(async (tx) => {
+    const [created] = await tx.insert(anamneses).values({ id: anamnesisId, tenantId, title: input.title.trim(), description: descriptionOf(input.description), validityMonths: input.validityMonths ?? 12, requiredByDefault: input.requiredByDefault !== false }).returning();
+    await tx.insert(anamnesisVersions).values({ tenantId, anamnesisId, version: 1, schema: input.schema });
+    if (input.procedureIds?.length) await tx.insert(anamnesisProcedures).values(input.procedureIds.map((procedureId: string) => ({ tenantId, anamnesisId, procedureId, required: true })));
+    await recordAnamnesisAudit(tx, tenantId, actorUserId, anamnesisId, 'anamnesis.create', [], 1);
+    return created;
+  });
+  return anamnesisResponse(tenantId, row);
+}
+
+export async function updateAnamnesis(tenantId: string, anamnesisId: string, input: any, actorUserId: string) {
+  const row = await getDatabase().transaction(async (tx) => {
+    const own = and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, anamnesisId));
+    await lockAnamnesis(tx, tenantId, anamnesisId);
+    const [before] = await tx.select().from(anamneses).where(own);
+    if (!before) return null;
+    const [after] = await tx.update(anamneses).set({ ...(input.title !== undefined ? { title: input.title.trim() } : {}), ...(input.description !== undefined ? { description: descriptionOf(input.description) } : {}), ...(input.validityMonths !== undefined ? { validityMonths: input.validityMonths } : {}), ...(input.active !== undefined ? { active: input.active } : {}), updatedAt: new Date() }).where(own).returning();
+    const changes = ([['title', 'title'], ['description', 'description'], ['validityMonths', 'validity']] as const)
+      .filter(([column]) => before[column] !== after![column]).map(([, change]) => change);
+    if (changes.length) await recordAnamnesisAudit(tx, tenantId, actorUserId, anamnesisId, 'anamnesis.update', changes);
+    if (before.active !== after!.active) await recordAnamnesisAudit(tx, tenantId, actorUserId, anamnesisId, after!.active ? 'anamnesis.reactivate' : 'anamnesis.deactivate');
+    return after!;
+  });
+  return row ? anamnesisResponse(tenantId, row) : null;
+}
+
+export async function addAnamnesisVersion(tenantId: string, anamnesisId: string, input: any, actorUserId: string) {
+  return getDatabase().transaction(async (tx) => {
+    await lockAnamnesis(tx, tenantId, anamnesisId);
+    const [row] = await tx.select().from(anamneses).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, anamnesisId)));
+    if (!row) return null;
+    const stale = conflict(input.expectedVersion, row.currentVersion); if (stale) throw stale;
+    const versionRow = async (version: number) => (await tx.select().from(anamnesisVersions).where(and(eq(anamnesisVersions.tenantId, tenantId), eq(anamnesisVersions.anamnesisId, anamnesisId), eq(anamnesisVersions.version, version))))[0];
+    const source = input.restoreVersion ? await versionRow(input.restoreVersion) : null;
+    if (input.restoreVersion && !source) throw new Error('Versão não encontrada.');
+    const schema = source?.schema ?? input.schema;
+    if (!schemaOk(schema)) throw new Error('Formulário inválido.');
+    if (!source) checkAnamnesisExtensions(schema);
+    const current = await versionRow(row.currentVersion);
+    const version = row.currentVersion + 1;
+    const [created] = await tx.insert(anamnesisVersions).values({ tenantId, anamnesisId, version, schema, origin: source ? 'restored' : 'edited', restoredFromVersion: source?.version ?? null }).returning();
+    await tx.update(anamneses).set({ currentVersion: version, updatedAt: new Date() }).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, anamnesisId)));
+    // A versão é criada mesmo igual à atual, como sempre foi; só não vira histórico.
+    if (!isDeepStrictEqual(current?.schema, schema)) await recordAnamnesisAudit(tx, tenantId, actorUserId, anamnesisId, source ? 'anamnesis.restore' : 'anamnesis.version', ['questions'], version);
+    return { ...id(created), schema: created.schema };
+  });
+}
+
+/** As 100 últimas mudanças do formulário, da mais nova para a mais antiga; `null` se ele não é desta clínica. */
+export async function anamnesisHistory(tenantId: string, anamnesisId: string) {
+  const db = getDatabase();
+  const [form] = tenantUuid.test(anamnesisId)
+    ? await db.select({ id: anamneses.id }).from(anamneses).where(and(eq(anamneses.tenantId, tenantId), eq(anamneses.id, anamnesisId)))
+    : [];
+  if (!form) return null;
+  const rows = await db.select({ id: clinicAuditLog.id, at: clinicAuditLog.createdAt, actor: authUsers.name, action: clinicAuditLog.action, detail: clinicAuditLog.detail })
+    .from(clinicAuditLog).leftJoin(authUsers, eq(authUsers.id, clinicAuditLog.actorUserId))
+    .where(and(eq(clinicAuditLog.tenantId, tenantId), eq(clinicAuditLog.targetType, 'anamnesis'), eq(clinicAuditLog.targetId, anamnesisId), inArray(clinicAuditLog.action, Object.keys(ANAMNESIS_ACTIONS))))
+    .orderBy(desc(clinicAuditLog.createdAt), desc(clinicAuditLog.id)).limit(100);
+  return {
+    entries: rows.map(({ id: entryId, at, actor, action, detail }) => {
+      const { changes, version } = detail as AnamnesisDetail;
+      return { id: entryId, at: at.toISOString(), actor, action: ANAMNESIS_ACTIONS[action as keyof typeof ANAMNESIS_ACTIONS], changes, version };
+    }),
+  };
+}
 
 async function comboAnamnesisIds(executor: any, tenantId: string, comboId: string) { return (await executor.select({ anamnesisId: comboAnamneses.anamnesisId }).from(comboAnamneses).where(and(eq(comboAnamneses.tenantId, tenantId), eq(comboAnamneses.comboId, comboId)))).map((row: any) => row.anamnesisId); }
 async function comboResponse(tenantId: string, row: any, executor = getDatabase()) { const items = await executor.select().from(comboItems).where(and(eq(comboItems.tenantId, tenantId), eq(comboItems.comboId, row.id))); const ps = await proceduresFor(executor, tenantId, items.map((x: any) => x.procedureId)); const anamnesisIds = await comboAnamnesisIds(executor, tenantId, row.id); return { ...id(row), anamnesisIds, items: items.map((item: any) => ({ ...id(item), procedureId: id(ps.find((p: any) => p.id === item.procedureId)!), sessions: item.sessions, sessionsOverride: item.sessions })) }; }

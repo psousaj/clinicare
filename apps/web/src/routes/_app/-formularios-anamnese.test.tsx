@@ -3,7 +3,7 @@ import { ANAMNESIS_TEMPLATES } from '@clinicare/config/anamnesis-templates';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderAt, stubSession, type Routes } from '@/test-session';
+import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -93,6 +93,75 @@ describe('editor com seções', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar alterações' }));
     expect(await screen.findByText(/se[çc][ãa]o/i, { selector: '[data-title], [data-sonner-toast] *' })).toBeInTheDocument();
     expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+  });
+});
+
+describe('"Nenhum destes" no editor', () => {
+  it('a dica acompanha a opção, só na múltipla escolha, e a prévia já se comporta assim', async () => {
+    const { user } = open('/formularios-anamnese/a1');
+    await screen.findByRole('region', { name: 'Seção Sua pele' });
+    await openField(user, 'Tipo de pele');
+    const option = screen.getByLabelText('Opção 3');
+    await user.clear(option);
+    await user.type(option, 'Nenhuma das anteriores{Tab}');
+    expect(screen.queryByText(/não marca as outras/)).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Tipo'), 'Múltipla escolha');
+    expect(screen.getByText('Quem marcar “Nenhuma das anteriores” não marca as outras.')).toBeVisible();
+    const preview = within(screen.getByRole('region', { name: 'Prévia do formulário' }));
+    await user.click(preview.getByRole('checkbox', { name: 'Seca' }));
+    await user.click(preview.getByRole('checkbox', { name: 'Nenhuma das anteriores' }));
+    expect(preview.getByRole('checkbox', { name: 'Seca' })).not.toBeChecked();
+  });
+});
+
+describe('histórico de alterações', () => {
+  const HISTORY = '/api/anamneses/a1/history';
+  const entry = (id: string, action: string, extra: Record<string, unknown> = {}) => ({ id, at: '2026-12-26T13:29:00.000Z', actor: 'Paula', action, changes: [], version: null, ...extra });
+  async function openHistory(history: () => unknown) {
+    const session = open('/formularios-anamnese/a1', { [`GET ${HISTORY}`]: history });
+    await session.user.click(await screen.findByRole('button', { name: 'Versões e histórico' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Versões e histórico · Anamnese facial' }));
+    expect(session.called('GET', HISTORY)).toHaveLength(0);
+    await session.user.click(dialog.getByRole('tab', { name: 'Histórico de alterações' }));
+    return { ...session, dialog };
+  }
+
+  it('diz quem, o quê e quando, na ordem que a API manda', async () => {
+    const { dialog } = await openHistory(() => ({ entries: [entry('h2', 'version', { changes: ['questions'], version: 3 }), entry('h1', 'deactivated', { actor: null })] }));
+    const rows = await dialog.findAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent(/^Paula mudou as perguntas \(versão 3\)26\/12\/2026 às \d{2}:29$/);
+    expect(rows[1]).toHaveTextContent(/^Alguém da equipe excluiu o formulário/);
+    expect(dialog.getByText('O que mudou antes desta versão do Clínicare não está na lista.')).toBeVisible();
+  });
+
+  it('com a criação na lista, não há nada faltando para avisar', async () => {
+    const { dialog } = await openHistory(() => ({ entries: [entry('h1', 'created', { version: 1 })] }));
+    expect(await dialog.findByRole('listitem')).toHaveTextContent('Paula criou o formulário');
+    expect(dialog.queryByText(/não está na lista/)).not.toBeInTheDocument();
+  });
+
+  it('vazio: explica que o que veio antes não aparece', async () => {
+    const { dialog } = await openHistory(() => ({ entries: [] }));
+    expect(await dialog.findByText('Nenhuma alteração registrada ainda')).toBeVisible();
+    expect(dialog.getByText(/O que mudou antes desta versão do Clínicare não está na lista/)).toBeVisible();
+  });
+
+  it('avisa enquanto carrega; se falhar, dá para tentar de novo', async () => {
+    let fail = true;
+    const { dialog, user } = await openHistory(() => fail ? reply(500, { error: 'Falha ao ler o histórico.' }) : { entries: [entry('h1', 'created')] });
+    expect(dialog.getByRole('status')).toHaveTextContent('Carregando o histórico…');
+    expect(await dialog.findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent('Falha ao ler o histórico.');
+    fail = false;
+    await user.click(dialog.getByRole('button', { name: 'Tentar novamente' }));
+    expect(await dialog.findByRole('listitem')).toHaveTextContent('Paula criou o formulário');
+  });
+
+  it('quem não edita formulários não tem o botão nem consulta o histórico', async () => {
+    const { called } = stubSession('reception', { 'GET /api/anamneses': () => [form] });
+    renderAt('/formularios-anamnese');
+    expect(await screen.findByText('Anamnese facial')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /histórico/i })).not.toBeInTheDocument();
+    expect(called('GET', HISTORY)).toHaveLength(0);
   });
 });
 

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { contractDeliveries } from './whatsapp';
 import { civilDateOf } from './civil-date';
@@ -250,6 +250,9 @@ async function describeFollowups(executor: any, tenantId: string, rows: any[], v
   const processRows = visibleContractRows.length ? await executor.select().from(signatureProcesses).where(and(eq(signatureProcesses.tenantId, tenantId), inArray(signatureProcesses.followupContractId, visibleContractRows.map((x: any) => x.id)))) : [];
   const participantRows = processRows.length ? await executor.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, tenantId), inArray(signatureParticipants.processId, processRows.map((x: any) => x.id)))) : [];
   const whatsappOf = await contractDeliveries(executor, tenantId, visibleContractRows.map((x: any) => x.id));
+  const awaited = participantRows.filter((x: any) => x.role === 'patient' && x.status === 'pending').map((x: any) => x.id);
+  const liveLinks = new Set<string>(awaited.length ? (await executor.select({ participantId: signatureTokens.participantId }).from(signatureTokens)
+    .where(and(eq(signatureTokens.tenantId, tenantId), inArray(signatureTokens.participantId, awaited), isNull(signatureTokens.revokedAt), gt(signatureTokens.expiresAt, new Date())))).map((x: any) => x.participantId) : []);
   const byFollowup = (list: any[]) => {
     const groups = new Map<string, any[]>();
     for (const item of list) groups.set(item.followupId, [...(groups.get(item.followupId) ?? []), item]);
@@ -260,7 +263,7 @@ async function describeFollowups(executor: any, tenantId: string, rows: any[], v
   return rows.map((row) => {
     const responseItems = itemsOf(row.id).map((item: any) => ({ ...idShape(item), procedureId: item.procedureId, procedureName: item.procedureName, priceCents: item.priceCents, sessionsTotal: item.sessionsTotal, sessionsPerformed: item.sessionsPerformed, comboId: item.comboId ?? null, comboName: item.comboName ?? null, packagePriceCents: item.packagePriceCents ?? null, cancelledAt: item.cancelledAt ?? null }));
     const responseAnamneses = anamnesesOf(row.id).map((form: any) => ({ id: form.id, title: form.titleSnapshot, required: form.required, schemaSnapshot: form.schemaSnapshot, answered: !!form.submittedAt, submittedAt: form.submittedAt, validUntil: form.validUntil }));
-    const responseContracts = contractsOf(row.id).map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, ...(contract.status === 'failed' ? { generationError: publicGenerationError(contract.generationError) } : {}), signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed', whatsapp: whatsappOf(contract.id) }; });
+    const responseContracts = contractsOf(row.id).map((contract: any) => { const process = processRows.find((p: any) => p.followupContractId === contract.id); const people = participantRows.filter((p: any) => p.processId === process?.id); const patient = people.find((p: any) => p.role === 'patient'); const professional = people.find((p: any) => p.role === 'professional'); const sent = whatsappOf(contract.id); return { id: contract.id, _id: contract.id, followupId: contract.followupId, contractId: contract.contractId, title: contract.titleSnapshot, version: contract.contractVersion, sourceObjectKey: contract.sourceObjectKey, required: contract.required, status: contract.status, ...(contract.status === 'failed' ? { generationError: publicGenerationError(contract.generationError) } : {}), signedAt: contract.patientSignedAt, patientSigned: patient?.status === 'signed', professionalSigned: professional?.status === 'signed', professionalPending: professional?.status !== 'signed', whatsapp: sent ? { ...sent, linkRevoked: patient?.status === 'pending' && process.status === 'pending' && !terminal(row.status) && !liveLinks.has(patient.id) } : null }; });
     const livePayments = paymentsOf(row.id).filter((payment: any) => !payment.deletedAt);
     // Parcelas e saldo repartido são de cobrança: só saem para quem tem `payments`.
     const money = () => {

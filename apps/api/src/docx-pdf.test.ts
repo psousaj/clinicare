@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'bun:test';
-import { readdir } from 'node:fs/promises';
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import PizZip from 'pizzip';
 import { createLibreOfficeConverter } from './docx-pdf';
 
@@ -26,6 +27,19 @@ async function jobDirs(): Promise<string[]> {
 const conversionIt = (name: string, test: () => Promise<void>) => it(name, test, 90_000);
 
 describe('LibreOffice DOCX to PDF conversion', () => {
+  // Pasta temporária só deste processo: outra suíte convertendo na mesma máquina não aparece na conferência de resíduos.
+  const originalTmpdir = process.env.TMPDIR;
+  let privateTmpdir: string;
+  beforeAll(async () => {
+    privateTmpdir = await mkdtemp(join(tmpdir(), 'clinicare-docx-test-'));
+    process.env.TMPDIR = privateTmpdir;
+  });
+  afterAll(async () => {
+    if (originalTmpdir === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = originalTmpdir;
+    await rm(privateTmpdir, { recursive: true, force: true });
+  });
+
   conversionIt('converts a real DOCX to a byte-valid PDF', async () => {
     const pdf = await createLibreOfficeConverter().convertDocxToPdf(minimalDocx('Contrato de teste'));
     expect(new TextDecoder().decode(pdf.subarray(0, 5))).toBe('%PDF-');

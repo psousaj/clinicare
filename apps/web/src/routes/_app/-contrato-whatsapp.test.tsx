@@ -76,6 +76,15 @@ describe('situação do envio', () => {
     [{ status: 'failed' as const, sentAt: SENT_AT }, 'O último envio pelo WhatsApp falhou; o anterior saiu às 10:29'],
     [{ status: 'unconfirmed' as const, sentAt: null }, 'Envio sem confirmação. Confira no celular da clínica.'],
     [{ status: 'unconfirmed' as const, sentAt: SENT_AT }, 'Envio sem confirmação. Confira no celular da clínica.'],
+    [{ status: 'sent' as const, sentAt: SENT_AT, linkRevoked: false }, 'Enviado pelo WhatsApp às 10:29'],
+    [{ status: 'sent' as const, sentAt: SENT_AT, linkRevoked: true }, 'O telefone mudou e o link antigo foi cancelado. Envie de novo.'],
+    [{ status: 'unconfirmed' as const, sentAt: SENT_AT, linkRevoked: true }, 'O telefone mudou e o link antigo foi cancelado. Envie de novo.'],
+    // Passado o prazo do link, pode ter sido só isso.
+    [{ status: 'sent' as const, sentAt: '2026-12-19T13:29:00.000Z', linkRevoked: true }, 'O link enviado não funciona mais. Envie de novo.'],
+    [{ status: 'unconfirmed' as const, sentAt: null, linkRevoked: true }, 'O link enviado não funciona mais. Envie de novo.'],
+    [{ status: 'failed' as const, sentAt: null, linkRevoked: true }, 'Não foi enviado pelo WhatsApp'],
+    [{ status: 'failed' as const, sentAt: SENT_AT, linkRevoked: false }, 'O último envio pelo WhatsApp falhou; o anterior saiu às 10:29'],
+    [{ status: 'failed' as const, sentAt: '2026-12-24T13:29:00.000Z', linkRevoked: true }, 'O último envio pelo WhatsApp falhou; o anterior saiu em 24/12, às 10:29, e o link dele não funciona mais. Envie de novo.'],
   ])('%j', (delivery, text) => { expect(deliveryText(delivery)).toBe(text); });
 });
 
@@ -106,6 +115,19 @@ describe('contrato no acompanhamento', () => {
     await waitFor(() => expect(called('POST', SEND)).toHaveLength(1));
   });
 
+  it('telefone mudou: diz que o link foi cancelado, e enviar de novo é a ação em destaque', async () => {
+    const { called, user } = card({}, { delivery: { status: 'sent', sentAt: SENT_AT, linkRevoked: true } });
+    expect(await screen.findByText('O telefone mudou e o link antigo foi cancelado. Envie de novo.')).toBeVisible();
+    expect(screen.queryByText(/Enviado pelo WhatsApp/)).not.toBeInTheDocument();
+    const again = await sendButton('Enviar de novo: Contrato de botox');
+    expect(again).toHaveAttribute('data-variant', 'default');
+    await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox' }));
+    expect(await screen.findByRole('menuitem', { name: 'Copiar link' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(again);
+    await waitFor(() => expect(called('POST', SEND)).toHaveLength(1));
+  });
+
   it('sem confirmação: pede para conferir, e enviar de novo fica à mão sem ser o destaque', async () => {
     const { called, user } = card({}, { delivery: { status: 'unconfirmed', sentAt: null } });
     expect(await screen.findByText('Envio sem confirmação. Confira no celular da clínica.')).toBeVisible();
@@ -119,25 +141,20 @@ describe('contrato no acompanhamento', () => {
     await waitFor(() => expect(called('POST', SEND)).toHaveLength(1));
   });
 
-  describe('CONTRACT_PHONE_CHANGED: mostra o motivo que a API manda', () => {
-    const error = 'O telefone do paciente mudou depois que o documento foi aberto para assinar. Gere o documento de novo antes de enviar.';
-    const changed = () => reply(409, { error, code: 'CONTRACT_PHONE_CHANGED' });
+  it('falhou e o link anterior foi cancelado: diz as duas coisas, e copiar não avisa de um link que já não vale', async () => {
+    const { user } = card({}, { delivery: { status: 'failed', sentAt: SENT_AT, linkRevoked: true } });
+    expect(await screen.findByText('O último envio pelo WhatsApp falhou; o anterior saiu às 10:29, e o link dele não funciona mais. Envie de novo.')).toBeVisible();
+    expect(await sendButton('Enviar de novo: Contrato de botox')).toHaveAttribute('data-variant', 'default');
+    await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox' }));
+    expect(await screen.findByRole('menuitem', { name: 'Copiar link' })).toBeVisible();
+    expect(screen.queryByText('O link já enviado deixa de valer')).not.toBeInTheDocument();
+  });
 
-    it('ao enviar pela clínica', async () => {
-      const { called, user } = card({ [`POST ${SEND}`]: changed });
-      await user.click(await sendButton());
-      expect(await screen.findByRole('alert')).toHaveTextContent(error);
-      expect(screen.queryByRole('button', { name: 'Enviar pelo meu WhatsApp' })).not.toBeInTheDocument();
-      expect(called('POST', REFRESH)).toHaveLength(0);
-    });
-
-    it('ao seguir pelo WhatsApp da pessoa, fechando a aba', async () => {
-      const { user } = card({ [`POST ${SEND}`]: () => reply(409, { error: 'x', code: 'WHATSAPP_NOT_CONNECTED' }), [`POST ${REFRESH}`]: changed });
-      await user.click(await sendButton());
-      expect(await screen.findByRole('alert')).toHaveTextContent(error);
-      expect(tab.close).toHaveBeenCalled();
-      expect(tab.location.replace).not.toHaveBeenCalled();
-    });
+  it('falhou, mas o link anterior ainda vale: copiar avisa que ele deixa de valer', async () => {
+    const { user } = card({}, { delivery: { status: 'failed', sentAt: SENT_AT, linkRevoked: false } });
+    await sendButton();
+    await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox' }));
+    expect(await screen.findByRole('menuitem', { name: /Copiar link.*O link já enviado deixa de valer/ })).toBeVisible();
   });
 
   it('falhou: diz que não foi enviado; depois de assinado, o envio não aparece mais', async () => {
@@ -259,6 +276,17 @@ describe('Documentos', () => {
     expect(screen.getByRole('button', { name: 'Enviar de novo: Contrato de botox' })).toBeEnabled();
   });
 
+  it('link cancelado aparece na fila, com o envio em destaque, até sair um novo', async () => {
+    let delivery: unknown = { status: 'sent', sentAt: SENT_AT, linkRevoked: true };
+    const { user } = open({ 'GET /api/followups': () => [followup(delivery)], [`POST ${SEND}`]: () => { delivery = { status: 'sent', sentAt: SENT_AT, linkRevoked: false }; return delivery; } });
+    expect(await screen.findByText('O telefone mudou e o link antigo foi cancelado. Envie de novo.')).toBeVisible();
+    const again = await sendButton('Enviar de novo: Contrato de botox');
+    expect(again).toHaveAttribute('data-variant', 'default');
+    await user.click(again);
+    expect(await screen.findByText('Enviado pelo WhatsApp às 10:29')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Enviar de novo: Contrato de botox' })).toHaveAttribute('data-variant', 'outline');
+  });
+
   it('guarda no menu copiar o link e reprocessar, com o motivo do bloqueio', async () => {
     const { called, user } = open();
     await sendButton();
@@ -270,15 +298,10 @@ describe('Documentos', () => {
     expect(called('POST', SEND)).toHaveLength(0);
   });
 
-  it('envio sem confirmação aparece na fila, e copiar o link mostra o motivo do telefone que mudou', async () => {
-    const error = 'O telefone do paciente mudou depois que o documento foi aberto para assinar. Gere o documento de novo antes de enviar.';
-    const { user } = open({ 'GET /api/followups': () => [followup({ status: 'unconfirmed', sentAt: null })], [`POST ${REFRESH}`]: () => reply(409, { error, code: 'CONTRACT_PHONE_CHANGED' }) });
+  it('envio sem confirmação aparece na fila', async () => {
+    open({ 'GET /api/followups': () => [followup({ status: 'unconfirmed', sentAt: null })] });
     expect(await screen.findByText('Envio sem confirmação. Confira no celular da clínica.')).toBeVisible();
     await sendButton('Enviar de novo: Contrato de botox');
-    await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox, de Marina Alves' }));
-    await user.click(await screen.findByRole('menuitem', { name: /Copiar link/ }));
-    expect(await screen.findByText(error)).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Link de assinatura' })).not.toBeInTheDocument();
   });
 
   it('a recepção não abre Documentos nem lê a fila', async () => {

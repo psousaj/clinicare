@@ -31,3 +31,11 @@ Criar o formulário ou uma versão confere essas extensões (seção existente, 
 - Pergunta já salva mantém a chave quando o enunciado muda (só a nova tira a chave do enunciado): renomeada, continua sendo "a mesma".
 - Quando a resposta já não está entre as opções da versão atual (texto de opção corrigido, opção retirada, tipo trocado, escala encurtada), vale para ela o alerta da versão respondida: corrigir "Gravida" para "Grávida" nunca esconde um alerta. Desmarcar o alerta tira o sinal só de quem respondeu uma opção que continua.
 - A aplicação 2.4 ignora as extensões; os formulários continuam funcionando nela, mas o link público dela entregaria o `x-alert`.
+
+## Emenda — 2026-12-26 (histórico de mudanças do formulário, versão 2.6)
+
+As versões mostram as perguntas, mas não quem mudou o nome ou a validade, nem quem desativou. Criar, editar, gerar versão, restaurar, desativar e reativar passam a ser gravados em `clinic_audit_log` (alvo `anamnesis`), na mesma transação da mudança, com o usuário da sessão como autor. As ações são `anamnesis.create`, `.update`, `.version`, `.restore`, `.deactivate` e `.reactivate`; restaurar é o pedido de versão com `restoreVersion`.
+
+O detalhe leva só os campos que mudaram (`title`, `description`, `validity`, `questions`) e o número da versão, nunca o texto das perguntas. Salvar sem mudar nada não registra: pedir uma versão igual à atual ainda a cria, como antes, mas fica fora do histórico.
+
+`GET /api/anamneses/:id/history` devolve as 100 mudanças mais novas e exige `anamnesis.write` (administrador e profissional). Como é só leitura, não exige o recurso do plano. Sem migration: o que mudou antes da 2.6 não tem registro. A exportação da clínica leva essas linhas como as demais da auditoria.

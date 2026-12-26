@@ -51,12 +51,12 @@ integration('apagar uma clínica: o que não apaga', () => {
     await migrateDatabase();
     operator = await newOperator();
     neighbor = await clinicOf('vizinha');
-  }, 120_000);
+  });
 
   afterAll(async () => {
     await removeSeededClinics(tenantIds);
     await getDatabase().delete(platformAdmins).where(eq(platformAdmins.id, operator.id));
-  }, 60_000);
+  });
 
   it('sem encerramento em aberto', async () => {
     const clinic = await clinicOf('reaberta');
@@ -276,7 +276,7 @@ integration('apagar uma clínica: o que apaga', () => {
     operator = await newOperator();
     tenantIds.length = 0;
     neighbor = await clinicOf('vizinha-de-quem-apaga');
-  }, 120_000);
+  });
 
   afterAll(async () => {
     const slugs = sql`delete from clinic_site_slugs where tenant_id is null`;
@@ -284,7 +284,7 @@ integration('apagar uma clínica: o que apaga', () => {
     await removeSeededClinics(tenantIds);
     await getDatabase().delete(platformAdmins).where(eq(platformAdmins.id, operator.id));
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('leva todas as linhas e todos os arquivos dela, e não muda nada da vizinha', async () => {
     const db = getDatabase();

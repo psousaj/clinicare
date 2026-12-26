@@ -5,8 +5,9 @@ import { cors } from 'hono/cors';
 import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { anamneses, appliedAnamneses, appliedDocuments, appointmentItems, attendances, followupContracts, followupItems, followups, getDatabase, getDatabasePool, payments, procedures, signatureParticipants, signatureProcesses, signatureTokens } from '@clinicare/db';
 import { getTrustedOrigins } from './auth-config';
+import { drainRefusedBody } from './request-drain';
 import { createPatient, getPatient, isUuid, listPatients, updatePatient } from './patients';
-import { catalogTenant, listProcedures, createProcedure, updateProcedure, listAnamneses, createAnamnesis, updateAnamnesis, addAnamnesisVersion, saveProcedureAnamneses, listCombos, saveCombo, listContracts, saveContract, addContractVersion, listPlans, savePlan, listEvents, saveEvent, presignContractVersionPdf, finalizeContractVersionPdf } from './catalog';
+import { catalogTenant, listProcedures, createProcedure, updateProcedure, listAnamneses, createAnamnesis, updateAnamnesis, addAnamnesisVersion, anamnesisHistory, saveProcedureAnamneses, listCombos, saveCombo, listContracts, saveContract, addContractVersion, listPlans, savePlan, listEvents, saveEvent, presignContractVersionPdf, finalizeContractVersionPdf } from './catalog';
 import { getRelationalRelationship } from './relational-relationship';
 import { getRelationalHistory } from './relational-history';
 import { createFollowup, getFollowup, listFollowups, cancelFollowup, cancelFollowupItem, updateFollowupState } from './followups';
@@ -235,6 +236,7 @@ const requireSignatureTokenGovBrCapability = async (token: string) => {
   }
 };
 export const app = new Hono()
+  .use('*', drainRefusedBody)
   .use('/api/*', entitlementsRequestScope)
   .use('/api/*', logApiRequest)
   .use('/api/*', cors({ origin: getTrustedOrigins() }))
@@ -421,7 +423,7 @@ export const app = new Hono()
   .put('/api/procedures/:id/anamneses', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); if (!isUuid(c.req.param('id'))) return fail(c, 'Procedimento não encontrado.', 404); const result = await saveProcedureAnamneses(tenantId, c.req.param('id'), (await c.req.json().catch(() => ({})))?.anamnesisIds); return result ? c.json(result) : fail(c, 'Procedimento não encontrado.', 404); } catch (error) { return handleError(c, error); } })
   .put('/api/procedures/:id', async (c) => { const body = await c.req.json().catch(() => null); if (!isRecord(body) || !isUuid(c.req.param('id'))) return fail(c, 'Dados de procedimento inválidos.'); const tenantId = await catalogTenant(c.req, authTenant(c)); if (body.sessionSchema !== undefined) { const [current] = await getDatabase().select({ sessionSchema: procedures.sessionSchema }).from(procedures).where(and(eq(procedures.tenantId, tenantId), eq(procedures.id, c.req.param('id')))); const changedCustomSchema = current && JSON.stringify(body.sessionSchema) !== JSON.stringify(current.sessionSchema) && (hasCustomSessionFields(current.sessionSchema) || hasCustomSessionFields(body.sessionSchema)); if (changedCustomSchema) await requireEntitlement(tenantId, 'patient.custom_fields'); } const result = await updateProcedure(tenantId, c.req.param('id'), body); return result ? c.json(result) : fail(c, 'Procedimento não encontrado.', 404); })
   .get('/api/anamneses', async (c) => c.json(await listAnamneses(await catalogTenant(c.req, authTenant(c)))))
-  .post('/api/anamneses', async (c) => { const tenantId = await catalogTenant(c.req, authTenant(c)); const body = await c.req.json(); if (body?.procedureIds?.length && !clinicSession(c).permissions.includes('catalog.write')) throw permissionError(); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); return c.json(await createAnamnesis(tenantId, body), 201); })
+  .post('/api/anamneses', async (c) => { const tenantId = await catalogTenant(c.req, authTenant(c)); const body = await c.req.json(); if (body?.procedureIds?.length && !clinicSession(c).permissions.includes('catalog.write')) throw permissionError(); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); return c.json(await createAnamnesis(tenantId, body, clinicSession(c).userId), 201); })
   .patch('/api/anamneses/:id', async (c) => {
     const tenantId = await catalogTenant(c.req, authTenant(c));
     let body = await c.req.json();
@@ -434,10 +436,12 @@ export const app = new Hono()
       body = rest;
     }
     await requireEntitlement(tenantId, 'anamnesis.in_clinic');
-    const result = await updateAnamnesis(tenantId, c.req.param('id'), body);
+    const result = await updateAnamnesis(tenantId, c.req.param('id'), body, clinicSession(c).userId);
     return result ? c.json(result) : fail(c, 'Formulário de anamnese não encontrado.', 404);
   })
-  .post('/api/anamneses/:id/versions', async (c) => { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); const result = await addAnamnesisVersion(tenantId, c.req.param('id'), await c.req.json()); return result ? c.json(result, 201) : fail(c, 'Formulário de anamnese não encontrado.', 404); })
+  .post('/api/anamneses/:id/versions', async (c) => { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); const result = await addAnamnesisVersion(tenantId, c.req.param('id'), await c.req.json(), clinicSession(c).userId); return result ? c.json(result, 201) : fail(c, 'Formulário de anamnese não encontrado.', 404); })
+  // Sem exigir o recurso do plano: é só leitura do que já foi registrado.
+  .get('/api/anamneses/:id/history', async (c) => { const result = await anamnesisHistory(await catalogTenant(c.req, authTenant(c)), c.req.param('id')); return result ? c.json(result) : fail(c, 'Formulário de anamnese não encontrado.', 404); })
   .get('/api/combos', async (c) => c.json(await listCombos(await catalogTenant(c.req, authTenant(c)))))
   .post('/api/combos', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'catalog.combos'); return c.json(await saveCombo(tenantId, null, await c.req.json()), 201); } catch (error) { return handleError(c, error); } })
   .put('/api/combos/:id', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'catalog.combos'); const result = await saveCombo(tenantId, c.req.param('id'), await c.req.json()); return result ? c.json(result) : fail(c, 'Combo não encontrado.', 404); } catch (error) { return handleError(c, error); } })

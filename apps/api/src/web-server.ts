@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { createSpaFallback, createWebAssetMiddleware } from './static-files';
 import { logger } from './logger';
+import { REFUSED_BODY_LIMIT } from './request-drain';
 
 type WebAppOptions = {
   apiOrigin: string;
@@ -9,6 +10,13 @@ type WebAppOptions = {
 };
 
 const bodyless = new Set(['GET', 'HEAD']);
+
+/**
+ * O corpo é recebido inteiro antes de ir para a API. Repassado aos pedaços, o Bun da imagem de produção (1.2) deixa o
+ * resto na conexão quando a API recusa no meio, e o pedido seguinte falha. Arquivos grandes vão direto para o storage;
+ * o que passa de `REFUSED_BODY_LIMIT`, ou não diz o tamanho, continua aos pedaços.
+ */
+const requestBody = (request: Request) => Number(request.headers.get('content-length') ?? NaN) <= REFUSED_BODY_LIMIT ? request.arrayBuffer() : request.body;
 
 export function createWebApp({ apiOrigin, assetRoot = './apps/web/dist', indexPath = './apps/web/dist/index.html' }: WebAppOptions) {
   const proxyToApi = async (request: Request) => {
@@ -21,7 +29,7 @@ export function createWebApp({ apiOrigin, assetRoot = './apps/web/dist', indexPa
       return await fetch(`${apiOrigin}${url.pathname}${url.search}`, {
         method: request.method,
         headers,
-        body: bodyless.has(request.method) ? undefined : request.body,
+        body: bodyless.has(request.method) ? undefined : await requestBody(request),
         redirect: 'manual',
         // @ts-expect-error `duplex` é exigido pelo Bun/undici para corpos em stream.
         duplex: 'half',

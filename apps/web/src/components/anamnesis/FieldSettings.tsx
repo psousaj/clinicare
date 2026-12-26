@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
+import { isExclusiveOption } from '@/lib/exclusiveOptions';
 import { conditionOf, conditionWouldCycle, type VisibilityCondition } from '@/lib/conditionalSchema';
 import { fieldKindGroups, fieldKinds, hasOptions, kindOf, optionsOf, type FieldKind, type SchemaField } from '@/lib/fieldKinds';
 import { alertOf, canAlert, canControlVisibility, fieldsOf, requiredOf, type FieldPatch } from '@/lib/formBuilder';
@@ -17,6 +18,7 @@ type Props = { fieldKey: string; field: SchemaField; schema: Record<string, unkn
 /** O que se ajusta num campo aberto: nome, tipo, opções, alerta e quando aparece. */
 export function FieldSettings({ fieldKey, field, schema, nameId, alerts, onChange }: Props) {
   const kind = kindOf(field), name = field.title || fieldKey, options = optionsOf(field);
+  const exclusive = kind === 'multi' ? options.filter(isExclusiveOption).map((option) => `“${option.trim()}”`) : [];
   return (
     <div className="builder-settings">
       <Label className="flex-col items-stretch gap-1.5">
@@ -49,6 +51,7 @@ export function FieldSettings({ fieldKey, field, schema, nameId, alerts, onChang
               <Button type="button" variant="ghost" size="icon" className="size-11" aria-label={`Remover opção ${index + 1}`} disabled={options.length <= 2} onClick={() => onChange({ options: options.filter((_, position) => position !== index) })}><Trash2 aria-hidden="true" /></Button>
             </div>
           ))}
+          {exclusive.length > 0 && <p className="m-0 text-[13px] leading-normal text-foreground/75 [overflow-wrap:anywhere]">Quem marcar {exclusive.join(' ou ')} não marca as outras.</p>}
           <Button type="button" variant="outline" className="h-11 justify-self-start" onClick={() => onChange({ options: [...options, newOption(options)] })}><Plus aria-hidden="true" /> Adicionar opção</Button>
         </div>
       )}

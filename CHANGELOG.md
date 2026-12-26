@@ -4,6 +4,22 @@ Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A v
 
 Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
 
+## [2.6.0] - 2026-12-26
+
+### Adicionado
+- Formulários de anamnese: histórico de alterações, com quem mudou, quando e o quê. Mostra o que mudar a partir desta versão.
+- Testes automáticos no GitHub em cada pull request: tipos, testes unitários, web e integração com PostgreSQL e storage.
+
+### Alterado
+- Corrigir o telefone do paciente para outro número cancela na hora os links de assinatura pendentes, e quem ainda não terminou de assinar recomeça pelo número novo. O app avisa que é preciso enviar de novo.
+- Contrato que nunca chegou a ninguém pelo WhatsApp é enviado ao número corrigido, se o envio automático estiver ligado.
+- Anamnese: marcar "Nenhum destes" desmarca as outras opções, e marcar outra desmarca "Nenhum destes".
+
+### Corrigido
+- Depois de recusar uma imagem grande demais, o app podia mostrar um erro sem relação ou falhar no pedido seguinte.
+- Um número errado que já tivesse digitado o código poderia voltar a abrir o documento depois da assinatura do paciente.
+- Possíveis travamentos ao aceitar uma assinatura do GOV.BR ou publicar um contrato durante outra alteração no mesmo acompanhamento.
+
 ## [2.5.0] - 2026-12-26
 
 ### Adicionado

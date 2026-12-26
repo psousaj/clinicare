@@ -7,7 +7,7 @@ import { api, ApiError, CONSENT_REQUIRED, CONSENT_VERSION_UNKNOWN, fetchOrExplai
 import { moveCard, putBack, type OpportunityMove } from './opportunities';
 import { createIdempotencyKey, randomUuid } from './idempotency';
 import { sha256Hex } from './sha256';
-import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, whatsappConnectionSchema, anamnesisAlertsSchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type Appointment, type ClinicSite, type Expense, type WhatsappConnection } from './schemas';
+import { clinicIdentificationSchema, clinicSiteSchema, sitePhotosSchema, sitePreviewSchema, siteSlugSchema, applicationMapSchema, applicationProductSchema, previousApplicationMapSchema, conversionSchema, dashboardSchema, recoveryActionSchema, recoverySchema, opportunityBoardSchema, opportunityMoveSchema, opportunitySchema, clinicProfileSchema, commissionDetailSchema, commissionMemberSchema, commissionSummarySchema, expenseSchema, financeReportSchema, receiptSchema, acceptedInvitationSchema, confirmationLinkSchema, messageTemplateSchema, messageTemplatesSchema, pixChargeSchema, pixSettingsSchema, publicConfirmationSchema, upcomingConfirmationsSchema, whatsappConnectionSchema, anamnesisAlertsSchema, anamnesisHistorySchema, anamnesisSchema, anySchema, accountSchema, appointmentSchema, appliedAnamnesisSchema, contractSchema, createdSchema, comboSchema, eventSchema, invitationDeliverySchema, planSchema, professionalSchema, publicInvitationSchema, teamMemberSchema, teamSchema, patientHistorySchema, professionalProfileSchema, relationshipSchema, patientSchema, followupSchema, procedureSchema, publicAnamnesisSchema, publicFormSchema, requestSchema, attendanceSchema, sessionSchema, signatureHistorySchema, signaturePendingSchema, defaultSignatureSchema, saasPlanSchema, saasSubscriptionSchema, type ApplicationMap, type Appointment, type ClinicSite, type Expense, type WhatsappConnection } from './schemas';
 
 export const keys = {
   saasPlans: ['saas-plans'] as const,
@@ -296,8 +296,12 @@ const everything = [keys.patients, keys.procedures, keys.anamneses, keys.contrac
 export const paymentRefresh = [keys.followups, keys.patients, keys.appointments, ...money];
 
 export const useCreatePatient = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/patients', body), invalidate: patientRefresh, success: 'Paciente cadastrado.' });
+/** Um telefone novo cancela os links de assinatura do antigo: os contratos são relidos, e quem chama avisa o resultado. */
 export const useUpdatePatient = (id: string) =>
-  useApiMutation({ mutationFn: (body: unknown) => api(`/api/patients/${id}`, { method: 'PUT', body, schema: anySchema }), invalidate: [keys.patients, keys.history(id), keys.relationship(id)], success: 'Dados do paciente atualizados.' });
+  useApiMutation({
+    mutationFn: (body: unknown) => api(`/api/patients/${id}`, { method: 'PUT', body, schema: z.looseObject({ revokedContractLinks: z.number().default(0) }) }),
+    invalidate: [keys.patients, keys.history(id), keys.relationship(id), keys.followups, ['signature-history']],
+  });
 export const useCreateProcedure = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/procedures', body), invalidate: [keys.procedures], success: 'Procedimento cadastrado.' });
 export const useCreateAnamnesis = () => useApiMutation({ mutationFn: (body: unknown) => post('/api/anamneses', body), invalidate: [keys.anamneses], success: 'Formulário de anamnese criado.' });
 /** Respostas que a clínica marcou para avisar a equipe. Dado clínico: só consulte com a permissão `clinical`. */
@@ -307,6 +311,12 @@ export const anamnesisAlertsQuery = (patientId: string) => queryOptions({
 });
 export const useCreateAppliedAnamnesis = (patientId: string) =>
   useApiMutation({ mutationFn: (body: unknown) => post('/api/patient-anamneses', body, appliedAnamnesisSchema), invalidate: [keys.history(patientId)], success: 'Anamnese aplicada ao atendimento avulso.' });
+/** Sob os formulários: toda mudança num deles relê o histórico. Sempre relido ao abrir, porque outra pessoa pode ter mudado. */
+export const anamnesisHistoryQuery = (id: string) => queryOptions({
+  queryKey: [...keys.anamneses, id, 'history'] as const,
+  queryFn: () => api(`/api/anamneses/${id}/history`, { schema: anamnesisHistorySchema, fallbackError: 'Não foi possível carregar o histórico de alterações.' }),
+  staleTime: 0,
+});
 export const useRestoreAnamnesis = () =>
   useApiMutation({ mutationFn: ({ id, version }: { id: string; version: number }) => post(`/api/anamneses/${id}/versions`, { restoreVersion: version }), invalidate: [keys.anamneses], success: (_, { version }) => `Rollback feito: nova versão criada a partir da v${version}.` });
 export const useSaveProcedureAnamneses = () =>
