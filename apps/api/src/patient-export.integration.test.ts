@@ -105,6 +105,11 @@ integration('exportação dos dados do paciente (LGPD)', () => {
       { agendamento: 1, primeiroLinkGeradoEm: '2026-03-09T12:00:00.000Z', linkAtualGeradoEm: '2026-03-09T13:00:00.000Z', válidoAté: '2026-03-10T17:00:00.000Z', confirmadoPeloPacienteEm: '2026-03-09T15:00:00.000Z', invalidadoEm: null },
     ]);
 
+    expect(data.enviosPeloWhatsApp).toEqual([
+      expect.objectContaining({ agendamento: 1 }),
+      { acompanhamento: 1, linkDeAssinaturaDoContrato: expect.any(String), situação: 'enviada', últimoEnvioEm: '2026-03-03T12:00:00.000Z', registradoEm: '2026-03-03T12:00:00.000Z' },
+    ]);
+
     const [visit, cancelled] = data.atendimentos;
     expect(visit).toMatchObject({ situação: 'realizado', profissional: 'Dra. Profissional', agendamento: 1, acompanhamento: 1, observações: 'Evolução titular' });
     expect(visit.ficha).toEqual([
@@ -198,7 +203,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
 
     const [audit] = await auditOf(clinic.tenantId, patientId);
     expect(audit).toMatchObject({ actorUserId: clinic.actor.userId, targetType: 'patient' });
-    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, enviosPeloWhatsApp: 1, atendimentos: 2, anamneses: 2, evolução: 2, problemasEAlergias: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, anexos: 2, oportunidades: 2, orçamentos: 0, açõesDoRadar: 2, consentimentos: 3, arquivos: 7 });
+    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, enviosPeloWhatsApp: 2, atendimentos: 2, anamneses: 2, evolução: 2, problemasEAlergias: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, anexos: 2, oportunidades: 2, orçamentos: 0, açõesDoRadar: 2, consentimentos: 3, arquivos: 7 });
   }, 60_000);
 
   it('não leva segredo, e-mail da equipe, representante nem dado de outro paciente ou outra clínica', async () => {

@@ -1,0 +1,70 @@
+/* Editor DOCX no tema escuro: barra, menus, réguas e diálogos vêm do modo escuro da biblioteca, com as superfícies do
+   app (theme.css). A biblioteca também inverte a folha; aqui ela continua branca, como o contrato vai sair no PDF.
+   Os menus abrem fora do quadro do editor, por isso o seletor não depende dele. */
+@media screen {
+  /* Dentro do editor, a biblioteca usa estes mesmos nomes para as cores dela: aqui ficam as do app.
+     Só na raiz: o editor também tem a classe `dark`, e lá dentro os nomes já valem outra coisa. */
+  :root.dark {
+    --app-background: var(--background);
+    --app-foreground: var(--foreground);
+    --app-card: var(--card);
+    --app-popover: var(--popover);
+    --app-primary: var(--primary);
+    --app-primary-foreground: var(--primary-foreground);
+    --app-muted: var(--muted);
+    --app-muted-foreground: var(--muted-foreground);
+    --app-accent: var(--accent);
+    --app-accent-foreground: var(--accent-foreground);
+    --app-border: var(--border);
+    --app-input: var(--input);
+    --app-ring: var(--ring);
+  }
+
+  .dark .docx-editor.dark {
+    --doc-surface: var(--app-card);
+    --doc-card: var(--app-popover);
+    --doc-bg: var(--app-background);
+    --doc-bg-subtle: var(--app-muted);
+    --doc-bg-hover: var(--track);
+    --doc-bg-input: var(--app-card);
+    --doc-text: var(--app-foreground);
+    --doc-text-muted: var(--foreground-quiet);
+    --doc-text-subtle: var(--subtle);
+    --doc-text-placeholder: var(--app-muted-foreground);
+    --doc-border: var(--border-strong);
+    --doc-border-light: var(--app-border);
+    --doc-border-dark: var(--app-input);
+    --doc-border-input: var(--app-input);
+    --doc-primary: var(--app-primary);
+    --doc-primary-hover: var(--app-accent-foreground);
+    --doc-primary-light: var(--accent-strong);
+    --doc-accent: var(--app-primary);
+    --doc-accent-bg: var(--app-accent);
+    --doc-on-primary: var(--app-primary-foreground);
+    --doc-focus-ring: var(--app-ring);
+
+    --doc-page-bg: var(--paper);
+    --doc-page-bg-rendered: var(--paper);
+    --doc-page-text: black;
+    --doc-caret: black;
+    --doc-caret-contrast: var(--paper);
+  }
+
+  /* A barra usa a cor da biblioteca direto, sem passar por `--doc-*`. */
+  .dark .docx-editor.dark .docx-toolbar {
+    background: var(--app-muted);
+  }
+
+  .dark .docx-editor.dark .docx-page {
+    color-scheme: light;
+  }
+
+  .dark .docx-editor.dark .docx-page :is(.docx-page-content, .docx-hf > *, .docx-hf-behind-layer, .docx-notes, .docx-drawing-layer),
+  .dark .docx-editor.dark .docx-page :is(.docx-page-content, .docx-hf, .docx-hf-behind-layer, .docx-notes, .docx-drawing-layer) :is(img, svg, canvas, video, [data-no-color-invert], [data-highlight]) {
+    filter: none;
+  }
+
+  .dark .docx-editor.dark .docx-page ::selection {
+    background-color: rgb(26 115 232 / 30%);
+  }
+}

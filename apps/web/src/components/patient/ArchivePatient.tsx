@@ -71,10 +71,10 @@ export function ArchivePatientDialog({ patient, onClose }: { patient: Patient; o
           <DialogDescription>{blocked ? 'O que está em aberto se perderia de vista.' : WHAT_HAPPENS}</DialogDescription>
         </DialogHeader>
         <QueryError query={removal} />
-        {removal.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Conferindo o que está em aberto…</p>}
+        {removal.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Conferindo o que está em aberto…</p>}
         {blocked && <PendingItems patientId={patient.id} items={data.pending} />}
         {!blocked && balance > 0 && (
-          <p role="status" className="m-0 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p role="status" className="m-0 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
             <strong className="font-semibold">Falta receber {currency(balance)} deste paciente.</strong> Ao arquivar, esse valor sai do a receber da clínica. Se reativar, ele volta.
           </p>
         )}

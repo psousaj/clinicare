@@ -26,7 +26,7 @@ export function FinanceDialog({ title, description, submitLabel, pending, destru
         <form ref={form} noValidate className="grid min-w-0 gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); if (!pending) onSubmit(); }}>
           <DialogHeader>
             <DialogTitle className="font-display text-xl font-bold tracking-tight">{title}</DialogTitle>
-            <DialogDescription className={description ? 'text-[#5b6862] wrap-anywhere' : 'sr-only'}>{description ?? title}</DialogDescription>
+            <DialogDescription className={description ? 'text-foreground-quiet wrap-anywhere' : 'sr-only'}>{description ?? title}</DialogDescription>
           </DialogHeader>
           {children}
           <DialogFooter>

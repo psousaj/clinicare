@@ -16,20 +16,29 @@ describe('matriz de permissões', () => {
     const admin = ['admin'];
     expect(PERMISSION_MATRIX as Record<string, readonly string[]>).toEqual({
       'patients.read': all, 'patients.write': all, clinical: attending, documents: attending,
-      'catalog.read': all, 'catalog.write': admin, schedule: all, payments: desk, finance: admin,
+      'catalog.read': all, 'catalog.write': admin, 'anamnesis.write': attending, schedule: all, payments: desk, finance: admin,
       crm: desk, 'patients.export': admin, 'patients.remove': admin, 'clinic.manage': admin,
     });
   });
 
   it('dá ao administrador tudo e nada clínico à recepção', () => {
     expect(permissionsFor('admin')).toEqual(Object.keys(PERMISSION_MATRIX) as ReturnType<typeof permissionsFor>);
-    expect(permissionsFor('professional')).toEqual(['patients.read', 'patients.write', 'clinical', 'documents', 'catalog.read', 'schedule']);
+    expect(permissionsFor('professional')).toEqual(['patients.read', 'patients.write', 'clinical', 'documents', 'catalog.read', 'anamnesis.write', 'schedule']);
     expect(permissionsFor('reception')).toEqual(['patients.read', 'patients.write', 'catalog.read', 'schedule', 'payments', 'crm']);
   });
 
   it('evolução, problemas e alergias são só de quem tem dado clínico', () => {
     const routes = Object.entries(ROUTE_PERMISSIONS).filter(([key]) => /clinical-notes|problems/.test(key));
     expect(routes.map(([, requirement]) => requirement)).toEqual(Array(6).fill('clinical'));
+  });
+
+  it('quem atende edita o formulário de anamnese; o resto do catálogo é só do administrador', () => {
+    const writes = Object.entries(ROUTE_PERMISSIONS)
+      .filter(([key, requirement]) => !key.startsWith('GET ') && (requirement === 'catalog.write' || requirement === 'anamnesis.write'));
+    expect(writes.filter(([, requirement]) => requirement === 'anamnesis.write').map(([key]) => key)).toEqual([
+      'POST /api/anamneses', 'PATCH /api/anamneses/:id', 'POST /api/anamneses/:id/versions',
+    ]);
+    expect(ROUTE_PERMISSIONS['PUT /api/procedures/:id/anamneses']).toBe('catalog.write');
   });
 
   it('perfil profissional e assinatura padrão são de quem atende', () => {

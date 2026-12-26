@@ -95,7 +95,7 @@ function OpenConfirmation({ confirmation, confirmed, justConfirmed, pending, err
             />
             {failure && <p role="alert" className="m-0 text-[15px] leading-relaxed text-destructive"><strong>{failure.title}.</strong> {failure.body} Sua presença ainda não foi confirmada.</p>}
             <Button type="button" size="lg" className="h-12 w-full text-base" disabled={pending} onClick={submit}>{pending ? 'Confirmando…' : 'Confirmar presença'}</Button>
-            <p className="m-0 text-sm text-[#5b6862]">Não pode vir? Responda a mensagem que você recebeu no WhatsApp para a clínica remarcar.</p>
+            <p className="m-0 text-sm text-foreground-quiet">Não pode vir? Responda a mensagem que você recebeu no WhatsApp para a clínica remarcar.</p>
           </>
         )}
     </Card>
@@ -112,7 +112,7 @@ const Message = ({ title, children }: { title: string; children: ReactNode }) =>
 function Card({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh place-items-center bg-background px-4 py-8">
-      <main className="grid w-full max-w-[420px] min-w-0 gap-6 rounded-xl border border-border bg-white p-6 shadow-xs sm:p-8">{children}</main>
+      <main className="grid w-full max-w-[420px] min-w-0 gap-6 rounded-xl border border-border bg-card p-6 shadow-xs sm:p-8">{children}</main>
     </div>
   );
 }

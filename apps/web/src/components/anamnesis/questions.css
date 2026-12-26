@@ -1,0 +1,59 @@
+/* Perguntas de um formulário configurável: anamnese (paciente e clínica), prévia do editor e registro de sessão. */
+.question-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.question { --question-soft: color-mix(in srgb, var(--foreground) 74%, var(--card)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; scroll-margin-block: 96px; }
+/* A legenda não participa do grid do fieldset: o respiro é dela. */
+.question > :is(label, legend) { padding: 0; color: var(--foreground); font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.question > legend { margin-bottom: 10px; }
+.question-required { margin-left: 3px; color: var(--destructive); }
+.question .question-help, .question .question-error, .question .question-scale-ends { margin: 0; font-size: 14px; line-height: 1.45; }
+.question .question-help, .question .question-scale-ends { color: var(--question-soft); }
+.question .question-error { color: var(--destructive); font-weight: 600; }
+
+.question-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--foreground) 38%, var(--card)); border-radius: 10px; background: var(--card); color: var(--foreground); font: inherit; font-size: 16px; line-height: 1.5; transition: border-color 150ms ease-out, box-shadow 150ms ease-out; }
+textarea.question-input { min-height: 104px; resize: vertical; }
+/* O iOS centraliza e encolhe os campos de data. */
+.question-input:is([type='date'], [type='time']) { -webkit-appearance: none; appearance: none; text-align: left; }
+.question-input::placeholder { color: color-mix(in srgb, var(--foreground) 52%, var(--card)); }
+.question-input:focus-visible { border-color: var(--ring); outline: 2px solid var(--ring); outline-offset: 1px; }
+.question-input[aria-invalid] { border-color: var(--destructive); }
+.question-input:disabled { opacity: 0.65; cursor: not-allowed; }
+
+.question-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.question-options[data-kind='boolean'] { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 420px; }
+.question-option { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 48px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--foreground) 26%, var(--card)); border-radius: 10px; background: var(--card); color: var(--foreground); font-size: 16px; font-weight: 500; line-height: 1.35; cursor: pointer; transition: border-color 150ms ease-out, background-color 150ms ease-out; -webkit-tap-highlight-color: transparent; }
+.question-option > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.question-options[data-kind='boolean'] .question-option { justify-content: center; min-height: 56px; font-weight: 600; }
+/* O controle nativo cobre o cartão, invisível: foco, teclado e leitor de tela continuam os do navegador. */
+.question-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.question-option:has(input:checked) { border-color: var(--primary); background: var(--accent); color: var(--accent-foreground); box-shadow: inset 0 0 0 1px var(--primary); }
+.question-option:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.question-option:has(input:disabled) { cursor: not-allowed; opacity: 0.65; }
+.question[data-invalid] .question-option:not(:has(input:checked)) { border-color: var(--destructive); }
+@media (hover: hover) { .question-option:hover:not(:has(input:disabled)) { border-color: var(--primary); } }
+
+.question-mark { display: grid; flex: none; place-items: center; width: 20px; height: 20px; border: 2px solid color-mix(in srgb, var(--foreground) 46%, var(--card)); border-radius: 50%; color: var(--primary-foreground); }
+.question-mark[data-square] { border-radius: 6px; }
+.question-mark svg { width: 14px; height: 14px; stroke-width: 3; visibility: hidden; }
+.question-option input:checked + .question-mark { border-color: var(--primary); }
+.question-option input:checked + .question-mark:not([data-square]) { background: radial-gradient(circle, var(--primary) 0 45%, transparent 50%); }
+.question-option input:checked + .question-mark[data-square] { background: var(--primary); }
+.question-option input:checked + .question-mark svg { visibility: visible; }
+
+/* De 0 a 10: duas linhas no celular, uma quando cabe com alvos de 44 px. */
+.question { container-type: inline-size; }
+.question-options[data-kind='scale'] { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.question-options[data-kind='scale'] .question-option { justify-content: center; min-height: 48px; padding: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.question-scale-ends { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; }
+@container (min-width: 560px) {
+  .question-options[data-kind='scale'] { grid-template-columns: repeat(11, minmax(0, 1fr)); }
+}
+
+.question-clear { justify-self: start; min-height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.question-clear:focus-visible { border-radius: 4px; outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.question-notice { display: grid; gap: 10px; padding: 14px 16px; border-radius: 10px; background: var(--muted); color: var(--accent-foreground); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.question-notice p { margin: 0; color: inherit; font-size: inherit; line-height: inherit; }
+
+@media (prefers-reduced-motion: reduce) {
+  .question-input, .question-option { transition: none; }
+}

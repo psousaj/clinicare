@@ -13,6 +13,10 @@ export const patientSchema = z.looseObject({
   email: z.string().nullish(),
   cpf: z.string().nullish(),
   birthDate: z.string().nullish(),
+  rg: z.string().nullish(),
+  address: z.string().nullish(),
+  maritalStatus: z.enum(['single', 'married', 'stable_union', 'separated', 'divorced', 'widowed']).nullish(),
+  profession: z.string().nullish(),
   notes: z.string().nullish(),
   /** `false`: arquivado, com a ficha só para leitura (ADR 0025). */
   active: z.boolean().optional(),
@@ -162,6 +166,10 @@ export const appliedAnamnesisSchema = z.looseObject({
   submittedAt: z.string().nullish(),
   required: z.boolean().optional(),
 });
+/** GET /api/patients/:id/anamnesis-alerts */
+export const anamnesisAlertsSchema = z.looseObject({
+  alerts: z.array(z.looseObject({ formId: z.string(), formTitle: z.string(), submittedAt: z.string(), field: z.string(), title: z.string(), answer: z.string(), label: z.string().nullable() })),
+});
 export const signaturePendingSchema = z.looseObject({ participantId: z.string(), role: z.string(), status: z.string(), followupId: z.string(), contractId: z.string(), title: z.string(), blocking: z.boolean(), hasSignature: z.boolean().optional(), contractStatus: z.string().optional(), patient: z.looseObject({ id: z.string(), fullName: z.string() }) });
 // Perfil profissional do usuário logado (GET/PUT /api/auth/professional-profile):
 // conselho + número (+ UF) que carimba os contratos materializados.
@@ -198,6 +206,8 @@ export const installmentSchema = z.looseObject({
 });
 /** O que falta receber, repartido: atrasado + a vencer + sem vencimento. */
 export const receivableSchema = z.looseObject({ outstandingCents: z.number(), overdueCents: z.number(), upcomingCents: z.number(), undatedCents: z.number() });
+/** Último envio do link de assinatura pelo WhatsApp conectado da clínica. `unconfirmed`: a mensagem pode ou não ter chegado. */
+export const contractDeliverySchema = z.looseObject({ status: z.enum(['sent', 'failed', 'unconfirmed']), sentAt: z.string().nullable() });
 export const followupSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
@@ -210,7 +220,7 @@ export const followupSchema = z.looseObject({
   validUntil: z.string().nullish(),
   createdAt: z.string().nullish(),
   completedAt: z.string().nullish(),
-  contracts: z.array(z.looseObject({ id: z.string().optional(), title: z.string().optional(), signedAt: z.string().nullish(), status: z.string().optional(), generationError: z.string().nullish(), patientSigned: z.boolean().optional(), professionalSigned: z.boolean().optional() })).default([]),
+  contracts: z.array(z.looseObject({ id: z.string().optional(), title: z.string().optional(), signedAt: z.string().nullish(), status: z.string().optional(), generationError: z.string().nullish(), patientSigned: z.boolean().optional(), professionalSigned: z.boolean().optional(), whatsapp: contractDeliverySchema.nullish() })).default([]),
   anamneses: z.array(followupAnamnesisSchema).default([]),
   blocked: z.boolean().default(false),
   items: z.array(followupItemSchema),
@@ -343,6 +353,8 @@ export const whatsappConnectionSchema = z.looseObject({
   qrCode: z.string().startsWith('data:image/png;base64,').nullable(),
   phone: z.string().nullable(),
   autoConfirm: z.boolean(),
+  // Uma API anterior ao envio do contrato não manda o campo.
+  autoContract: z.boolean().default(false),
 });
 // Uma API anterior ao envio automático não manda `whatsappAuto` nem `autoDelivery`: a lista e o envio manual seguem valendo.
 export const upcomingConfirmationsSchema = z.looseObject({
@@ -536,6 +548,8 @@ export type AcceptedInvitation = z.infer<typeof acceptedInvitationSchema>;
 export type PixSettings = z.infer<typeof pixSettingsSchema>;
 export type PixCharge = z.infer<typeof pixChargeSchema>;
 export type MessageTemplate = z.infer<typeof messageTemplateSchema>;
+export type SignaturePending = z.infer<typeof signaturePendingSchema>;
+export type ContractDelivery = z.infer<typeof contractDeliverySchema>;
 export type WhatsappConnection = z.infer<typeof whatsappConnectionSchema>;
 export type UpcomingConfirmation = z.infer<typeof upcomingConfirmationsSchema>['appointments'][number];
 export type PublicConfirmation = z.infer<typeof publicConfirmationSchema>;

@@ -81,6 +81,56 @@ describe('contract DOCX materialization', () => {
     expect(new PizZip(result).file('word/document.xml')!.asText()).toContain('[] Ana');
   });
 
+  const documentXml = (bytes: Uint8Array) => new PizZip(bytes).file('word/document.xml')!.asText();
+
+  it('derives the new contexts only when used, and blocks only what is not optional', () => {
+    const derived = deriveMaterializationConfiguration(docx('{paciente.rg} {contratacao.validade} {valores.parcelas} {datas.data_prevista} {patient.name}'));
+    expect(derived.allowedPlaceholders).toEqual(['patient.name', 'paciente.rg', 'contratacao.validade', 'valores.parcelas', 'datas.data_prevista']);
+    expect(derived.requiredPlaceholders).toEqual(['patient.name', 'paciente.rg']);
+    expect(derived.contexts).toEqual({
+      ...defaultContextConfiguration(), patient: { enabled: true, required: true }, paciente: { enabled: true, required: true },
+      contratacao: { enabled: true, required: false }, valores: { enabled: true, required: false }, datas: { enabled: true, required: false },
+    });
+    expect(validatePlaceholderConfiguration(derived.contexts, derived.allowedPlaceholders, derived.requiredPlaceholders)).toEqual(derived);
+    expect(() => validatePlaceholderConfiguration({ ...derived.contexts, outro: { enabled: false, required: false } }, [], [])).toThrow('Contexto desconhecido: outro.');
+    expect(() => validatePlaceholderConfiguration(defaultContextConfiguration(), ['paciente.rg'], [])).toThrow('exige contexto habilitado');
+  });
+
+  it('renders lists, line breaks and conditional blocks, leaving optional values blank', () => {
+    const template = docx('{#contratacao.procedimentos_com_sessoes}{.}; {/contratacao.procedimentos_com_sessoes}{valores.parcelas}|{contratacao.validade}|{#contratacao.data_do_evento}Evento {contratacao.data_do_evento}{/contratacao.data_do_evento}');
+    const xml = documentXml(renderDocx(template, { contratacao: { procedimentos_com_sessoes: ['☒ Laser (2 sessões)'], validade: null }, valores: { parcelas: '1ª parcela\n2ª parcela' } }, deriveMaterializationConfiguration(template)));
+    expect(xml).toContain('☒ Laser (2 sessões); ');
+    expect(xml).toContain('<w:br/>');
+    expect(xml).toContain('||');
+    expect(xml).not.toContain('Evento');
+    expect(xml).not.toContain('{');
+  });
+
+  it('names what is missing with the new and the old keys', () => {
+    const failure = (context: Record<string, any>, keys: string[]) => {
+      try { assertRequiredContext(context, keys); } catch (error) { return (error as Error).message; }
+      return '';
+    };
+    expect(failure({}, ['patient.name', 'paciente.nome', 'paciente.rg', 'paciente.idade', 'paciente.nascimento'])).toBe('Faltam o nome do paciente, o RG do paciente e a data de nascimento do paciente. Complete o cadastro e gere o contrato de novo.');
+    expect(failure({}, ['clinica.cnpj'])).toBe('Falta o CNPJ da clínica. Complete os dados da clínica em Configurações e gere o contrato de novo.');
+    expect(failure({}, ['valores.total'])).toBe('Falta o valor total. Contrato de evento não tem valor fechado: retire o campo de valor do documento do modelo, publique uma nova versão e gere o contrato de novo.');
+    expect(failure({}, ['contratacao.procedimentos'])).toBe('Faltam os procedimentos do plano. Confira os procedimentos do acompanhamento e gere o contrato de novo.');
+    expect(failure({ paciente: { idade: '0' } }, ['paciente.idade'])).toBe('');
+  });
+
+  it('a configuration published before the new variables keeps generating', () => {
+    // Como a 2.4 gravava: cinco contextos e chaves antigas, com o snapshot guardando o grupo inteiro.
+    const published = {
+      contexts: { ...defaultContextConfiguration(), patient: { enabled: true, required: true }, professional: { enabled: true, required: true }, application: { enabled: true, required: false }, plan: { enabled: true, required: true } },
+      allowedPlaceholders: ['patient.cpf', 'professional.registration', 'application.date', 'plan.procedures'],
+      requiredPlaceholders: ['patient.cpf', 'professional.registration', 'plan.procedures'],
+    };
+    const template = docx('{patient.cpf} {professional.registration} [{application.date}] {#plan.procedures}{.} {/plan.procedures}');
+    const xml = documentXml(renderDocx(template, { patient: { name: 'Ana', cpf: '52998224725', birthDate: null }, professional: { name: 'B', registration: 'CRM 1' }, application: { date: null }, plan: { procedures: ['☒ Laser'] } }, published));
+    expect(xml).toContain('52998224725 CRM 1 [] ☒ Laser ');
+    expect(deriveMaterializationConfiguration(template)).toEqual(published);
+  });
+
   it('lets only actionable generation failures reach the screen', () => {
     for (const code of [CONTRACT_CONTEXT_INCOMPLETE, 'PROFESSIONAL_PROFILE_REQUIRED']) {
       expect(publicGenerationError(storedGenerationError(Object.assign(new Error('Falta o CPF.'), { code })))).toBe('Falta o CPF.');

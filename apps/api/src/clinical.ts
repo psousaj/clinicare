@@ -7,6 +7,7 @@ import {
 } from '@clinicare/db';
 import { copyVerifiedPdfObject, deleteObject, downloadUrl, verifyPdfObject, newObjectKey } from './storage';
 import { anamnesisValidUntil } from './anamnesis-validity';
+import { withoutAnamnesisAlerts } from '@clinicare/config/anamnesis-alerts';
 import { recordConsent } from './consents';
 import { privacyPath } from '@clinicare/config/legal';
 import { requireActiveContractOwner, requireActiveOwner, requireActivePatient } from './patients';
@@ -80,7 +81,8 @@ async function lockedByToken(tx: any, token: string) {
   }
   return byToken(tx, token);
 }
-const publicShape = (row: any, branding: { clinicName: string; professionalName: string | null; professionalRegistration: string | null }, description: string | null = null) => ({ title: row.titleSnapshot, description, schema: row.schemaSnapshot, draft: unprotect(row.tenantId, 'applied_anamneses', row.id, 'draft', row), branding });
+// O paciente nunca sabe quais respostas levantam alerta (ADR 0030).
+const publicShape = (row: any, branding: { clinicName: string; professionalName: string | null; professionalRegistration: string | null }, description: string | null = null) => ({ title: row.titleSnapshot, description, schema: withoutAnamnesisAlerts(row.schemaSnapshot), draft: unprotect(row.tenantId, 'applied_anamneses', row.id, 'draft', row), branding });
 const clearDraft = { draftCiphertext: null, draftNonce: null, draftKeyVersion: null };
 
 export async function createAnamnesisRequest(tenantId: string, appliedId: string) {

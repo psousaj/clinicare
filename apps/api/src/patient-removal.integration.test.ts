@@ -516,10 +516,11 @@ integration('arquivar paciente com PostgreSQL', () => {
     // O pagamento aponta para o agendamento, que o apagar remove: quem impede é o próprio pagamento.
     expect(edges).toContainEqual({ child: 'payments', parent: 'appointments', onDelete: 'a' });
     // Cascatas que já existiam, as duas debaixo do que impede apagar (e a das observações ainda tem o gatilho de só
-    // acrescentar). A dos envios pelo WhatsApp é para a 2.2, que não os conhece, ainda apagar depois de um rollback.
+    // acrescentar). As dos envios pelo WhatsApp são para uma versão anterior, que não os conhece, ainda apagar depois de
+    // um rollback; a do contrato também está debaixo do acompanhamento.
     // O apagar não conta com nenhuma: uma nova precisa ser vista aqui.
     expect(edges.filter((edge) => edge.onDelete !== 'a').map((edge) => `${edge.child}>${edge.parent}`).sort())
-      .toEqual(['applied_anamnesis_notes>applied_anamneses', 'applied_document_revisions>applied_documents', 'whatsapp_deliveries>appointments']);
+      .toEqual(['applied_anamnesis_notes>applied_anamneses', 'applied_document_revisions>applied_documents', 'whatsapp_contract_deliveries>followup_contracts', 'whatsapp_deliveries>appointments']);
     // O que só se diz coberto não pode pender de algo que o apagar remove.
     const holds = new Set([...blocking, ...covered]);
     expect(edges.filter((edge) => covered.includes(edge.child) && !holds.has(edge.parent)).map((edge) => `${edge.child}>${edge.parent}`))

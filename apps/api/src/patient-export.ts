@@ -15,7 +15,7 @@ import {
   attendanceApplications, attendancePhotos, attendances, buildProtectedAad, clinicalNotes, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
   getDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
-  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents, quotes, whatsappDeliveries,
+  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents, quotes, whatsappContractDeliveries, whatsappDeliveries,
 } from '@clinicare/db';
 import type { ApplicationContent } from './application-map';
 import type { ClinicSession } from './auth-routes';
@@ -31,6 +31,7 @@ import { settle } from './installments';
 import { ATTACHMENT_TYPES, CATEGORY_NAMES, revealDeleteReason, revealOriginalName, revealTitle } from './patient-attachments';
 import { logger } from './logger';
 import { renderPatientHtml, type PatientExportData } from './patient-export-html';
+import { MARITAL_STATUS_WORDING } from './contract-values';
 import { isUuid, patientResponse } from './patients';
 import { permissionError } from './permissions';
 import { memberNames } from './professionals';
@@ -136,7 +137,7 @@ const answerValue = (value: unknown): unknown => {
 };
 
 /** Junta cada resposta à pergunta do formulário congelado, na ordem em que foi exibido. */
-function questionnaire(schema: unknown, answers: unknown) {
+export function questionnaire(schema: unknown, answers: unknown) {
   if (answers !== null && (typeof answers !== 'object' || Array.isArray(answers))) return [{ pergunta: 'Resposta', resposta: answerValue(answers) }];
   const values = (answers ?? {}) as Record<string, unknown>;
   const form = (schema ?? {}) as { properties?: Record<string, FormField>; 'x-propertyOrder'?: unknown };
@@ -196,7 +197,7 @@ const OPERATION_STATUS = { prepared: 'iniciada e não concluída', confirmed: 'c
 const ATTEMPT_STATUS = { reserved: 'documento baixado e não devolvido', return_received: 'documento devolvido e não confirmado', completed: 'concluída', cancelled: 'cancelada', expired: 'expirada' };
 const VALIDATION_STATUS = { validated: 'validada', invalid: 'inválida', unsupported: 'não suportada', indeterminate: 'indeterminada' };
 const EVIDENCE_EVENTS = { local_confirmation: 'confirmação da assinatura', external_export: 'download para assinar no GOV.BR', external_import: 'envio do documento assinado', external_accept: 'confirmação da assinatura GOV.BR' };
-const SIGNATURE_EVENTS = { signed: 'assinatura confirmada', stale: 'tentativa desatualizada', rejected: 'tentativa recusada', completed: 'processo concluído', cancelled: 'assinatura cancelada', external_cancelled: 'tentativa GOV.BR cancelada', revalidation_failed: 'conferência da assinatura externa falhou' };
+const SIGNATURE_EVENTS = { signed: 'assinatura confirmada', stale: 'tentativa desatualizada', rejected: 'tentativa recusada', completed: 'processo concluído', cancelled: 'assinatura cancelada', external_cancelled: 'tentativa GOV.BR cancelada', phone_updated: 'telefone de confirmação atualizado', revalidation_failed: 'conferência da assinatura externa falhou' };
 
 /**
  * Registros da assinatura de um papel, por contrato aplicado. Na pasta do paciente só entram os dele; os do
@@ -302,6 +303,10 @@ async function registration(ctx: Context) {
     email: values.email,
     telefone: values.phone,
     cpf: values.cpf,
+    rg: values.rg,
+    endereço: values.address,
+    estadoCivil: values.maritalStatus && MARITAL_STATUS_WORDING[values.maritalStatus],
+    profissão: values.profession,
     dataDeNascimento: values.birthDate,
     observações: values.notes ?? null,
     situação: ctx.patient.deletedAt ? 'desativado' : 'ativo',
@@ -346,18 +351,37 @@ async function schedule(ctx: Context) {
   }));
 }
 
-/** O que o sistema enviou sozinho pelo WhatsApp da clínica (ADR 0028). Telefone e texto não são guardados. */
+const WHATSAPP_STATUSES = { sending: 'não concluído', sent: 'enviada', failed: 'não enviada ou sem confirmação de envio' };
+
+/** O que o sistema enviou pelo WhatsApp da clínica (ADR 0028 e 0029). Telefone, link e texto não são guardados. */
 async function whatsappSends(ctx: Context) {
-  if (!ctx.appointments.length) return [];
-  const rows = await ctx.tx.select().from(whatsappDeliveries)
-    .where(and(eq(whatsappDeliveries.tenantId, ctx.tenantId), inArray(whatsappDeliveries.appointmentId, ctx.appointments.map((row) => row.id))))
-    .orderBy(asc(whatsappDeliveries.createdAt), asc(whatsappDeliveries.startsAt));
-  return rows.map((row) => ({
-    agendamento: ctx.appointmentNumber(row.appointmentId),
-    horárioAvisado: iso(row.startsAt),
-    situação: translate({ sending: 'não concluído', sent: 'enviada', failed: 'não enviada ou sem confirmação de envio' }, row.status),
-    registradoEm: iso(row.createdAt),
-  }));
+  const rows = ctx.appointments.length
+    ? await ctx.tx.select().from(whatsappDeliveries)
+      .where(and(eq(whatsappDeliveries.tenantId, ctx.tenantId), inArray(whatsappDeliveries.appointmentId, ctx.appointments.map((row) => row.id))))
+      .orderBy(asc(whatsappDeliveries.createdAt), asc(whatsappDeliveries.startsAt))
+    : [];
+  const contracts = ctx.followups.length
+    ? await ctx.tx.select({ send: whatsappContractDeliveries, followupId: followupContracts.followupId, title: followupContracts.titleSnapshot })
+      .from(whatsappContractDeliveries)
+      .innerJoin(followupContracts, and(eq(followupContracts.tenantId, whatsappContractDeliveries.tenantId), eq(followupContracts.id, whatsappContractDeliveries.followupContractId)))
+      .where(and(eq(whatsappContractDeliveries.tenantId, ctx.tenantId), inArray(followupContracts.followupId, ctx.followups.map((row) => row.id))))
+      .orderBy(asc(whatsappContractDeliveries.createdAt), asc(followupContracts.titleSnapshot), asc(followupContracts.id))
+    : [];
+  return [
+    ...rows.map((row) => ({
+      agendamento: ctx.appointmentNumber(row.appointmentId),
+      horárioAvisado: iso(row.startsAt),
+      situação: translate(WHATSAPP_STATUSES, row.status),
+      registradoEm: iso(row.createdAt),
+    })),
+    ...contracts.map(({ send, followupId, title }) => ({
+      acompanhamento: ctx.followupNumber(followupId),
+      linkDeAssinaturaDoContrato: title,
+      situação: translate(WHATSAPP_STATUSES, send.status),
+      últimoEnvioEm: iso(send.sentAt),
+      registradoEm: iso(send.createdAt),
+    })),
+  ];
 }
 
 async function confirmations(ctx: Context) {
@@ -619,12 +643,22 @@ function documentData(ctx: Context, row: typeof followupContracts.$inferSelect) 
   } catch {
     throw unreadable(ctx, 'followup_contracts', row.id, 'materialization_context');
   }
+  // O campo é guardado com o nome que foi escrito no documento: o novo ou o antigo.
+  const { paciente, patient, datas, application, contratacao, plan } = context;
+  const extra = (values: Array<[string, unknown]>) => Object.fromEntries(values.filter(([, value]) => value !== undefined));
+  const procedures = [plan?.procedures, contratacao?.procedimentos, contratacao?.procedimentos_com_sessoes].find((list) => Array.isArray(list));
   return {
-    nome: context.patient?.name ?? null,
-    cpf: context.patient?.cpf ?? null,
-    dataDeNascimento: context.patient?.birthDate ?? null,
-    dataDeAplicação: context.application?.date ?? null,
-    procedimentos: Array.isArray(context.plan?.procedures) ? context.plan.procedures.map(String) : [],
+    nome: paciente?.nome ?? patient?.name ?? null,
+    cpf: paciente?.cpf ?? patient?.cpf ?? null,
+    dataDeNascimento: paciente?.nascimento ?? patient?.birthDate ?? null,
+    dataDeAplicação: datas?.data_prevista ?? application?.date ?? null,
+    procedimentos: Array.isArray(procedures) ? procedures.map(String) : [],
+    ...extra([
+      ['idade', paciente?.idade], ['telefone', paciente?.telefone], ['email', paciente?.email], ['rg', paciente?.rg],
+      ['endereço', paciente?.endereco], ['estadoCivil', paciente?.estado_civil], ['profissão', paciente?.profissao],
+      ['valorTotal', context.valores?.total], ['valorPago', context.valores?.valor_pago], ['saldo', context.valores?.saldo],
+      ['formaDePagamento', context.valores?.forma_de_pagamento], ['parcelas', context.valores?.parcelas],
+    ]),
   };
 }
 

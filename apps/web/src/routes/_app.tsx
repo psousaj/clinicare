@@ -241,7 +241,7 @@ function AppLayout() {
           side="left"
           showCloseButton={false}
           className="sidebar mobile-navigation-sheet gap-0"
-          style={{ inset: 'max(12px, env(safe-area-inset-top)) auto max(12px, env(safe-area-inset-bottom)) 16px', width: 'min(320px, calc(100vw - 32px))', height: 'auto', maxWidth: 'none', padding: '18px 14px 14px', border: '1px solid rgb(233 237 232 / 90%)', borderRadius: 24, boxShadow: '0 24px 70px rgb(24 35 31 / 24%)' }}
+          style={{ inset: 'max(12px, env(safe-area-inset-top)) auto max(12px, env(safe-area-inset-bottom)) 16px', width: 'min(320px, calc(100vw - 32px))', height: 'auto', maxWidth: 'none', padding: '18px 14px 14px', border: '1px solid var(--border)', borderRadius: 24, boxShadow: '0 24px 70px rgb(24 35 31 / 24%)' }}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Menu principal</SheetTitle>

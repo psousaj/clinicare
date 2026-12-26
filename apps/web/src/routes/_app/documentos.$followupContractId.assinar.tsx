@@ -537,11 +537,11 @@ function RepresentativeSignPage() {
   if (history.isSuccess && professional?.status === 'signed' && !submitted) {
     return (
       <div className="grid gap-4">
-        <Link to="/documentos" className="text-sm font-semibold text-[#26785f] underline underline-offset-2">
+        <Link to="/documentos" className="text-sm font-semibold text-primary underline underline-offset-2">
           ← Voltar para documentos
         </Link>
         <section className="panel mx-auto grid w-full max-w-xl justify-items-center gap-2 text-center">
-          <div className="mx-auto grid size-14 place-items-center rounded-full bg-[#e8f2ed] text-2xl text-[#26785f]" aria-hidden="true">
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-accent text-2xl text-primary" aria-hidden="true">
             ✓
           </div>
           <h2 className="m-0">Você já assinou este documento</h2>
@@ -555,7 +555,7 @@ function RepresentativeSignPage() {
     return (
       <div className="grid gap-4">
         <section className="panel mx-auto grid w-full max-w-xl justify-items-center gap-2 text-center" aria-live="polite">
-          <div className="mx-auto grid size-14 place-items-center rounded-full bg-[#e8f2ed] text-2xl text-[#26785f]" aria-hidden="true">
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-accent text-2xl text-primary" aria-hidden="true">
             ✓
           </div>
           <div className="section-kicker">ASSINATURA DO REPRESENTANTE</div>
@@ -576,7 +576,7 @@ function RepresentativeSignPage() {
                 </Link>
               </Button>
             ) : (
-              queue.length > 1 && <span className="text-sm font-medium text-[#26785f]">Fila concluída — todos assinados.</span>
+              queue.length > 1 && <span className="text-sm font-medium text-primary">Fila concluída — todos assinados.</span>
             )}
             <Button variant="outline" asChild>
               <Link to="/documentos">Voltar para a lista</Link>
@@ -590,7 +590,7 @@ function RepresentativeSignPage() {
   if (subscription.isSuccess && !canSign) {
     return (
       <div className="grid gap-4">
-        <Link to="/documentos" className="text-sm font-semibold text-[#26785f] underline underline-offset-2">← Voltar para documentos</Link>
+        <Link to="/documentos" className="text-sm font-semibold text-primary underline underline-offset-2">← Voltar para documentos</Link>
         <section className="panel mx-auto grid w-full max-w-xl gap-3">
           <div className="section-kicker">ASSINATURA INDISPONÍVEL</div>
           <h2 className="m-0">Coleta de assinaturas exige Standard</h2>
@@ -608,19 +608,19 @@ function RepresentativeSignPage() {
 
   return (
     <div className="signing-flow mx-auto grid max-w-none gap-5 pb-24 lg:pb-0" data-step={step}>
-      <header className="grid gap-5 border-b border-[#e3e9e4] pb-5">
+      <header className="grid gap-5 border-b border-border pb-5">
         <nav className="flex flex-wrap items-center gap-2 text-sm" aria-label="Navegação">
-          <Link to="/documentos" className="font-semibold text-[#26785f] transition-colors hover:text-[#194d40]">
+          <Link to="/documentos" className="font-semibold text-primary transition-colors hover:text-accent-foreground">
             ← Documentos
           </Link>
-          <span className="text-[#85908b]" aria-hidden="true">·</span>
-          <span className="text-sm text-[#5b6b64]">{queueIndex >= 0 ? `Documento ${queueIndex + 1} de ${queue.length}` : 'Documento pendente'}</span>
-          <span className="min-w-0 flex-1 truncate font-medium text-[#1f2a26]">{patientName || title}</span>
+          <span className="text-muted-foreground" aria-hidden="true">·</span>
+          <span className="text-sm text-foreground-quiet">{queueIndex >= 0 ? `Documento ${queueIndex + 1} de ${queue.length}` : 'Documento pendente'}</span>
+          <span className="min-w-0 flex-1 truncate font-medium text-foreground">{patientName || title}</span>
         </nav>
         <div className="grid gap-4 md:flex md:items-center md:justify-between md:gap-6">
           <div className="min-w-0">
-            <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-[#1f2a26] sm:text-[32px]">Assinar como representante</h1>
-            <p className="m-0 text-base text-[#4a5a53]">{patientName || 'Paciente'} · {title}</p>
+            <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[32px]">Assinar como representante</h1>
+            <p className="m-0 text-base text-foreground-soft">{patientName || 'Paciente'} · {title}</p>
           </div>
           {(history.data || history.isPending) && <CurrentDocument className="md:w-[26rem] md:flex-none" history={history.data} loading={history.isPending} downloadUrl={pdfDownloadUrl} />}
         </div>
@@ -647,12 +647,12 @@ function RepresentativeSignPage() {
       <div className="grid gap-5">
         <aside
           ref={panelRef}
-          className="mx-auto grid w-full max-w-2xl gap-4 rounded-2xl border border-[#e3e9e4] bg-white p-4 shadow-sm sm:p-5 lg:sticky lg:top-4 lg:max-w-none"
+          className="mx-auto grid w-full max-w-2xl gap-4 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5 lg:sticky lg:top-4 lg:max-w-none"
           aria-label="Painel de assinatura"
         >
           <div className="grid gap-1">
-            <h2 className="m-0 text-lg font-bold text-[#1f2a26]">{step === 'confirm' ? 'Conferir e concluir' : saved && useSaved ? 'Sua assinatura salva' : 'Sua assinatura'}</h2>
-            <p className="m-0 text-sm text-[#40524a]">
+            <h2 className="m-0 text-lg font-bold text-foreground">{step === 'confirm' ? 'Conferir e concluir' : saved && useSaved ? 'Sua assinatura salva' : 'Sua assinatura'}</h2>
+            <p className="m-0 text-sm text-foreground-soft">
               {step === 'confirm'
                 ? 'Confira a prévia abaixo, aceite o termo e conclua.'
                 : saved && useSaved
@@ -662,8 +662,8 @@ function RepresentativeSignPage() {
           </div>
 
           {step === 'confirm' && (
-            <div ref={previewBlockRef} className="overflow-hidden rounded-2xl border border-[#e3e9e4] bg-white">
-              <p className="m-0 border-b border-[#e9ede8] bg-[#f7f8f5] p-3 text-sm font-semibold">Confira e ajuste a posição da assinatura</p>
+            <div ref={previewBlockRef} className="overflow-hidden rounded-2xl border border-border bg-card">
+              <p className="m-0 border-b border-border bg-background p-3 text-sm font-semibold">Confira e ajuste a posição da assinatura</p>
               {(pdfUrl || previewUrl) ? (
                 <PreviewPdf
                   url={pdfUrl ?? previewUrl!}
@@ -672,14 +672,14 @@ function RepresentativeSignPage() {
                   onPlacementChange={handlePlacementChange}
                 />
               ) : (
-                <p className="m-0 p-4 text-sm text-[#40524a]" role="status">Carregando o documento…</p>
+                <p className="m-0 p-4 text-sm text-foreground-soft" role="status">Carregando o documento…</p>
               )}
             </div>
           )}
 
           {step === 'sign' && (saved && useSaved ? (
             <div className="grid gap-2">
-              <div className="grid justify-items-center gap-1 rounded-xl border-2 border-[#26785f] bg-white px-3 py-4">
+              <div className="grid justify-items-center gap-1 rounded-xl border-2 border-primary paper px-3 py-4">
                 <img src={saved} alt="Sua assinatura salva" className="max-h-28 w-auto max-w-full object-contain" />
               </div>
               <div className="flex flex-wrap gap-2">
@@ -708,10 +708,10 @@ function RepresentativeSignPage() {
                     Voltar para a salva
                   </Button>
                 )}
-                <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[#40524a]">
+                <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground-soft">
                   <input
                     type="checkbox"
-                    className="size-4 accent-[#26785f]"
+                    className="size-4 accent-primary"
                     checked={saveAsDefault}
                     onChange={(event) => setSaveAsDefault(event.target.checked)}
                   />
@@ -730,12 +730,12 @@ function RepresentativeSignPage() {
           )}
 
           {step === 'sign' && !signed && (
-            <p className="m-0 rounded-lg bg-[#f7f8f5] px-3 py-2 text-sm text-[#5b6b64]" role="status">
+            <p className="m-0 rounded-lg bg-background px-3 py-2 text-sm text-foreground-quiet" role="status">
               Desenhe sua assinatura para continuar.
             </p>
           )}
 
-          <hr className="m-0 border-[#eef1ed]" />
+          <hr className="m-0 border-border" />
 
           <div className={step === 'confirm' ? 'grid gap-4' : 'hidden'}>
             <SignChecklist
@@ -750,7 +750,7 @@ function RepresentativeSignPage() {
             <input
               ref={consentInputRef}
               type="checkbox"
-              className="mt-0.5 size-5 flex-none accent-[#26785f]"
+              className="mt-0.5 size-5 flex-none accent-primary"
               checked={consentGiven}
               onChange={(event) => {
                 setConsentGiven(event.target.checked);
@@ -765,17 +765,17 @@ function RepresentativeSignPage() {
           </div>
 
           {previewBusy && (
-            <p className="m-0 text-sm text-[#40524a]" role="status">
+            <p className="m-0 text-sm text-foreground-soft" role="status">
               Gerando a prévia do documento assinado…
             </p>
           )}
           {message && (
-            <p className="m-0 text-sm font-medium text-[#b3261e]" role="alert">
+            <p className="m-0 text-sm font-medium text-destructive" role="alert">
               {message}
             </p>
           )}
 
-          <div className="sticky bottom-0 z-10 -mx-1 grid gap-2 bg-white px-1 pb-1 pt-3">
+          <div className="sticky bottom-0 z-10 -mx-1 grid gap-2 bg-card px-1 pb-1 pt-3">
             <Button
               type="button"
               className="min-h-12 w-full text-base transition-transform duration-150 ease-out active:scale-[0.97]"
@@ -784,7 +784,7 @@ function RepresentativeSignPage() {
             >
               {confirmBusy ? 'Gerando documento assinado…' : step === 'sign' ? 'Continuar para confirmação' : 'Assinar documento'}
             </Button>
-            <Button variant="ghost" size="sm" asChild className="justify-self-center text-[#5b6b64]">
+            <Button variant="ghost" size="sm" asChild className="justify-self-center text-foreground-quiet">
               <Link to="/documentos">Voltar</Link>
             </Button>
           </div>

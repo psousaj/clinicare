@@ -1,5 +1,6 @@
 import { FormDialog, Field } from '@/components/FormDialog';
 import { CpfField } from '@/components/CpfField';
+import { PatientContractFields } from '@/components/PatientContractFields';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ClinicalNotesNotice } from '@/components/ClinicalNotesNotice';
@@ -24,6 +25,10 @@ export function EditPatientDialog({ open, onOpenChange, patient }: { open: boole
         phone: String(form.get('phone') ?? '').trim() || null,
         cpf: String(form.get('cpf') ?? '').trim() || null,
         birthDate: String(form.get('birthDate') ?? '') || null,
+        rg: String(form.get('rg') ?? '').trim() || null,
+        address: String(form.get('address') ?? '').trim() || null,
+        maritalStatus: String(form.get('maritalStatus') ?? '') || null,
+        profession: String(form.get('profession') ?? '').trim() || null,
         // Sem ver as observações, enviá-las vazias apagaria o que outra pessoa registrou.
         ...(canSeeNotes && { notes: String(form.get('notes') ?? '').trim() || null }),
       })}
@@ -40,6 +45,7 @@ export function EditPatientDialog({ open, onOpenChange, patient }: { open: boole
             <Textarea name="notes" defaultValue={patient.notes ?? ''} />
           </Label>
         ) : <ClinicalNotesNotice existing />}
+        <PatientContractFields patient={patient} />
       </div>
     </FormDialog>
   );

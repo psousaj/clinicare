@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useFollowupFrozen } from '@/lib/entitlements';
 import { isStandaloneCharge } from '@/lib/payments';
 import type { Followup, FollowupItem } from '@/lib/schemas';
+import { AnamnesisAlerts } from './AnamnesisAlerts';
 
 type OpenSession = { followup: Followup; item: FollowupItem };
 
@@ -32,8 +33,9 @@ export function RegisterAttendanceDialog({ open, patientId, followups, sessions,
           <DialogTitle className="font-[Manrope] text-xl font-bold tracking-tight">Registrar atendimento</DialogTitle>
           <DialogDescription>O que foi feito? A sessão contratada abate do acompanhamento; o avulso é cobrado à parte.</DialogDescription>
         </DialogHeader>
+        <AnamnesisAlerts patientId={patientId} />
         <QueryError query={followups} />
-        {followups.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando os acompanhamentos…</p>}
+        {followups.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando os acompanhamentos…</p>}
         <ul className="patient-choices">
           {sessions.map(({ followup, item }) => (
             <li key={item.id}>
@@ -50,7 +52,7 @@ export function RegisterAttendanceDialog({ open, patientId, followups, sessions,
             </button>
           </li>
         </ul>
-        {waiting.length > 0 && <p className="m-0 text-sm text-[#5b6862]">Ainda sem sessões liberadas: {waiting.map(({ offerName }) => offerName).join(', ')}. Veja o motivo na aba Acompanhamentos.</p>}
+        {waiting.length > 0 && <p className="m-0 text-sm text-foreground-quiet">Ainda sem sessões liberadas: {waiting.map(({ offerName }) => offerName).join(', ')}. Veja o motivo na aba Acompanhamentos.</p>}
       </DialogContent>
     </Dialog>
   );

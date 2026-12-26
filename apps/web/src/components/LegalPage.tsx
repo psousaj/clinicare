@@ -29,10 +29,10 @@ export function LegalPage({ document: legal, notice }: { document: LegalDocument
             <SectionLinks sections={legal.sections} />
           </nav>
         </div>
-        <article className="max-w-[68ch] min-w-0 text-base leading-[1.7] break-words text-[#37453f] [&_p]:m-0">
+        <article className="max-w-[68ch] min-w-0 text-base leading-[1.7] break-words text-foreground-soft [&_p]:m-0">
           <h1 className="m-0 font-display text-[30px] leading-tight font-semibold tracking-[-0.02em] text-balance text-foreground sm:text-[36px]">{legal.title}</h1>
-          <p className="!mt-2 text-sm text-[#5b6862]">Versão de {longDate(legal.version)}</p>
-          <details className="group mt-6 rounded-xl border border-solid border-border bg-white lg:hidden">
+          <p className="!mt-2 text-sm text-foreground-quiet">Versão de {longDate(legal.version)}</p>
+          <details className="group mt-6 rounded-xl border border-solid border-border bg-card lg:hidden">
             <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between rounded-xl px-4 text-[15px] font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
               Nesta página
               <ChevronDown className="size-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
@@ -65,7 +65,7 @@ function SectionBody({ section }: { section: LegalSection }) {
 const SectionLinks = ({ sections }: { sections: LegalSection[] }) => (
   <ul className="m-0 grid list-none p-0">
     {sections.map(({ heading }) => (
-      <li key={heading}><a href={`#${anchor(heading)}`} className="flex min-h-11 items-center rounded-md py-1 text-[15px] leading-snug text-[#4c5a54] no-underline outline-none hover:text-primary hover:underline hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:min-h-9 lg:text-sm">{heading}</a></li>
+      <li key={heading}><a href={`#${anchor(heading)}`} className="flex min-h-11 items-center rounded-md py-1 text-[15px] leading-snug text-foreground-soft no-underline outline-none hover:text-primary hover:underline hover:underline-offset-4 focus-visible:ring-[3px] focus-visible:ring-ring/50 lg:min-h-9 lg:text-sm">{heading}</a></li>
     ))}
   </ul>
 );
@@ -85,7 +85,7 @@ export function LegalFrame({ children }: { children: ReactNode }) {
 const TermsLink = ({ to, children }: { to: '/termos' | '/privacidade'; children: string }) => <Link to={to} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline underline-offset-4">{children}</Link>;
 
 /** Acima do botão que cria a conta. Os links abrem em outra aba, para não perder o que já foi preenchido. */
-export const SignUpTerms = () => <p className="m-0 text-sm leading-relaxed text-[#5b6862]">Ao criar uma conta, você concorda com os <TermsLink to="/termos">Termos de Uso</TermsLink> e a <TermsLink to="/privacidade">Política de Privacidade</TermsLink>.</p>;
+export const SignUpTerms = () => <p className="m-0 text-sm leading-relaxed text-foreground-quiet">Ao criar uma conta, você concorda com os <TermsLink to="/termos">Termos de Uso</TermsLink> e a <TermsLink to="/privacidade">Política de Privacidade</TermsLink>.</p>;
 
 /** Links para os dois textos. `newTab` onde há algo preenchido que não pode se perder. */
 export function LegalLinks({ newTab = false }: { newTab?: boolean }) {

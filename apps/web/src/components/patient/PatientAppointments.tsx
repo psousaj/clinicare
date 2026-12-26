@@ -29,7 +29,7 @@ export function PatientAppointments({ patientId, history, onSchedule }: { patien
     <section className="panel" aria-labelledby="ficha-agendamentos">
       <div className="panel-header"><h2 id="ficha-agendamentos">Agendamentos em aberto</h2></div>
       <QueryError query={appointments} />
-      {appointments.isPending && upcoming.length === 0 && <p className="m-0 text-sm text-[#5b6862]" role="status">Carregando agendamentos…</p>}
+      {appointments.isPending && upcoming.length === 0 && <p className="m-0 text-sm text-foreground-quiet" role="status">Carregando agendamentos…</p>}
       {appointments.isSuccess && upcoming.length === 0 && (
         <div className="patient-empty"><p>Nenhum agendamento em aberto.</p><Button type="button" size="sm" variant="outline" onClick={onSchedule}>Agendar horário</Button></div>
       )}

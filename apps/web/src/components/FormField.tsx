@@ -12,7 +12,7 @@ export function FormField({ label, name, error, hint, className, children }: { l
     <div className={cn('grid min-w-0 content-start gap-1.5', className)}>
       <Label htmlFor={id}>{label}</Label>
       {children({ id, name, 'aria-invalid': error ? true : undefined, 'aria-describedby': describedBy })}
-      {hint && <p id={`${id}-hint`} className="m-0 text-xs text-[#5b6862]">{hint}</p>}
+      {hint && <p id={`${id}-hint`} className="m-0 text-xs text-foreground-quiet">{hint}</p>}
       {error && <p id={`${id}-error`} className="m-0 text-sm text-destructive">{error}</p>}
     </div>
   );

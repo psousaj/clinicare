@@ -10,18 +10,18 @@
   gap: 6px;
   padding-bottom: 5px;
   border-radius: 8px;
-  color: #5b6862;
+  color: var(--foreground-quiet);
   font-size: 11px;
   text-align: center;
 }
-.finance-chart-month[data-selected='true'] { background: #e8f2ed; color: #194d40; font-weight: 700; }
-.finance-chart-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid #c9d3cc; }
+.finance-chart-month[data-selected='true'] { background: var(--accent); color: var(--accent-foreground); font-weight: 700; }
+.finance-chart-bars { display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--border-strong); }
 .finance-chart-bars > span { flex: 0 1 12px; min-width: 0; border-radius: 3px 3px 0 0; }
-.finance-chart-received { background: #26785f; }
-.finance-chart-expenses { background: #e0a94a; }
+.finance-chart-received { background: var(--primary); }
+.finance-chart-expenses { background: var(--chart-2); }
 
-/* Folha de impressão (recibo e demonstrativo do repasse). Na tela, uma folha dentro da página; no papel, só ela. */
-.print-sheet { background: #fff; color: #25312d; overflow-wrap: anywhere; }
+/* Folha de impressão (recibo e demonstrativo do repasse). Na tela, uma folha dentro da página, sempre clara (classe `paper`); no papel, só ela. */
+.print-sheet { overflow-wrap: anywhere; }
 
 @media print {
   /* Tudo o que não leva à folha sai do papel: menu, topo, avisos, rodapé e os botões da própria tela. */
@@ -31,7 +31,7 @@
   .content-wrap:has(.print-sheet) .print-hidden,
   #root:has(.print-sheet) [data-sonner-toaster] { display: none !important; }
 
-  html:has(.print-sheet), body:has(.print-sheet) { min-width: 0; min-height: 0; background: #fff; }
+  html:has(.print-sheet), body:has(.print-sheet) { min-width: 0; min-height: 0; background: var(--paper); }
   .app-shell:has(.print-sheet), .app-shell:has(.print-sheet) .main-area { display: block; min-height: 0; margin: 0; }
   .content-wrap:has(.print-sheet) { padding: 0; }
   /* A quebra de página dentro de grid põe o rodapé por cima das últimas linhas: no papel tudo é bloco. */

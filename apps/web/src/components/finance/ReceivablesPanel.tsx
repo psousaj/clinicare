@@ -35,13 +35,13 @@ export function ReceivablesPanel({ view, onView }: { view: ReceivableView; onVie
     <section className="panel" aria-labelledby="a-receber">
       <div className="panel-header">
         <h2 id="a-receber" ref={title} tabIndex={-1} className="outline-none [word-spacing:.12em]">A receber</h2>
-        {totals && <p className="m-0 text-sm text-[#5b6862]"><strong className="text-base text-foreground tabular-nums">{currency(totals.outstandingCents)}</strong> ao todo</p>}
+        {totals && <p className="m-0 text-sm text-foreground-quiet"><strong className="text-base text-foreground tabular-nums">{currency(totals.outstandingCents)}</strong> ao todo</p>}
       </div>
       <FilterPills label="Situação do vencimento" options={receivableViews.map((value) => [value, totals ? `${views[value].label}: ${currency(totals[views[value].part])}` : views[value].label] as const)} value={view} onChange={onView} />
       <div className="mt-4">
-        {!data && (list.isError ? <QueryError query={list} /> : <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando…</p>)}
+        {!data && (list.isError ? <QueryError query={list} /> : <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando…</p>)}
         {data && items.length === 0 && (
-          <p role="status" className="m-0 text-sm text-[#5b6862]">
+          <p role="status" className="m-0 text-sm text-foreground-quiet">
             {views[view].empty}{' '}
             {view !== 'undated' && <>Sem data combinada, a cobrança fica em <button type="button" className="text-button text-sm!" onClick={() => onView('undated')}>Sem vencimento</button>.</>}
           </p>

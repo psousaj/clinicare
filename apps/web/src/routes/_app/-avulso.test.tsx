@@ -9,7 +9,7 @@ import { subscriptionFor } from '@/test-subscription';
 
 // O jsdom não tem captura de ponteiro, que o aviso usa ao ser clicado.
 beforeAll(() => { Element.prototype.setPointerCapture ??= () => undefined; });
-afterEach(() => { toast.dismiss(); cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); toast.dismiss(); vi.unstubAllGlobals(); });
 
 const patient = { id: 'p1', fullName: 'Marina Alves', phone: '11999990000', email: null, createdAt: '2026-09-29T10:00:00Z' };
 const procedure = { id: 'pr1', name: 'Limpeza de pele', baseSessions: 1, durationMinutes: 45, standalone: true, active: true, priceCents: 15000, sessionSchema: { type: 'object', properties: {} }, versions: [] };

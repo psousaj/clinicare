@@ -4,9 +4,9 @@ import { cn } from '@/lib/utils';
 
 const tones: Record<Tone, string> = {
   neutral: 'bg-accent text-accent-foreground',
-  success: 'bg-[#cfe7dc] text-[#124132]',
-  warning: 'bg-[#fbf1d9] text-[#7a5610]',
-  danger: 'bg-[#f8e4e1] text-[#8a2a1f]',
+  success: 'bg-success-soft text-success-ink',
+  warning: 'bg-warning-soft text-warning-ink',
+  danger: 'bg-danger-soft text-danger-ink',
 };
 
 export function StatusBadge({ tone, icon, children }: { tone: Tone; icon?: ReactNode; children: string }) {

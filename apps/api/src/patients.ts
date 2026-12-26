@@ -64,9 +64,22 @@ export async function requireActiveContractOwner(tx: Transaction, tenantId: stri
 export const notOfArchivedPatient = (tenantId: string, patientId: Column) => sql`not exists (select 1 from patients archived
   where archived.tenant_id = ${tenantId} and archived.id = ${patientId} and archived.deleted_at is not null)`;
 
-export type PatientInput = { fullName?: unknown; email?: unknown; phone?: unknown; cpf?: unknown; birthDate?: unknown; notes?: unknown };
+export type PatientInput = { fullName?: unknown; email?: unknown; phone?: unknown; cpf?: unknown; birthDate?: unknown; notes?: unknown; rg?: unknown; address?: unknown; maritalStatus?: unknown; profession?: unknown };
 
-type ProtectedField = 'email' | 'phone' | 'cpf' | 'notes';
+export const MARITAL_STATUSES = ['single', 'married', 'stable_union', 'separated', 'divorced', 'widowed'] as const;
+export type MaritalStatus = (typeof MARITAL_STATUSES)[number];
+
+/** Textos de uma linha do cadastro, todos opcionais: o que se vê na mensagem e o tamanho máximo. */
+const TEXT_FIELDS = { rg: ['RG', 30], address: ['Endereço', 200], profession: ['Profissão', 80] } as const;
+type TextField = keyof typeof TEXT_FIELDS;
+// Quebras de linha e espaços repetidos viram um espaço: o valor entra no meio de uma frase do contrato.
+const oneLine = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() || null : null);
+
+/** O nome da coluna de cada campo cifrado; é também o que entra no AAD. */
+const PROTECTED_COLUMNS = { email: 'email', phone: 'phone', cpf: 'cpf', notes: 'notes', rg: 'rg', address: 'address', maritalStatus: 'marital_status', profession: 'profession' } as const;
+type ProtectedField = keyof typeof PROTECTED_COLUMNS;
+const PROTECTED_FIELDS = Object.keys(PROTECTED_COLUMNS) as ProtectedField[];
+const SEARCHABLE = ['email', 'phone', 'cpf'] as const;
 
 function encrypted(row: PatientRow, field: ProtectedField): string | null {
   const value = row[`${field}Ciphertext` as keyof PatientRow] as string | null;
@@ -74,7 +87,20 @@ function encrypted(row: PatientRow, field: ProtectedField): string | null {
   const nonce = row[`${field}Nonce` as keyof PatientRow] as string | null;
   const keyVersion = row[`${field}KeyVersion` as keyof PatientRow] as number | null;
   if (!nonce || !keyVersion) throw new Error(`Invalid encrypted patient ${field} value.`);
-  return decryptValue({ ciphertext: value, nonce, keyVersion }, buildPatientAad(row.tenantId, row.id, field, keyVersion));
+  return decryptValue({ ciphertext: value, nonce, keyVersion }, buildPatientAad(row.tenantId, row.id, PROTECTED_COLUMNS[field], keyVersion));
+}
+
+/** Os dados protegidos do cadastro em claro, para quem os usa fora da resposta, como o contrato. */
+export function patientIdentity(row: PatientRow) {
+  return {
+    email: encrypted(row, 'email'),
+    phone: encrypted(row, 'phone'),
+    cpf: encrypted(row, 'cpf'),
+    rg: encrypted(row, 'rg'),
+    address: encrypted(row, 'address'),
+    maritalStatus: encrypted(row, 'maritalStatus') as MaritalStatus | null,
+    profession: encrypted(row, 'profession'),
+  };
 }
 
 // `includeNotes: false` é para quem não tem dado clínico: a resposta sai sem o campo, que nem é decifrado.
@@ -88,6 +114,10 @@ export function patientResponse(row: PatientRow, actorId?: string | null, includ
     email: canDecrypt ? encrypted(row, 'email') : null,
     phone: canDecrypt ? encrypted(row, 'phone') : null,
     cpf: canDecrypt ? encrypted(row, 'cpf') : null,
+    rg: canDecrypt ? encrypted(row, 'rg') : null,
+    address: canDecrypt ? encrypted(row, 'address') : null,
+    maritalStatus: canDecrypt ? encrypted(row, 'maritalStatus') as MaritalStatus | null : null,
+    profession: canDecrypt ? encrypted(row, 'profession') : null,
     ...(includeNotes ? { notes: canDecrypt ? encrypted(row, 'notes') : null } : {}),
     birthDate: row.birthDate,
     active: !row.deletedAt,
@@ -95,6 +125,8 @@ export function patientResponse(row: PatientRow, actorId?: string | null, includ
     updatedAt: row.updatedAt,
   };
 }
+
+const invalidField = (message: string) => Object.assign(new Error(message), { status: 400 });
 
 export function validatePatientInput(input: PatientInput, partial = false) {
   if (!partial && (typeof input.fullName !== 'string' || input.fullName.trim().length < 2)) throw new Error('Nome completo é obrigatório.');
@@ -104,22 +136,33 @@ export function validatePatientInput(input: PatientInput, partial = false) {
   if (input.phone != null && typeof input.phone !== 'string') throw new Error('Telefone inválido.');
   if (input.cpf != null) normalizeCpf(input.cpf);
   if (input.notes != null && typeof input.notes !== 'string') throw new Error('Notas inválidas.');
+  for (const [field, [label, max]] of Object.entries(TEXT_FIELDS)) {
+    const value = input[field as TextField];
+    if (value == null) continue;
+    if (typeof value !== 'string') throw invalidField(`${label}: valor inválido.`);
+    if ((oneLine(value)?.length ?? 0) > max) throw invalidField(`${label}: use até ${max} caracteres.`);
+  }
+  if (input.maritalStatus != null && input.maritalStatus !== '' && !(MARITAL_STATUSES as readonly unknown[]).includes(input.maritalStatus)) throw invalidField('Estado civil inválido.');
 }
 
-function encryptedColumns(tenantId: string, id: string, input: PatientInput, fields: ProtectedField[] = ['email', 'phone', 'cpf', 'notes']) {
-  void tenantId; void id;
+const normalizedValue = (input: PatientInput, field: ProtectedField): string | null => {
+  if (field === 'email') return normalizeEmail(input.email);
+  if (field === 'phone') return normalizePhone(input.phone);
+  if (field === 'cpf') return normalizeCpf(input.cpf);
+  if (field === 'notes') return typeof input.notes === 'string' && input.notes.trim() ? input.notes.trim() : null;
+  return oneLine(input[field]);
+};
+
+function encryptedColumns(tenantId: string, id: string, input: PatientInput, fields: ProtectedField[] = PROTECTED_FIELDS) {
   const result: Record<string, unknown> = {};
   for (const field of fields) {
-    const value = field === 'email' ? normalizeEmail(input.email)
-      : field === 'phone' ? normalizePhone(input.phone)
-        : field === 'cpf' ? normalizeCpf(input.cpf)
-          : typeof input.notes === 'string' && input.notes.trim() ? input.notes.trim() : null;
-    const encryptedValue = value == null ? null : encryptValue(value, buildPatientAad(tenantId, id, field));
+    const value = normalizedValue(input, field);
+    const encryptedValue = value == null ? null : encryptValue(value, buildPatientAad(tenantId, id, PROTECTED_COLUMNS[field]));
     result[`${field}Ciphertext`] = encryptedValue?.ciphertext ?? null;
     result[`${field}Nonce`] = encryptedValue?.nonce ?? null;
     result[`${field}KeyVersion`] = encryptedValue?.keyVersion ?? null;
-    if (field !== 'notes') {
-      result[`${field}SearchHash`] = value == null ? null : searchHmac(tenantId, field, value);
+    if ((SEARCHABLE as readonly string[]).includes(field)) {
+      result[`${field}SearchHash`] = value == null ? null : searchHmac(tenantId, field as (typeof SEARCHABLE)[number], value);
       result[`${field}SearchKeyVersion`] = value == null ? null : SEARCH_HMAC_KEY_VERSION;
     }
   }
@@ -207,8 +250,8 @@ export async function updatePatient(tenantId: string, id: string, body: PatientI
 
   // Only encrypt fields explicitly present in a patch. This avoids decrypting
   // existing protected values merely to update an unrelated public field.
-  const protectedFields = (['email', 'phone', 'cpf', 'notes'] as const).filter((field) => input[field] !== undefined);
-  if (protectedFields.length) Object.assign(values, encryptedColumns(tenantId, id, input, [...protectedFields]));
+  const protectedFields = PROTECTED_FIELDS.filter((field) => input[field] !== undefined);
+  if (protectedFields.length) Object.assign(values, encryptedColumns(tenantId, id, input, protectedFields));
 
   const row = await getDatabase().transaction(async (tx) => {
     await requireActivePatient(tx, tenantId, id);

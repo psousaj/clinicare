@@ -128,7 +128,7 @@ function ChargeForm({ followup, appointment, due, patientName, patientPhone, onC
           <h3 ref={result} id={`${id}-result`} tabIndex={-1} className="m-0 text-center text-base font-semibold outline-none">QR de {currency(current.amountCents)} para {current.merchantName}</h3>
           <PixQr payload={current.payload} label={`QR do Pix de ${currency(current.amountCents)} para ${current.merchantName}`} />
           <WhatsAppButton phone={patientPhone} text={message} label="Enviar por WhatsApp" variant="outline" className="w-full" />
-          <p role="note" className="m-0 flex gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p role="note" className="m-0 flex gap-2 rounded-lg border border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span><strong>Confira no app do banco antes de tocar em Recebi.</strong> O sistema não sabe se o Pix caiu, e comprovante pode ser falso.</span>
           </p>

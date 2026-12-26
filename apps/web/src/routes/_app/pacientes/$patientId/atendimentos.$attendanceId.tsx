@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { AttendanceApplicationMap } from '@/components/application-map/AttendanceApplicationMap';
 import { CancelAttendanceDialog } from '@/components/CancelAttendanceDialog';
 import { StandaloneCharges } from '@/components/finance/StandaloneCharges';
+import { AnamnesisAlerts } from '@/components/patient/AnamnesisAlerts';
 import { ARCHIVED_TEXT } from '@/components/patient/ArchivedPatient';
 import { AllergyAlert } from '@/components/patient/PatientProblems';
 import { usePatient, usePatientFollowups } from '@/components/patient/record';
@@ -59,7 +60,10 @@ function AttendanceFollowUp() {
             <Button type="button" variant="outline" size="sm" className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => { void followups.refetch(); setCancelling(true); }}>Cancelar atendimento</Button>
           )}
         </div>
-        <AllergyAlert patientId={patientId} />
+        <div className="grid gap-2">
+          <AllergyAlert patientId={patientId} />
+          <AnamnesisAlerts patientId={patientId} />
+        </div>
         <QueryError query={attendance} />
         {attendance.isPending && <p className="section-note">Carregando…</p>}
       </section>
@@ -67,10 +71,10 @@ function AttendanceFollowUp() {
         <section className="panel" aria-labelledby="cobranca-titulo">
           <div className="panel-header"><h2 id="cobranca-titulo">Cobrança</h2></div>
           {!attendance.data?.followupId
-            ? <p className="m-0 text-sm text-[#5b6862]">Este avulso foi feito antes de a cobrança ser criada junto com o atendimento, então não tem cobrança.</p>
+            ? <p className="m-0 text-sm text-foreground-quiet">Este avulso foi feito antes de a cobrança ser criada junto com o atendimento, então não tem cobrança.</p>
             : followup ? <StandaloneCharges charges={[followup]} readOnly={archived} />
               : followups.isError ? <QueryError query={followups} />
-                : <p role="status" className="m-0 text-sm text-[#5b6862]">{followups.isFetching ? 'Carregando a cobrança…' : 'Cobrança não encontrada.'}</p>}
+                : <p role="status" className="m-0 text-sm text-foreground-quiet">{followups.isFetching ? 'Carregando a cobrança…' : 'Cobrança não encontrada.'}</p>}
         </section>
       )}
       {attendance.data && (
@@ -96,7 +100,7 @@ function Record({ attendance, canUseStandardDetails, locked }: { attendance: Att
   return (
     <section className="panel grid gap-4">
       <div className="panel-header"><div><div className="section-kicker">REGISTRO</div><h2>Observações e dados</h2></div></div>
-      {locked && <p className="m-0 text-sm text-[#5b6862]" role="status">{locked}</p>}
+      {locked && <p className="m-0 text-sm text-foreground-quiet" role="status">{locked}</p>}
       {locked && (
         <div className="grid gap-3">
           {attendance.appointmentId && <p className="section-note">Duração: {attendance.durationMinutes ?? '—'} min</p>}

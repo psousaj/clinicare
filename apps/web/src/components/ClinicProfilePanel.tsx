@@ -19,9 +19,9 @@ export function ClinicProfilePanel() {
         <h2>Dados da clínica</h2>
         {profile.data && <StatusBadge tone={missing ? 'warning' : 'success'}>{missing ? 'Incompletos' : 'Completos'}</StatusBadge>}
       </div>
-      <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">Estes dados aparecem no recibo que você entrega ao paciente. O nome também aparece no painel, nos contratos e nas mensagens.</p>
+      <p className="m-0 max-w-[75ch] text-sm text-foreground-quiet">Estes dados aparecem no recibo que você entrega ao paciente. O nome também aparece no painel, nos contratos e nas mensagens.</p>
       <QueryError query={profile} />
-      {profile.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando os dados da clínica…</p>}
+      {profile.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando os dados da clínica…</p>}
       {profile.data && <ProfileForm profile={profile.data} />}
     </section>
   );

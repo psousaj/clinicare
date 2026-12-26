@@ -1,6 +1,7 @@
 import '@/components/patient/patient.css';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
+import { AnamnesisAlerts } from '@/components/patient/AnamnesisAlerts';
 import { AllergyAlert } from '@/components/patient/PatientProblems';
 import { SchemaForm } from '@/components/SchemaForm';
 import { Button } from '@/components/ui/button';
@@ -40,6 +41,7 @@ export function AttendanceRecordForm({ patientId, procedureName, schema, target 
   return (
     <div className="grid max-w-2xl gap-4">
       <AllergyAlert patientId={patientId} />
+      <AnamnesisAlerts patientId={patientId} />
       <p className="section-note m-0">{procedureName} · depois de salvar você poderá anexar fotos{has(APPLICATION_MAP_FEATURE) ? ', marcar as aplicações no mapa' : ''} e acompanhar o atendimento.</p>
       <SchemaForm
         schema={schema}
@@ -54,9 +56,9 @@ export function AttendanceRecordForm({ patientId, procedureName, schema, target 
               <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} />
             </Label>
             {standalone && (conflict || uncertain) && (
-              <p role="alert" className="m-0 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+              <p role="alert" className="m-0 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
                 {conflict
-                  ? <>Uma tentativa anterior de registrar este atendimento já pode ter sido gravada, com outros dados. <Link to="/pacientes/$patientId" params={{ patientId }} target="_blank" className="font-semibold text-amber-900 underline">Confira na ficha do paciente (abre outra aba)</Link>. Se ele já estiver lá, não salve de novo: seriam dois atendimentos e duas cobranças.</>
+                  ? <>Uma tentativa anterior de registrar este atendimento já pode ter sido gravada, com outros dados. <Link to="/pacientes/$patientId" params={{ patientId }} target="_blank" className="font-semibold text-warning-ink underline">Confira na ficha do paciente (abre outra aba)</Link>. Se ele já estiver lá, não salve de novo: seriam dois atendimentos e duas cobranças.</>
                   : 'Não deu para confirmar se o atendimento foi gravado. Pode salvar de novo: ele não entra nem é cobrado duas vezes.'}
               </p>
             )}

@@ -62,7 +62,7 @@ export function PatientExport({ patientId, patientName, open, onOpenChange }: { 
             </ul>
             <p className="m-0 text-muted-foreground">O que foi cancelado ou excluído entra marcado. Se algum arquivo não puder ser lido, o ZIP traz a lista do que faltou.</p>
           </div>
-          <p role="note" className="m-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p role="note" className="m-0 rounded-lg border border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
             <strong>Contém dados de saúde e documentos pessoais.</strong> Entregue só ao próprio paciente ou a quem o representa, e apague a cópia deste aparelho depois. A exportação fica registrada na auditoria da clínica.
           </p>
           {state && (state.error

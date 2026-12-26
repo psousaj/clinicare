@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Field } from '@/components/Field';
 import { CpfField } from '@/components/CpfField';
 import { FormPage } from '@/components/FormPage';
+import { PatientContractFields } from '@/components/PatientContractFields';
 import { Textarea } from '@/components/ui/textarea';
 import { parseForm, patientForm } from '@/lib/forms';
 import { ClinicalNotesNotice } from '@/components/ClinicalNotesNotice';
@@ -27,6 +28,7 @@ function NewPatient() {
           <Textarea name="notes" rows={4} />
         </Field>
       ) : <ClinicalNotesNotice />}
+      <PatientContractFields />
     </FormPage>
   );
 }

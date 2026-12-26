@@ -79,14 +79,14 @@ export function PreviewPdf({
     return () => window.clearTimeout(timer);
   }, [pageCount, placement.pageIndex]);
 
-  if (error) return <p className="m-0 bg-[#fff7f7] p-4 text-sm text-[#b3261e]" role="alert">{error}</p>;
-  if (pageCount === 0) return <div className="h-72 animate-pulse bg-[#f2f4f1]" aria-label="Carregando prévia" />;
+  if (error) return <p className="m-0 bg-danger-soft p-4 text-sm text-destructive" role="alert">{error}</p>;
+  if (pageCount === 0) return <div className="h-72 animate-pulse bg-muted" aria-label="Carregando prévia" />;
 
   return (
-    <div ref={viewerRef} className="h-[min(62vh,680px)] overflow-y-auto overscroll-contain bg-[#f2f4f1] px-3 py-4 sm:px-8 sm:py-6">
+    <div ref={viewerRef} className="h-[min(62vh,680px)] overflow-y-auto overscroll-contain bg-muted px-3 py-4 sm:px-8 sm:py-6">
       <div className="mx-auto grid max-w-[720px] gap-4">
         {Array.from({ length: pageCount }, (_, index) => (
-          <div key={index} ref={(page) => { pageRefs.current[index] = page; }} data-preview-page className="relative overflow-visible rounded-md bg-white shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]">
+          <div key={index} ref={(page) => { pageRefs.current[index] = page; }} data-preview-page className="relative overflow-visible rounded-md paper shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]">
             <canvas ref={(canvas) => { canvasRefs.current[index] = canvas; }} className="block h-auto w-full" aria-label={`Página ${index + 1} de ${pageCount} da prévia`} />
             {index === placement.pageIndex && <DraggableSignature placement={placement} signatureImage={signatureImage} onPlacementChange={onPlacementChange} />}
           </div>
@@ -151,7 +151,7 @@ function DraggableSignature({ placement, signatureImage, onPlacementChange }: { 
       tabIndex={0}
       aria-label="Posição da assinatura"
       aria-valuetext="Arraste para ajustar ou use as alças para redimensionar"
-      className="absolute z-10 grid cursor-grab touch-none place-items-center rounded-md border-2 border-dashed border-[#26785f] bg-[#e8f2ed]/85 px-2 text-center font-semibold text-[#194d40] shadow-sm [container-type:inline-size] active:cursor-grabbing"
+      className="absolute z-10 grid cursor-grab touch-none place-items-center rounded-md border-2 border-dashed border-primary bg-accent/85 px-2 text-center font-semibold text-accent-foreground shadow-sm [container-type:inline-size] active:cursor-grabbing"
       style={{ left: `${placement.x * 100}%`, top: `${placement.y * 100}%`, width: `${placement.width * 100}%`, height: `${placement.height * 100}%` }}
       onPointerDown={(event) => start(event, 'drag')}
     >
@@ -161,7 +161,7 @@ function DraggableSignature({ placement, signatureImage, onPlacementChange }: { 
         </span>
       ) : <span className="pointer-events-none whitespace-nowrap text-[clamp(6px,6cqw,12px)]">Assinatura</span>}
       {(['tl', 'tr', 'bl', 'br'] as const).map((corner) => (
-        <span key={corner} className={`absolute size-3 rounded-sm border-2 border-[#26785f] bg-white ${corner.includes('t') ? 'top-[-6px]' : 'bottom-[-6px]'} ${corner.includes('l') ? 'left-[-6px]' : 'right-[-6px]'} ${corner === 'tl' || corner === 'br' ? 'cursor-nwse-resize' : 'cursor-nesw-resize'}`} onPointerDown={(event) => start(event, 'resize', corner)} aria-hidden="true" />
+        <span key={corner} className={`absolute size-3 rounded-sm border-2 border-primary bg-card ${corner.includes('t') ? 'top-[-6px]' : 'bottom-[-6px]'} ${corner.includes('l') ? 'left-[-6px]' : 'right-[-6px]'} ${corner === 'tl' || corner === 'br' ? 'cursor-nwse-resize' : 'cursor-nesw-resize'}`} onPointerDown={(event) => start(event, 'resize', corner)} aria-hidden="true" />
       ))}
     </div>
   );

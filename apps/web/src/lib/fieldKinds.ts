@@ -24,6 +24,15 @@ export const fieldKinds: { kind: FieldKind; label: string }[] = [
   { kind: 'notice', label: 'Texto informativo' },
 ];
 
+/** Os tipos agrupados pelo que se responde, para a lista não ser uma fila de 14. */
+export const fieldKindGroups: { label: string; kinds: readonly FieldKind[] }[] = [
+  { label: 'Escolher', kinds: ['boolean', 'choice', 'multi', 'scale'] },
+  { label: 'Escrever', kinds: ['text', 'longtext', 'number', 'digits'] },
+  { label: 'Data e hora', kinds: ['date', 'time'] },
+  { label: 'Contato e documento', kinds: ['phone', 'email', 'cpf'] },
+  { label: 'Sem resposta', kinds: ['notice'] },
+];
+
 export const hasOptions = (kind: FieldKind) => kind === 'choice' || kind === 'multi';
 
 export function buildField(kind: FieldKind, title: string, options: string[] = DEFAULT_OPTIONS): SchemaField {
@@ -48,9 +57,10 @@ export function buildField(kind: FieldKind, title: string, options: string[] = D
 // Formulários salvos antes dos tipos novos só têm `type`.
 export function kindOf(field: SchemaField): FieldKind {
   if (field['x-kind']) return field['x-kind'];
-  if (field.type === 'number') return 'number';
+  if (field.type === 'number' || field.type === 'integer') return 'number';
   if (field.type === 'boolean') return 'boolean';
-  return 'text';
+  if (field.type === 'array' && optionsOf(field).length) return 'multi';
+  return Array.isArray(field.enum) ? 'choice' : 'text';
 }
 
 export function optionsOf(field: SchemaField): string[] {
@@ -63,7 +73,8 @@ export function formatDigits(value: string) {
 }
 
 export function formatPhone(value: string) {
-  const digits = formatDigits(value).slice(0, 11);
+  // O preenchimento automático do aparelho costuma trazer o código do país.
+  const digits = formatDigits(value.trim().replace(/^\+55/, '')).slice(0, 11);
   if (digits.length <= 2) return digits ? `(${digits}` : '';
   const split = digits.length > 10 ? 7 : 6;
   return `(${digits.slice(0, 2)}) ${digits.slice(2, split)}${digits.length > split ? `-${digits.slice(split)}` : ''}`;

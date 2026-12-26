@@ -15,6 +15,10 @@ export const patientForm = z.object({
   phone: optionalText,
   email: z.string().trim().pipe(z.union([z.literal(''), z.email('E-mail inválido.')])).transform((value) => value || null),
   cpf: optionalText,
+  rg: optionalText,
+  address: optionalText,
+  maritalStatus: optionalText,
+  profession: optionalText,
   notes: optionalText,
 });
 export const procedureForm = z.object({

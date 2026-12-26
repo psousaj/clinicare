@@ -10,7 +10,7 @@ import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 beforeAll(() => { Element.prototype.setPointerCapture ??= () => undefined; Element.prototype.hasPointerCapture ??= () => false; Element.prototype.scrollIntoView ??= () => undefined; });
 // Quarta-feira, 23/12/2026, 9h na clínica.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T12:00:00Z') }); });
-afterEach(() => { toast.dismiss(); cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); toast.dismiss(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const occurrence = (id: string, title: string, extra: Partial<BlockOccurrence> = {}): BlockOccurrence => ({
   id, title, professionalUserId: null, professionalName: null, startsOn: '2026-12-23', endsOn: '2026-12-23', weekdays: [], startMinute: 720, endMinute: 780,

@@ -4,6 +4,32 @@ Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A v
 
 Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
 
+## [2.5.0] - 2026-12-26
+
+### Adicionado
+- Modo noturno em todo o app: siga o sistema (padrão) ou escolha Claro ou Escuro no menu do usuário ou em Configurações. Contratos, recibos, assinaturas e impressões continuam claros (ADR 0031).
+- Contratos: envie o link de assinatura pelo WhatsApp da clínica com um clique, na ficha do paciente e em Documentos, e veja quando foi enviado (ADR 0029).
+- Configurações > WhatsApp: opção para enviar o contrato sozinho quando ele fica pronto, das 8h às 20h. Começa desligada e não envia o que já esperava assinatura. O texto fica em Mensagens, "Contrato para assinar".
+- Contratos: variáveis novas em português, agrupadas por paciente, clínica, profissional, contratação, valores e datas. As antigas continuam valendo.
+- Pacientes: RG, endereço, estado civil e profissão, opcionais e cifrados, para usar nos contratos.
+- Anamnese: o paciente responde em etapas curtas, com revisão antes de enviar e retomada de onde parou.
+- Anamnese: respostas de alerta aparecem no topo da ficha e ao registrar o atendimento. O link público não revela quais respostas geram alerta (ADR 0030).
+- Anamnese: quatro modelos prontos (facial, corporal, laser e depilação, injetáveis), que o profissional responsável precisa revisar antes de usar.
+- Novo ícone do Clínicare na aba do navegador e na tela inicial do celular.
+
+### Alterado
+- Contratos: a lista de variáveis tem busca, grupos que abrem e fecham, exemplos e uma marca nas que o contrato já usa.
+- Contratos: campos opcionais (data prevista, data do evento, validade, forma de pagamento e parcelas) saem em branco quando não há registro.
+- Anamnese: editor com seções, arrastar para ordenar, alertas e prévia de celular, e respostas em resumo por seção, pronto para imprimir.
+- Anamnese: profissionais também criam e editam formulários. Excluir continua só com o administrador.
+- Assinar um contrato encerra os outros links de assinatura daquele paciente para o documento.
+- Política de Privacidade cita os novos dados do paciente (versão 2026-12-27).
+
+### Corrigido
+- Contratos: a variável só entra depois que você clica no ponto do texto; antes, podia ir parar no começo do contrato.
+- Contratos: depois de corrigir o telefone do paciente, o link novo pede os dígitos do número novo, e os links antigos deixam de valer.
+- Anamnese: a descrição do formulário não se perde mais ao editar.
+
 ## [2.4.0] - 2026-12-26
 
 ### Alterado

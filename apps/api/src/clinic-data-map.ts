@@ -23,7 +23,7 @@ const INTERNAL = table('none');
 export const CLINIC_TABLES: Record<string, ClinicTable> = {
   // Paciente e atendimento
   patients: PATIENT, patient_pending_operations: PATIENT, patient_problems: PATIENT, clinical_notes: PATIENT, patient_attachments: PATIENT,
-  appointments: PATIENT, appointment_items: PATIENT, appointment_confirmations: PATIENT, whatsapp_deliveries: PATIENT,
+  appointments: PATIENT, appointment_items: PATIENT, appointment_confirmations: PATIENT, whatsapp_deliveries: PATIENT, whatsapp_contract_deliveries: PATIENT,
   attendances: PATIENT, attendance_photos: PATIENT, attendance_applications: PATIENT,
   applied_anamneses: PATIENT, applied_anamnesis_notes: PATIENT,
   followups: PATIENT, followup_items: PATIENT, followup_installments: PATIENT, followup_contracts: PATIENT, followup_snapshots: INTERNAL,

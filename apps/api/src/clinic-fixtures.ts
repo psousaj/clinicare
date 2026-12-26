@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import {
-  anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, clinicWhatsapp, whatsappDeliveries,
+  anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems, clinicWhatsapp, whatsappContractDeliveries, whatsappDeliveries,
   appointments, attendancePhotos, attendances, buildPatientAad, buildProtectedAad, clinicalNotes, contracts, contractVersions, crmOpportunities,
   crmOpportunityEvents, encryptValue, followupContracts, followupInstallments, followupItems, followups, getDatabase, patientAttachments,
   patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, publicConsents, recoveryActions, searchHmac,
@@ -190,6 +190,7 @@ export async function seedFull(tenantId: string, patientId: string, professional
   await db.update(appliedDocuments).set({ currentRevisionId: ids.signedRevision }).where(eq(appliedDocuments.id, ids.document));
 
   await db.insert(signatureProcesses).values({ id: ids.process, tenantId, followupContractId: ids.applied });
+  await db.insert(whatsappContractDeliveries).values({ tenantId, followupContractId: ids.applied, status: 'sent', sentAt: at('2026-03-03T12:00:00Z'), createdAt: at('2026-03-03T12:00:00Z') });
   await db.insert(signatureParticipants).values([
     { id: ids.participant, tenantId, processId: ids.process, role: 'patient', status: 'signed', signedAt: at('2026-03-02T14:00:00Z'), identitySnapshot: { role: 'patient', patientId, fullName: `Assinante ${tag}`, phoneLast4Hash: sha(`9999-${tag}`) } },
     { id: ids.representative, tenantId, processId: ids.process, role: 'professional', status: 'signed', signedAt: at('2026-03-02T15:00:00Z'), identitySnapshot: { role: 'professional', name: 'Representante Sigiloso', email: `representante-${tag}@example.test` } },

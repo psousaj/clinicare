@@ -1,29 +1,34 @@
 import { inspectContractTemplate, shownTemplateProblems } from '@clinicare/config/contract-template';
+import { CONTRACT_VARIABLE_GROUPS, type ContractVariable, type ContractVariableGroup } from '@clinicare/config/contract-variables';
 
-// Variáveis que o contrato pode usar, com os nomes que a tela mostra. A lista de chaves e a conferência do documento vêm de
-// `@clinicare/config/contract-template`, que a API também usa.
-export type ContractVariableContext = 'patient' | 'professional' | 'clinic' | 'application' | 'plan';
-export type ContractVariable = { key: string; context: ContractVariableContext; label: string };
+// A lista de variáveis e a conferência do documento vêm de `@clinicare/config`, que a API também usa.
+export { CONTRACT_VARIABLE_GROUPS, type ContractVariable, type ContractVariableGroup };
 
-export const CONTRACT_VARIABLES: ContractVariable[] = [
-  { key: 'patient.name', context: 'patient', label: 'Nome do paciente' },
-  { key: 'patient.cpf', context: 'patient', label: 'CPF do paciente' },
-  { key: 'patient.birthDate', context: 'patient', label: 'Data de nascimento do paciente' },
-  { key: 'professional.name', context: 'professional', label: 'Nome do profissional' },
-  { key: 'professional.registration', context: 'professional', label: 'Registro profissional' },
-  { key: 'clinic.name', context: 'clinic', label: 'Nome da clínica' },
-  { key: 'application.date', context: 'application', label: 'Data de aplicação' },
-  { key: 'plan.procedures', context: 'plan', label: 'Procedimentos do plano' },
-];
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
-const CONTEXT_LABELS: Record<ContractVariableContext, string> = { patient: 'Paciente', professional: 'Profissional', clinic: 'Clínica', application: 'Aplicação', plan: 'Plano' };
-export const VARIABLE_GROUPS = (Object.keys(CONTEXT_LABELS) as ContractVariableContext[]).map((context) => ({
-  context, label: CONTEXT_LABELS[context], variables: CONTRACT_VARIABLES.filter((variable) => variable.context === context),
-}));
+/** Grupos só com o que combina com a busca, sem ligar para acentos nem maiúsculas. Cada palavra pode estar no nome, no grupo ou no exemplo. */
+export function searchVariables(query: string): ContractVariableGroup[] {
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  return CONTRACT_VARIABLE_GROUPS.flatMap((group) => {
+    const variables = group.variables.filter(({ label, example }) => {
+      const text = plain(`${label} ${group.label} ${example}`);
+      return words.every((word) => text.includes(word));
+    });
+    return variables.length ? [{ ...group, variables }] : [];
+  });
+}
 
-/** Texto inserido no cursor. `plan.procedures` é uma lista: o laço do Docxtemplater repete cada procedimento, já marcado pela API. */
-export function variableSnippet(key: string): string {
-  return key === 'plan.procedures' ? '{#plan.procedures}{.} {/plan.procedures}' : `{${key}}`;
+// A chave antiga marca a mesma variável da lista.
+const KEY_BY_NAME = new Map(CONTRACT_VARIABLE_GROUPS.flatMap(({ variables }) => variables.flatMap(({ key, legacyKeys = [] }) => [key, ...legacyKeys].map((name) => [name, key] as const))));
+
+/** Chaves da lista que o texto do documento já usa. */
+export function usedVariables(text: string): ReadonlySet<string> {
+  const used = new Set<string>();
+  for (const [, name] of text.matchAll(/\{[#^]?([\w.]+)\}/g)) {
+    const key = KEY_BY_NAME.get(name!);
+    if (key) used.add(key);
+  }
+  return used;
 }
 
 /** Campos entre chaves que a API recusaria, como escritos, a partir das partes do DOCX; `null` quando está tudo certo. */

@@ -1,61 +1,67 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
-  appliedDocuments, appliedDocumentRevisions, authUsers, buildPatientAad, buildProtectedAad, contractVersions, decryptValue, encryptValue, followupContracts, followupItems, followups,
-  getDatabase, patients, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens,
+  appliedDocuments, appliedDocumentRevisions, authUsers, buildPatientAad, buildProtectedAad, contractVersions, decryptValue, encryptValue, followupContracts, followupInstallments,
+  followupItems, followups, getDatabase, patients, payments, signatureEvents, signatureParticipants, signatureProcesses, signatureTokens, tenants,
 } from '@clinicare/db';
+import { civilDateOf } from './civil-date';
+import { resolveContractContext, type ContractSource } from './contract-values';
 import { closedView, getFollowup, type FollowupView } from './followups';
-import { requireActiveContractOwner } from './patients';
+import { patientIdentity, requireActiveContractOwner } from './patients';
 import { findProfessionalProfile } from './professionals';
 import { assertRequiredContext, decryptMaterializationContext, encryptMaterializationContext, missingPlaceholders, renderDocx, storedGenerationError, validatePlaceholderConfiguration, type MaterializationContext } from './contract-materialization';
 import { createLibreOfficeConverter } from './docx-pdf';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObject, newObjectKey } from './storage';
+import { contractsReady } from './whatsapp';
 
 const invalid = (message: string, status = 400, code?: string) => Object.assign(new Error(message), { status, ...(code && { code }) });
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const PDF = 'application/pdf';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
-const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-const formatCivilDate = (value: string | null | undefined) => value && datePattern.test(value) ? value.split('-').reverse().join('/') : null;
 const protectedValue = (row: any, tenantId: string, field: 'cpf' | 'phone', patientId: string) => row[`${field}Ciphertext`] ? decryptValue({ ciphertext: row[`${field}Ciphertext`], nonce: row[`${field}Nonce`], keyVersion: row[`${field}KeyVersion`] }, buildPatientAad(tenantId, patientId, field, row[`${field}KeyVersion`])) : null;
 const protectedFollowupValue = (tenantId: string, id: string, column: string, value: string | null) => value == null ? { contentCiphertext: null, contentNonce: null, contentKeyVersion: null } : (() => { const encrypted = encryptValue(value, buildProtectedAad(tenantId, 'followup_contracts', id, column)); return { contentCiphertext: encrypted.ciphertext, contentNonce: encrypted.nonce, contentKeyVersion: encrypted.keyVersion }; })();
 
-function contextForVersion(full: MaterializationContext, version: any): MaterializationContext {
-  const enabled = version.contextConfiguration ?? {};
-  const result: MaterializationContext = {};
-  for (const key of ['patient', 'professional', 'clinic', 'application', 'plan'] as const) if (enabled[key]?.enabled) result[key] = full[key];
-  return result;
-}
+export { contractedNames } from './contract-values';
 
-// Plano lista cada procedimento. Evento lista a escolha do paciente: procedimento avulso pelo nome e combo escolhido uma única vez pelo nome do pacote.
-export function contractedNames(offerType: string, items: Array<{ procedureName: string; comboName?: string | null }>) {
-  if (offerType !== 'event') return items.map((item) => item.procedureName);
-  return [...new Set(items.map((item) => item.comboName ?? item.procedureName))];
-}
+// O que muda enquanto se espera (o dia da geração, pagamentos e vencimentos, item de evento que deixa de ser
+// realizado): sem documento ainda, uma nova tentativa de um contrato que usa algum deles lê tudo de novo.
+const READ_AGAIN = [
+  'datas.hoje', 'datas.hoje_por_extenso', 'paciente.idade',
+  'valores.valor_pago', 'valores.saldo', 'valores.forma_de_pagamento', 'valores.parcelas',
+  'contratacao.total_de_sessoes', 'contratacao.procedimentos_com_sessoes',
+];
 
-async function buildContext(tenantId: string, followupId: string, professionalUserId?: string): Promise<MaterializationContext> {
+async function readContractSource(tenantId: string, followupId: string, professionalUserId?: string): Promise<ContractSource> {
   const db = getDatabase();
   const followup = (await db.select().from(followups).where(and(eq(followups.tenantId, tenantId), eq(followups.id, followupId))))[0];
   if (!followup) throw invalid('Acompanhamento não encontrado.', 404);
   const patient = (await db.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, followup.patientId))))[0];
   if (!patient) throw invalid('Paciente não encontrado.', 404);
-  const items = await db.select({ procedureName: followupItems.procedureName, comboName: followupItems.comboName }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.followupId, followupId)));
+  const items = await db.select({ procedureName: followupItems.procedureName, comboName: followupItems.comboName, sessionsTotal: followupItems.sessionsTotal, cancelledAt: followupItems.cancelledAt }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.followupId, followupId)));
   if (!professionalUserId) throw invalid('Profissional habilitado é obrigatório para materializar o contrato.');
   const professional = await findProfessionalProfile(db, tenantId, professionalUserId);
   const user = professional
     ? (await db.select().from(authUsers).where(eq(authUsers.id, professional.userId)))[0]
     : null;
   if (!user || !professional) throw invalid('Falta o seu registro profissional. Preencha em Configurações e gere o contrato de novo.', 409, 'PROFESSIONAL_PROFILE_REQUIRED');
-  const tenant = (await db.execute(sql`select id, name from tenants where id = ${tenantId}`)).rows[0] as any;
-  const cpf = protectedValue(patient, tenantId, 'cpf', patient.id);
-  const phone = protectedValue(patient, tenantId, 'phone', patient.id);
+  const [clinic] = await db.select({ name: tenants.name, cnpj: tenants.cnpj, address: tenants.address, phone: tenants.phone }).from(tenants).where(eq(tenants.id, tenantId));
+  const paid = await db.select({ amountCents: payments.amountCents, method: payments.method, installments: payments.installments }).from(payments)
+    .where(and(eq(payments.tenantId, tenantId), eq(payments.followupId, followupId), isNull(payments.deletedAt))).orderBy(asc(payments.receivedAt), asc(payments.createdAt));
+  const installments = await db.select({ position: followupInstallments.position, dueOn: followupInstallments.dueOn, amountCents: followupInstallments.amountCents }).from(followupInstallments)
+    .where(and(eq(followupInstallments.tenantId, tenantId), eq(followupInstallments.followupId, followupId)));
   return {
-    patient: { name: patient.fullName, cpf, birthDate: formatCivilDate(patient.birthDate) },
-    professional: { name: user.name, registration: `${professional.registrationType} ${professional.registrationNumber}${professional.registrationState ? `/${professional.registrationState}` : ''}` },
-    clinic: { name: tenant?.name ?? '' },
-    application: { date: formatCivilDate(followup.contractApplicationDate) },
-    plan: { procedures: contractedNames(followup.offerType, items).map((name) => `☒ ${name}`) },
-  } as MaterializationContext;
+    today: civilDateOf(new Date()),
+    patient: { name: patient.fullName, birthDate: patient.birthDate, ...patientIdentity(patient) },
+    clinic: clinic!,
+    professional: { name: user.name, registrationType: professional.registrationType, registrationNumber: professional.registrationNumber, registrationState: professional.registrationState },
+    followup: {
+      offerType: followup.offerType, offerName: followup.offerNameSnapshot, priceCents: followup.priceCents,
+      eventDate: followup.eventDate, validUntil: followup.validUntil, applicationDate: followup.contractApplicationDate,
+    },
+    items,
+    payments: paid,
+    installments,
+  };
 }
 
 async function createInitialSignatureProcesses(tenantId: string, followupId: string) {
@@ -109,11 +115,11 @@ export async function generateFollowupContract(tenantId: string, followupContrac
     if (!version?.sourceDocxObjectKey) throw invalid('A versão publicada não possui fonte DOCX.');
     const hasEncryptedContext = Boolean(locked.row.materializationContextCiphertext || locked.row.materializationContextNonce || locked.row.materializationContextKeyVersion);
     if (hasEncryptedContext && (!locked.row.materializationContextCiphertext || !locked.row.materializationContextNonce || !locked.row.materializationContextKeyVersion)) throw invalid('Snapshot de contexto inconsistente.');
-    const { requiredPlaceholders } = validatePlaceholderConfiguration(version.contextConfiguration, version.allowedPlaceholders, version.requiredPlaceholders);
+    const { allowedPlaceholders, requiredPlaceholders } = validatePlaceholderConfiguration(version.contextConfiguration, version.allowedPlaceholders, version.requiredPlaceholders);
     const stored = locked.row.materializationContextCiphertext ? decryptMaterializationContext(tenantId, locked.row.id, { ciphertext: locked.row.materializationContextCiphertext, nonce: locked.row.materializationContextNonce as string, keyVersion: locked.row.materializationContextKeyVersion as number }) : null;
     // Um snapshot incompleto nunca gerou documento: é refeito com os dados atuais.
-    const reusable = stored && !missingPlaceholders(stored, requiredPlaceholders).length ? stored : null;
-    const context = contextForVersion(reusable ?? await buildContext(tenantId, locked.row.followupId, professionalUserId), version);
+    const reusable = stored && !missingPlaceholders(stored, requiredPlaceholders).length && !allowedPlaceholders.some((key) => READ_AGAIN.includes(key)) ? stored : null;
+    const context: MaterializationContext = reusable ?? resolveContractContext(await readContractSource(tenantId, locked.row.followupId, professionalUserId), allowedPlaceholders);
     if (!reusable) {
       // Só vira snapshot o contexto completo; senão o retry repetiria o dado que faltava.
       assertRequiredContext(context, requiredPlaceholders);
@@ -148,6 +154,7 @@ export async function generateFollowupContract(tenantId: string, followupContrac
       await tx.update(appliedDocuments).set({ currentRevisionId: revisionId }).where(and(eq(appliedDocuments.tenantId, tenantId), eq(appliedDocuments.id, documentId), isNull(appliedDocuments.currentRevisionId)));
     });
     await createInitialSignatureProcesses(tenantId, locked.row.followupId);
+    contractsReady(tenantId);
     return await getFollowup(tenantId, locked.row.followupId, db, view);
   } catch (error) {
     await Promise.all(generatedObjectKeys.map((key) => deleteObject(key).catch(() => undefined)));

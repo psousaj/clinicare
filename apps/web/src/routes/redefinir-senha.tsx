@@ -53,7 +53,7 @@ function ResetPasswordPage() {
     return (
       <AuthShell title="Este link não vale mais" headline={HEADLINE}>
         <div className="grid gap-5">
-          <p role="alert" className="m-0 text-[15px] leading-relaxed text-[#25312d]">O link pode ter vencido, já ter sido usado ou estar incompleto. Ele vale por 1 hora e só funciona uma vez. Nada foi alterado agora.</p>
+          <p role="alert" className="m-0 text-[15px] leading-relaxed text-foreground">O link pode ter vencido, já ter sido usado ou estar incompleto. Ele vale por 1 hora e só funciona uma vez. Nada foi alterado agora.</p>
           <div className="grid gap-3">
             <Button asChild size="lg" className="h-11 w-full"><Link to="/esqueci-senha">Pedir outro link</Link></Button>
             <Button asChild variant="outline" size="lg" className="h-11 w-full"><Link to="/login">Entrar</Link></Button>

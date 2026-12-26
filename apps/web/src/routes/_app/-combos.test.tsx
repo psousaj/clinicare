@@ -7,7 +7,7 @@ import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 
 // 23/12/2026, 22h na clínica: em UTC já é dia 24.
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T01:00:00Z') }); });
-afterEach(() => { toast.dismiss(); cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); toast.dismiss(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const day = (date: string) => `${date}T00:00:00.000Z`;
 const combo = (id: string, name: string, extra: object = {}) => ({ id, name, priceCents: 80_000, active: true, items: [{ procedureId: 'pr1', sessions: 1 }], ...extra });

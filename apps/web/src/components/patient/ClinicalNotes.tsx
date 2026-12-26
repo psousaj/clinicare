@@ -49,7 +49,7 @@ export function ClinicalNotes({ patientId, attendances, canWrite }: { patientId:
         </div>
       </div>
       <QueryError query={query} />
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando a evolução…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando a evolução…</p>}
       {query.isSuccess && notes.length === 0 && <div className="patient-empty"><p>Nenhuma evolução registrada.{canWrite && ' Escreva aqui o que observou, a conduta e a resposta do paciente.'}</p></div>}
       {hidden > 0 && <Button type="button" variant="outline" className="mb-4 w-full" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Mostrar só as últimas' : `Ver ${count(hidden, 'evolução anterior', 'evoluções anteriores')}`}</Button>}
       {notes.length > 0 && (
@@ -152,7 +152,7 @@ function NoteDialog({ patientId, attendances, replaces, onClose }: { patientId: 
             <Label htmlFor="evolucao-texto">Evolução</Label>
             <Textarea id="evolucao-texto" className="max-h-[45vh] min-h-40 [font-family:inherit]" value={content} onChange={(event) => setContent(event.target.value)} aria-invalid={!!errors.content} aria-describedby={errors.content ? 'evolucao-texto-erro' : undefined} />
             {errors.content && <p id="evolucao-texto-erro" role="alert" className="m-0 text-sm text-destructive">{errors.content}</p>}
-            {length > CLINICAL_TEXT_LIMIT * 0.9 && <p className="m-0 text-[13px] tabular-nums text-[#5b6862]">{length.toLocaleString('pt-BR')} de {CLINICAL_TEXT_LIMIT.toLocaleString('pt-BR')} caracteres</p>}
+            {length > CLINICAL_TEXT_LIMIT * 0.9 && <p className="m-0 text-[13px] tabular-nums text-foreground-quiet">{length.toLocaleString('pt-BR')} de {CLINICAL_TEXT_LIMIT.toLocaleString('pt-BR')} caracteres</p>}
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid content-start gap-1.5">

@@ -4,14 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { paragraph, testDocx } from '@/components/contract-editor/test-docx';
-import { CONTRACT_VARIABLES } from '@/components/contract-editor/variables';
 import { sha256Hex } from '@/lib/sha256';
 import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 import { planEntitlements, subscriptionFor } from '@/test-subscription';
 
 // O editor Eigenpal real não roda no jsdom: o componente lazy vira um stub que expõe a mesma API.
 const editor = vi.hoisted(() => ({
-  api: { insert: vi.fn((_text: string) => true), save: vi.fn(async (): Promise<ArrayBuffer | null> => null), hasUnsavedChanges: vi.fn(() => false), markSaved: vi.fn() },
+  api: { insert: vi.fn((_text: string) => true), save: vi.fn(async (): Promise<ArrayBuffer | null> => null), hasUnsavedChanges: vi.fn(() => false), markSaved: vi.fn(), text: vi.fn(() => ''), onChange: (listener: () => void) => { editor.changed = listener; return () => { editor.changed = () => {}; }; } },
+  changed: () => {},
   onDirtyChange: (_dirty: boolean) => {},
   sources: [] as unknown[],
   mounts: 0,
@@ -72,6 +72,7 @@ const saved = { draftDocxHash: 'a'.repeat(64) };
 const published = { ...saved, currentVersion: 1, versions: [{ version: 1, createdAt: '2026-01-01T10:00:00Z', sourceDocxHash: saved.draftDocxHash }] };
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
+const panel = () => screen.getByRole('complementary', { name: 'Variáveis' });
 const status = () => document.querySelector('.contract-status')!;
 const write = () => act(() => { editor.dirty = true; editor.onDirtyChange(true); });
 
@@ -89,6 +90,8 @@ async function more(user: ReturnType<typeof userEvent.setup>, item: string | Reg
 beforeEach(async () => {
   editorDocx = await testDocx({ 'word/document.xml': paragraph('Contrato de {patient.name}.') });
   Object.assign(editor, { sources: [], mounts: 0, dirty: false, failToLoad: false });
+  sessionStorage.clear();
+  editor.api.text.mockReset().mockReturnValue('');
   editor.api.insert.mockReset().mockReturnValue(true);
   editor.api.save.mockReset().mockImplementation(async () => editorDocx);
   editor.api.hasUnsavedChanges.mockReset().mockImplementation(() => editor.dirty);
@@ -213,42 +216,97 @@ describe('Criar contrato', () => {
     await waitFor(() => expect(fileInput()).toBeInTheDocument());
     await user.upload(fileInput(), new File(['pdf'], 'contrato.pdf', { type: 'application/pdf' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Escolha um arquivo do Word no formato .docx.');
-    await user.upload(fileInput(), docxFile(await testDocx({ 'word/document.xml': paragraph('{paciente.nome}') })));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('um campo entre chaves que não funciona: {paciente.nome}. Corrija no Word'));
+    await user.upload(fileInput(), docxFile(await testDocx({ 'word/document.xml': paragraph('{paciente.apelido}') })));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('um campo entre chaves que não funciona: {paciente.apelido}. Corrija no Word'));
     expect(screen.getByLabelText('Nome do contrato')).toHaveValue('');
   });
 });
 
 describe('Editar contrato', () => {
-  it('mostra todas as variáveis por grupo, sem nada para configurar, e insere no cursor', async () => {
+  it('lista as variáveis em grupos que abrem e fecham, e lembra os abertos', async () => {
+    clinic({ contract: published });
+    const { user, router } = await openEditor();
+    const headings = () => within(panel()).getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent);
+    expect(headings()).toEqual(['Paciente 10 variáveis', 'Clínica 4 variáveis', 'Profissional 5 variáveis', 'Contratação 6 variáveis', 'Valores 6 variáveis', 'Datas 3 variáveis']);
+    expect(button(/^Paciente/)).toHaveAttribute('aria-expanded', 'true');
+    expect(button(/^Valores/)).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'Valor total' })).not.toBeInTheDocument();
+    await user.click(button(/^Valores/));
+    expect(button('Valor total')).toHaveAccessibleDescription('Exemplo: R$ 1.500,00');
+    // O que sai em branco é dito no próprio item.
+    expect(button('Parcelas e vencimentos opcional')).toBeInTheDocument();
+    await user.click(button(/^Paciente/));
+    expect(screen.queryByRole('button', { name: 'Nome do paciente' })).not.toBeInTheDocument();
+
+    await act(() => router.navigate({ to: '/contratos' }));
+    await act(() => router.navigate({ to: '/contratos/$contractId', params: { contractId: 'c1' } }));
+    expect(await screen.findByRole('button', { name: /^Valores/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(button(/^Paciente/)).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('com o painel embaixo do editor, começa com os grupos fechados', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 1100px)', media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
+    clinic({ contract: published });
+    renderAt('/contratos/c1');
+    expect(await screen.findByRole('button', { name: /^Paciente/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('a busca abre os grupos com resultado e, sem resultado, mostra como voltar', async () => {
+    clinic({ contract: published });
+    const { user } = await openEditor();
+    const search = screen.getByRole('searchbox', { name: 'Buscar variável' });
+    await user.type(search, 'ENDERECO');
+    expect(within(panel()).getAllByRole('heading', { level: 3 }).map(({ textContent }) => textContent)).toEqual(['Paciente 1 variável', 'Clínica 1 variável']);
+    expect(button('Endereço da clínica')).toBeInTheDocument();
+    expect(within(panel()).getByText('2 variáveis encontradas')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    expect(button(/^Clínica/)).toHaveAttribute('aria-expanded', 'false');
+
+    await user.type(search, 'xyz');
+    expect(within(panel()).getByText('Nenhuma variável com “xyz”')).toBeInTheDocument();
+    await user.click(button('Ver todas'));
+    expect(search).toHaveValue('');
+    expect(search).toHaveFocus();
+    expect(button('Nome do paciente')).toBeInTheDocument();
+  });
+
+  it('insere no cursor sem tirar o foco do documento', async () => {
     const { calls } = clinic({ contract: published });
     const { user } = await openEditor();
-    const panel = screen.getByRole('complementary', { name: 'Variáveis' });
-    const groups = within(panel).getAllByRole('group').map((group) => [within(group).getByRole('heading').textContent, within(group).getAllByRole('button').map(({ textContent }) => textContent)]);
-    expect(groups).toEqual([
-      ['Paciente', ['Nome do paciente', 'CPF do paciente', 'Data de nascimento do paciente']],
-      ['Profissional', ['Nome do profissional', 'Registro profissional']],
-      ['Clínica', ['Nome da clínica']],
-      ['Aplicação', ['Data de aplicação']],
-      ['Plano', ['Procedimentos do plano']],
-    ]);
-    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /configuração/i })).not.toBeInTheDocument();
     // O mousedown não pode tirar o foco nem a seleção do documento.
-    expect(fireEvent.mouseDown(button('CPF do paciente'))).toBe(false);
-    await user.click(button('CPF do paciente'));
-    expect(editor.api.insert).toHaveBeenCalledWith('{patient.cpf}');
-    expect(screen.getByText('CPF do paciente: entrou no contrato.')).toBeInTheDocument();
+    expect(fireEvent.mouseDown(button('CPF'))).toBe(false);
+    await user.click(button('CPF'));
+    expect(editor.api.insert).toHaveBeenCalledWith('{paciente.cpf}');
+    expect(screen.getByText('CPF: entrou no contrato.')).toBeInTheDocument();
     expect(calls.some(({ url }) => /placeholders|configuration/.test(url))).toBe(false);
   });
 
-  it('avisa quando não há cursor para receber a variável', async () => {
+  it('sem cursor escolhido, avisa em vez de inserir; o aviso sai quando dá certo', async () => {
     clinic({ contract: published });
     editor.api.insert.mockReturnValue(false);
     const { user } = await openEditor();
     await user.click(button('Nome do paciente'));
     expect(await screen.findByText(/Clique no contrato, no ponto onde a variável deve entrar/)).toBeInTheDocument();
     expect(screen.queryByText(/entrou no contrato/)).not.toBeInTheDocument();
+    editor.api.insert.mockReturnValue(true);
+    await user.click(button('Nome do paciente'));
+    expect(screen.getByText('Nome do paciente: entrou no contrato.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/Clique no contrato, no ponto/)).not.toBeInTheDocument());
+  });
+
+  it('marca as variáveis que o documento já usa e relê uma vez só quando a pessoa para de escrever', async () => {
+    clinic({ contract: published });
+    editor.api.text.mockReturnValue('Contrato de {patient.name}.');
+    await openEditor();
+    expect(button('Nome do paciente')).toHaveAccessibleDescription(/Já está no contrato$/);
+    expect(button('CPF')).not.toHaveAccessibleDescription(/Já está/);
+    editor.api.text.mockClear().mockReturnValue('CPF {paciente.cpf}.');
+    act(() => { for (let key = 0; key < 5; key += 1) editor.changed(); });
+    expect(editor.api.text).not.toHaveBeenCalled();
+    await waitFor(() => expect(button('CPF')).toHaveAccessibleDescription(/Já está no contrato$/));
+    expect(button('Nome do paciente')).not.toHaveAccessibleDescription(/Já está/);
+    expect(editor.api.text).toHaveBeenCalledTimes(1);
   });
 
   it('salva sem remontar o editor e mostra a situação no topo', async () => {
@@ -312,14 +370,14 @@ describe('Editar contrato', () => {
 
   it('bloqueia salvar e publicar com campos que não funcionam, com foco no aviso', async () => {
     const { writes } = clinic({ contract: published });
-    editor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{ patient.name }, {paciente.nome} e {patient.cpf}'), 'word/footer1.xml': '<w:ftr><w:t>{endereço</w:t></w:ftr>' }));
+    editor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{ patient.name }, {paciente.apelido} e {patient.cpf}'), 'word/footer1.xml': '<w:ftr><w:t>{endereço</w:t></w:ftr>' }));
     const { user } = await openEditor();
     write();
     await user.click(button('Publicar'));
     const summary = await screen.findByRole('alert');
     expect(summary).toHaveTextContent('Contrato não salvo: há campos entre chaves que não funcionam.');
     expect(summary).toHaveFocus();
-    expect(within(screen.getByRole('list', { name: 'Campos que não funcionam' })).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['{ patient.name }', '{paciente.nome}', '{endereço']);
+    expect(within(screen.getByRole('list', { name: 'Campos que não funcionam' })).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual(['{ patient.name }', '{paciente.apelido}', '{endereço']);
     expect(writes()).toEqual([]);
 
     editor.api.save.mockResolvedValue(editorDocx);
@@ -508,9 +566,9 @@ describe('O que muda com o plano', () => {
     expect(screen.queryByTestId('docx-editor')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Salvar' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publicar' })).not.toBeInTheDocument();
-    for (const { key } of CONTRACT_VARIABLES) expect(within(screen.getByRole('complementary', { name: 'Variáveis' })).getByText(new RegExp(`[{#]${key}}`))).toBeInTheDocument();
-    await user.click(button(/^Nome do paciente/));
-    expect(await navigator.clipboard.readText()).toBe('{patient.name}');
+    expect(button('Nome do paciente')).toHaveAccessibleDescription('Exemplo: Maria Souza Lima');
+    await user.click(button('Nome do paciente'));
+    expect(await navigator.clipboard.readText()).toBe('{paciente.nome}');
     expect(await screen.findByText('Nome do paciente: copiado. Agora cole no Word.')).toBeInTheDocument();
 
     await user.click(button('Importar outro arquivo'));
@@ -523,7 +581,7 @@ describe('O que muda com o plano', () => {
 
   it('sem geração: edita e salva, não publica, e as variáveis ficam para a API conferir', async () => {
     const { writes } = clinic({ contract: published, entitlements: planEntitlements.pro.filter((key) => key !== 'contracts.generation') });
-    editor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{paciente.nome}') }));
+    editor.api.save.mockResolvedValue(await testDocx({ 'word/document.xml': paragraph('{paciente.apelido}') }));
     const { user } = await openEditor();
     expect(screen.queryByRole('button', { name: 'Publicar' })).not.toBeInTheDocument();
     write();

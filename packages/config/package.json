@@ -1,6 +1,6 @@
 {
   "name": "@clinicare/config",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,9 +16,12 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./anamnesis-alerts": "./src/anamnesis-alerts.ts",
+    "./anamnesis-templates": "./src/anamnesis-templates.ts",
     "./application-map": "./src/application-map.ts",
     "./contract-template": "./src/contract-template.ts",
     "./contract-template-cases": "./src/contract-template-cases.ts",
+    "./contract-variables": "./src/contract-variables.ts",
     "./legal": "./src/legal.ts",
     "./pix": "./src/pix.ts",
     "./whatsapp": "./src/whatsapp.ts"

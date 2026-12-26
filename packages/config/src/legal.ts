@@ -6,7 +6,7 @@
  * guarda a versão que foi apresentada. Os textos precisam de revisão jurídica antes de publicar.
  */
 
-export const LEGAL_VERSIONS = ['2026-12-24', '2026-12-26'] as const;
+export const LEGAL_VERSIONS = ['2026-12-24', '2026-12-26', '2026-12-27'] as const;
 /** A versão vigente, que as telas enviam com o consentimento. */
 export const LEGAL_VERSION: string = LEGAL_VERSIONS[LEGAL_VERSIONS.length - 1]!;
 export const isLegalVersion = (value: unknown): value is string => (LEGAL_VERSIONS as readonly unknown[]).includes(value);
@@ -38,7 +38,7 @@ const COMPANY_FIELDS: Record<keyof typeof LEGAL_COMPANY, string> = {
   backupRetention: 'prazo de eliminação das cópias de segurança',
 };
 
-/** Textos da versão 2026-12-26 aprovados em 2026-12-26, conforme informado pelo dono. Mudou um texto? Volte para `false` até nova revisão. */
+/** Textos da versão 2026-12-27 aprovados em 2026-12-26, conforme informado pelo dono. Mudou um texto? Volte para `false` até nova revisão. */
 export const LEGAL_REVIEWED: boolean = true;
 
 /** O que ainda é provisório e impede publicar. O fechamento da versão exige a lista vazia (`bun run legal:check`). */
@@ -100,6 +100,7 @@ export const privacyPolicy = (clinic?: ClinicIdentification): LegalDocument => (
         'De quem usa o sistema: nome, e-mail, senha (guardada apenas como resumo criptográfico), foto, registro profissional e assinatura, além do endereço IP e do navegador de cada sessão.',
         'Da clínica: nome, CNPJ, endereço, telefone, logotipo, chave Pix e dados do plano contratado.',
         'De pacientes, registrados pela clínica ou informados por você: nome, telefone, e-mail, CPF, data de nascimento e observações; agendamentos, atendimentos, pacotes contratados, registros de pagamento e documentos.',
+        'RG, endereço, estado civil e profissão do paciente, quando informados: servem para identificá-lo nos contratos. Preenchê-los no cadastro é opcional; um contrato da clínica que use algum deles só é gerado com ele preenchido.',
         'Dados de saúde, que são dados pessoais sensíveis: respostas de anamnese, evolução clínica, problemas, alergias e medicamentos em uso, fotos de atendimento e mapas de aplicação.',
         'Assinatura eletrônica de documentos: a imagem da assinatura, a data e a hora, o endereço IP e características do aparelho usado, como prova de quem assinou.',
         'Formulário de interesse no site de uma clínica: nome, telefone, procedimento de interesse e mensagem.',
@@ -142,7 +143,7 @@ export const privacyPolicy = (clinic?: ClinicIdentification): LegalDocument => (
       heading: 'Como os dados são protegidos',
       items: [
         'Cada clínica acessa apenas os próprios dados, e cada pessoa da equipe, o que o papel dela permite.',
-        'Telefone, e-mail, CPF, observações, respostas de anamnese, evolução clínica e anotações de atendimento são guardados cifrados.',
+        'Telefone, e-mail, CPF, RG, endereço, estado civil, profissão, observações, respostas de anamnese, evolução clínica e anotações de atendimento são guardados cifrados.',
         'Fotos e documentos de pacientes ficam em armazenamento privado.',
         'Os links enviados a pacientes são individuais e têm prazo, e o código deles é guardado apenas como resumo criptográfico.',
         'Ações sensíveis ficam registradas em uma trilha de auditoria.',

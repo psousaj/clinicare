@@ -1,17 +1,22 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, Outlet, useRouterState } from '@tanstack/react-router';
-import { FileSignature, Hourglass } from 'lucide-react';
-import { ContractReprocessButton } from '@/components/ContractSignatureHistory';
+import { FileSignature, Hourglass, MoreHorizontal } from 'lucide-react';
+import { ContractReprocessButton, ReprocessItem, useReprocess } from '@/components/ContractSignatureHistory';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { ContractLinkButton, ContractLinkNotes, CopyLinkItem } from '@/components/whatsapp/ContractLinkActions';
+import { deliveryColor, deliveryText, useCopySignatureLink, useSendContract } from '@/lib/contractDelivery';
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
-import { saasSubscriptionQuery, signaturePendingQuery } from '@/lib/queries';
+import { followupsQuery, saasSubscriptionQuery, signaturePendingQuery } from '@/lib/queries';
+import type { ContractDelivery, SignaturePending } from '@/lib/schemas';
+import { cn } from '@/lib/utils';
 
 // Documentos: fila de assinaturas do lado da clínica. O representante assina
 // na página dedicada /documentos/:id/assinar; o paciente assina pelo link
-// público copiado no histórico do contrato.
+// público, enviado pelo WhatsApp ou copiado aqui e na ficha dele.
 export const Route = createFileRoute('/_app/documentos')({ staticData: { access: 'documents' }, component: Documents });
 
 function Documents() {
@@ -35,14 +40,17 @@ function DocumentsContent() {
     // background; mantém a fila viva até o processo aparecer.
     refetchInterval: 4000,
   });
+  const mine = (pending.data ?? []).filter((item) => item.role === 'professional' && item.status === 'pending');
+  const waitingPatient = (pending.data ?? []).filter((item) => item.role === 'patient' && item.status === 'pending');
+  // O último envio pelo WhatsApp vem com o acompanhamento.
+  const followups = useQuery({ ...followupsQuery, enabled: canSeeDocumentTasks && waitingPatient.length > 0 });
+  const deliveries = new Map((followups.data ?? []).flatMap(({ contracts }) => contracts.map((contract) => [contract.id, contract.whatsapp] as const)));
   if (!subscription.isSuccess) return <div role="status" className="panel">Carregando o acesso aos documentos…</div>;
   if (!canSeeDocumentTasks) return <section className="panel grid gap-3">
     <div className="section-kicker">DOCUMENTOS HISTÓRICOS</div>
     <h2 className="m-0">Pendências e assinaturas exigem Standard</h2>
     <p className="m-0 text-sm text-muted-foreground">Acesso insuficiente para iniciar ou acompanhar assinaturas. Os documentos históricos autorizados continuam preservados.</p>
   </section>;
-  const mine = (pending.data ?? []).filter((item) => item.role === 'professional' && item.status === 'pending');
-  const waitingPatient = (pending.data ?? []).filter((item) => item.role === 'patient' && item.status === 'pending');
   const queue = mine.map((item) => item.contractId).join(',');
 
   return (
@@ -85,18 +93,43 @@ function DocumentsContent() {
       <section className="panel grid gap-3">
         <div className="panel-header"><div><div className="section-kicker">AGUARDANDO PACIENTE</div><h2>Falta o paciente</h2></div></div>
         {pending.isSuccess && waitingPatient.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhum contrato parado com o paciente.</p>}
-        {waitingPatient.map((item) => (
-          <div className="procedure-row" key={item.participantId}>
-            <Hourglass size={18} />
-            <span className="procedure-info"><strong>{item.title}</strong><small>{item.patient.fullName}</small></span>
-            <span className="flex items-center gap-2">
-              {item.blocking && <StatusBadge tone="warning">Bloqueia liberação</StatusBadge>}
-              <ContractReprocessButton followupContractId={item.contractId} title={item.title} disabled={Boolean(item.hasSignature)} disabledReason="Contrato já possui assinatura e não pode ser reprocessado." />
-              <Link className="text-button" to="/pacientes/$patientId" params={{ patientId: item.patient.id }}>Abrir paciente</Link>
-            </span>
-          </div>
-        ))}
+        {waitingPatient.length > 0 && <div>{waitingPatient.map((item) => <WaitingPatientRow key={item.participantId} item={item} delivery={deliveries.get(item.contractId)} />)}</div>}
       </section>
+    </div>
+  );
+}
+
+function WaitingPatientRow({ item, delivery }: { item: SignaturePending; delivery?: ContractDelivery | null }) {
+  const { contractId: followupContractId, participantId, title, patient } = item;
+  const send = useSendContract({ followupContractId, participantId, patientId: patient.id });
+  const copy = useCopySignatureLink();
+  const reprocess = useReprocess(followupContractId, title);
+  const sending = deliveryText(delivery);
+  return (
+    <div className="grid border-0 border-b border-solid border-border pb-1 last:border-b-0">
+      <div className="procedure-row border-b-0">
+        <Hourglass size={18} aria-hidden="true" />
+        <span className="procedure-info">
+          <strong>{title}</strong>
+          <Link className="text-button justify-self-start p-0" to="/pacientes/$patientId" params={{ patientId: patient.id }} aria-label={`Abrir paciente ${patient.fullName}`}>{patient.fullName}</Link>
+          {sending && <small className={cn('tabular-nums', deliveryColor(delivery))}>{sending}</small>}
+          {send.problem && <small className="text-foreground/75">{send.problem}</small>}
+        </span>
+        <span className="flex items-center gap-2">
+          {item.blocking && <StatusBadge tone="warning">Bloqueia liberação</StatusBadge>}
+          <ContractLinkButton title={title} participantId={participantId} send={send} copy={copy} delivery={delivery} />
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" size="icon-sm" className="flex-none bg-transparent text-foreground/75" aria-label={`Mais ações de ${title}, de ${patient.fullName}`}><MoreHorizontal aria-hidden="true" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              {!send.problem && <CopyLinkItem participantId={participantId} send={send} copy={copy} delivery={delivery} />}
+              <ReprocessItem reprocess={reprocess} locked={item.hasSignature ? 'Já possui assinatura' : null} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
+      </div>
+      {(send.notice || copy.link) && <div className="grid gap-2 px-2.5 pt-1 pb-3"><ContractLinkNotes send={send} copy={copy} /></div>}
     </div>
   );
 }

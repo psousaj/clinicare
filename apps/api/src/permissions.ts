@@ -16,6 +16,8 @@ export const PERMISSION_MATRIX = {
   documents: ['admin', 'professional'],
   'catalog.read': ['admin', 'professional', 'reception'],
   'catalog.write': ['admin'],
+  // Só o formulário. Quais procedimentos o exigem é `catalog.write` (ADR 0011).
+  'anamnesis.write': ['admin', 'professional'],
   schedule: ['admin', 'professional', 'reception'],
   payments: ['admin', 'reception'],
   finance: ['admin'],
@@ -140,9 +142,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PUT /api/procedures/:id': 'catalog.write',
   'PUT /api/procedures/:id/anamneses': 'catalog.write',
   'GET /api/anamneses': 'catalog.read',
-  'POST /api/anamneses': 'catalog.write',
-  'PATCH /api/anamneses/:id': 'catalog.write',
-  'POST /api/anamneses/:id/versions': 'catalog.write',
+  'POST /api/anamneses': 'anamnesis.write',
+  'PATCH /api/anamneses/:id': 'anamnesis.write',
+  'POST /api/anamneses/:id/versions': 'anamnesis.write',
   'GET /api/combos': 'catalog.read',
   'POST /api/combos': 'catalog.write',
   'PUT /api/combos/:id': 'catalog.write',
@@ -294,6 +296,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PUT /api/anamnesis-requests/:id/refresh': 'clinical',
   'POST /api/anamnesis-responses/:id/notes': 'clinical',
   'GET /api/anamnesis-responses/:id/notes': 'clinical',
+  'GET /api/patients/:id/anamnesis-alerts': 'clinical',
 
   // Mapa de aplicações. Gravar exige também `clinical.application_map` no plano; ler o que já existe, não.
   'GET /api/attendances/:id/applications': 'clinical',
@@ -310,6 +313,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/followup-contracts/:id/generate': 'documents',
   'POST /api/followup-contracts/:id/retry': 'documents',
   'POST /api/followup-contracts/:id/reprocess': 'documents',
+  // Manda o link de assinatura pelo WhatsApp da clínica (ADR 0029). Exige também `whatsapp.automation`.
+  'POST /api/followup-contracts/:id/whatsapp': 'documents',
   'GET /api/applied-documents/:id': 'documents',
   'DELETE /api/applied-documents/:id': 'documents',
   'POST /api/applied-documents/cleanup': 'documents',

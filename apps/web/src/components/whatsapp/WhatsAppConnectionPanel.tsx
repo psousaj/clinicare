@@ -1,3 +1,4 @@
+import type { MessageTemplateKind } from '@clinicare/config/whatsapp';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { TriangleAlert } from 'lucide-react';
@@ -11,9 +12,9 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useEntitlements, WHATSAPP_AUTOMATION_FEATURE } from '@/lib/entitlements';
 import type { Tone } from '@/lib/format';
-import { useConnectWhatsapp, useDisconnectWhatsapp, useSetWhatsappAutoConfirm, WHATSAPP_QR_REFETCH_MS, whatsappQuery } from '@/lib/queries';
+import { useConnectWhatsapp, useDisconnectWhatsapp, useSetWhatsappAutoConfirm, useSetWhatsappAutoContract, WHATSAPP_QR_REFETCH_MS, whatsappQuery } from '@/lib/queries';
 import type { WhatsappConnection } from '@/lib/schemas';
-import { connectedPhone } from '@/lib/whatsapp';
+import { connectedPhone, messageAnchor } from '@/lib/whatsapp';
 
 type State = WhatsappConnection['state'];
 const badges: Record<State, { tone: Tone; label: string }> = {
@@ -64,28 +65,28 @@ export function WhatsAppConnectionPanel() {
         <div><div className="section-kicker">WHATSAPP</div><h2>WhatsApp da clínica</h2></div>
         {state && settled && (entitled || state !== 'unavailable') && <StatusBadge tone={badges[state].tone}>{badges[state].label}</StatusBadge>}
       </div>
-      <StandardPlanNotice feature={WHATSAPP_AUTOMATION_FEATURE} upsell="Conectar o WhatsApp da clínica e enviar a confirmação automaticamente está disponível no Pró. Sem isso, você continua enviando pelo botão em Agenda > Confirmar próximos." />
+      <StandardPlanNotice feature={WHATSAPP_AUTOMATION_FEATURE} upsell="Conectar o WhatsApp da clínica e enviar mensagens automáticas está disponível no Pró. Sem isso, você continua enviando pelos botões de WhatsApp de cada tela." />
       <QueryError query={connection} />
       {connection.isPending && <p role="status" className="m-0 text-sm text-muted-foreground">Carregando a conexão…</p>}
       <p role="status" className="sr-only">{settled && entitled && data ? announcement(state, data) : ''}</p>
 
       {data && settled && !entitled && state !== 'disconnected' && state !== 'unavailable' && (
         <div className="grid gap-3">
-          <p className="m-0 text-sm">{data.phone ? <>O número <strong className="tabular-nums">{connectedPhone(data.phone)}</strong> ainda está conectado.</> : 'Ainda existe uma conexão do WhatsApp guardada.'} Nenhuma confirmação sai automaticamente. Se quiser, desconecte.</p>
+          <p className="m-0 text-sm">{data.phone ? <>O número <strong className="tabular-nums">{connectedPhone(data.phone)}</strong> ainda está conectado.</> : 'Ainda existe uma conexão do WhatsApp guardada.'} Nenhuma mensagem sai automaticamente. Se quiser, desconecte.</p>
           {askToDisconnect}
         </div>
       )}
 
       {data && entitled && state === 'unavailable' && (
         <div className="grid gap-3">
-          <p className="m-0 max-w-[75ch] text-sm">A conexão com o WhatsApp está indisponível no momento. Você ainda pode enviar cada confirmação pelo botão em Agenda &gt; Confirmar próximos.</p>
+          <p className="m-0 max-w-[75ch] text-sm">A conexão com o WhatsApp está indisponível no momento. Você ainda pode enviar cada mensagem pelos botões de WhatsApp, em Agenda &gt; Confirmar próximos e nos contratos.</p>
           <Button type="button" variant="outline" className="justify-self-start" disabled={connection.isFetching} onClick={() => connection.refetch()}>{connection.isFetching ? 'Verificando…' : 'Tentar novamente'}</Button>
         </div>
       )}
 
       {data && entitled && state === 'disconnected' && (
         <div className="grid gap-4">
-          <p className="m-0 max-w-[75ch] text-sm">Conecte o WhatsApp da clínica para o sistema enviar a confirmação de presença sozinho, na véspera do atendimento.{data.autoConfirm && ' Ao conectar, o envio já começa ligado, e você pode desligar quando quiser.'}</p>
+          <p className="m-0 max-w-[75ch] text-sm">Conecte o WhatsApp da clínica para o sistema enviar sozinho a confirmação de presença, na véspera do atendimento, e o contrato para o paciente assinar. {startsOn(data)} Você escolhe o que sai automaticamente quando quiser.</p>
           <Warning role="note"><strong>Antes de conectar:</strong> esta conexão não é oficial do WhatsApp, e o WhatsApp pode bloquear o número. Se perder esse número seria um problema, use outro.</Warning>
           {connectButton('Conectar WhatsApp')}
         </div>
@@ -94,7 +95,7 @@ export function WhatsAppConnectionPanel() {
       {data && entitled && state === 'waiting_qr' && (
         <div className="grid items-start gap-6 md:grid-cols-[280px_minmax(0,1fr)]">
           {data.qrCode
-            ? <img src={data.qrCode} alt="Código QR para conectar o WhatsApp da clínica" className="aspect-square h-auto w-full max-w-[280px] justify-self-center rounded-lg border border-border bg-white p-3" />
+            ? <img src={data.qrCode} alt="Código QR para conectar o WhatsApp da clínica" className="aspect-square h-auto w-full max-w-[280px] justify-self-center rounded-lg border border-border paper p-3" />
             : <div className="grid aspect-square w-full max-w-[280px] place-items-center justify-self-center rounded-lg border border-border bg-muted p-3 text-center text-sm text-muted-foreground" aria-hidden="true">Gerando o código…</div>}
           <div className="grid gap-4">
             <div className="grid gap-2">
@@ -105,7 +106,7 @@ export function WhatsAppConnectionPanel() {
                 <li>Toque em <strong>Conectar um aparelho</strong> e aponte a câmera para o código.</li>
               </ol>
             </div>
-            <p className="m-0 text-sm text-[#5b6862]">O código se renova sozinho. Se esta tela está aberta no próprio celular da clínica, abra em outro aparelho para conseguir ler.</p>
+            <p className="m-0 text-sm text-foreground/75">O código se renova sozinho. Se esta tela está aberta no próprio celular da clínica, abra em outro aparelho para conseguir ler.</p>
             <Button type="button" variant="outline" className="justify-self-start" disabled={disconnect.isPending} onClick={() => disconnect.mutate(undefined)}>{disconnect.isPending ? 'Cancelando…' : 'Cancelar'}</Button>
           </div>
         </div>
@@ -114,16 +115,16 @@ export function WhatsAppConnectionPanel() {
       {data && entitled && state === 'connected' && (
         <div className="grid gap-5">
           <dl className="m-0"><dt className="text-xs font-medium text-muted-foreground">Número conectado</dt><dd className="m-0 mt-0.5 text-base font-semibold tabular-nums">{data.phone ? connectedPhone(data.phone) : 'Não informado'}</dd></dl>
-          <AutoConfirmSwitch enabled={data.autoConfirm} />
+          <AutomaticMessages connection={data} />
           {askToDisconnect}
         </div>
       )}
 
       {data && entitled && state === 'dropped' && (
         <div className="grid gap-4">
-          <Warning role="alert"><strong>A conexão com o WhatsApp foi perdida.</strong> Nenhuma confirmação sai automaticamente até você reconectar. Enquanto isso, envie pelo botão em Agenda &gt; Confirmar próximos.</Warning>
+          <Warning role="alert"><strong>A conexão com o WhatsApp foi perdida.</strong> Nenhuma mensagem sai automaticamente até você reconectar. Enquanto isso, envie pelos botões de WhatsApp, em Agenda &gt; Confirmar próximos e nos contratos.</Warning>
           <div className="flex flex-wrap gap-2">{connectButton('Reconectar WhatsApp')}{askToDisconnect}</div>
-          <p className="m-0 text-sm text-[#5b6862]">Se não voltar, ou para usar outro número, desconecte e conecte de novo.</p>
+          <p className="m-0 text-sm text-foreground/75">Se não voltar, ou para usar outro número, desconecte e conecte de novo.</p>
         </div>
       )}
 
@@ -133,7 +134,7 @@ export function WhatsAppConnectionPanel() {
           onConfirm={() => disconnect.mutate(undefined, { onSuccess: () => setDisconnecting(false) })}
           onCloseAutoFocus={(event) => { event.preventDefault(); (disconnectButton.current ?? panel.current)?.focus(); }}
         >
-          As confirmações deixam de sair automaticamente. Você ainda pode enviar cada uma pelo botão, e conectar de novo quando quiser.
+          As mensagens automáticas deixam de sair. Você ainda pode enviar cada uma pelo botão, e conectar de novo quando quiser.
         </ConfirmDialog>
       )}
     </section>
@@ -141,25 +142,48 @@ export function WhatsAppConnectionPanel() {
 }
 
 const Warning = ({ role, children }: { role: 'note' | 'alert'; children: ReactNode }) => (
-  <div role={role} className="flex max-w-[75ch] items-start gap-2 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+  <div role={role} className="flex max-w-[75ch] items-start gap-2 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
     <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><p className="m-0">{children}</p>
   </div>
 );
 
-function AutoConfirmSwitch({ enabled }: { enabled: boolean }) {
-  const save = useSetWhatsappAutoConfirm();
+/** O que já começa ligado ao conectar. O contrato só sai se alguém ligar. */
+function startsOn({ autoConfirm, autoContract }: WhatsappConnection) {
+  if (autoConfirm && autoContract) return 'Ao conectar, os dois envios já começam ligados.';
+  if (autoConfirm) return 'Ao conectar, só a confirmação já começa ligada; o envio do contrato começa desligado.';
+  if (autoContract) return 'Ao conectar, só o envio do contrato já começa ligado; a confirmação começa desligada.';
+  return 'Ao conectar, os dois envios começam desligados.';
+}
+
+function AutomaticMessages({ connection }: { connection: WhatsappConnection }) {
   const id = useId();
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-border p-4">
-      <Switch id={id} className="mt-px" checked={save.isPending ? save.variables : enabled} aria-busy={save.isPending} aria-describedby={`${id}-help`} onCheckedChange={(next) => { if (!save.isPending) save.mutate(next); }} />
-      <div className="grid min-w-0 gap-2">
-        <Label htmlFor={id} className="leading-6">Enviar confirmação automática</Label>
-        <div id={`${id}-help`} className="grid gap-1 text-sm text-[#5b6862]">
+    <div className="grid gap-2">
+      <h3 id={id} className="m-0 text-sm font-semibold">Mensagens automáticas</h3>
+      <ul aria-labelledby={id} className="m-0 grid list-none rounded-lg border border-solid border-border p-0">
+        <AutomaticMessage label="Enviar confirmação automática" kind="confirmation" edit="Editar o texto da confirmação" enabled={connection.autoConfirm} save={useSetWhatsappAutoConfirm()}>
           <p className="m-0">Sai na véspera do atendimento, de segunda a sábado, das 9h às 18h. As de segunda-feira saem no sábado.</p>
           <p className="m-0">Só recebe quem ainda não confirmou e para quem ninguém da equipe enviou o link.</p>
-        </div>
-        <Link to="/configuracoes" search={{ tab: 'messages' }} className="justify-self-start text-sm font-medium text-primary underline underline-offset-2">Editar o texto da mensagem</Link>
-      </div>
+        </AutomaticMessage>
+        <AutomaticMessage label="Enviar contrato para assinatura" kind="contract" edit="Editar o texto do contrato" enabled={connection.autoContract} save={useSetWhatsappAutoContract()}>
+          <p className="m-0">Quando o contrato fica pronto, o paciente recebe o link para assinar, entre 8h e 20h.</p>
+          <p className="m-0">Contratos que já estavam prontos antes de ligar não são enviados. Para esses, use o botão no próprio contrato.</p>
+        </AutomaticMessage>
+      </ul>
     </div>
+  );
+}
+
+function AutomaticMessage({ label, kind, edit, enabled, save, children }: { label: string; kind: MessageTemplateKind; edit: string; enabled: boolean; save: ReturnType<typeof useSetWhatsappAutoConfirm>; children: ReactNode }) {
+  const id = useId();
+  return (
+    <li className="flex items-start gap-3 border-0 border-t border-solid border-border p-4 first:border-t-0">
+      <Switch id={id} className="mt-px" checked={save.isPending ? save.variables : enabled} aria-busy={save.isPending} aria-describedby={`${id}-help`} onCheckedChange={(next) => { if (!save.isPending) save.mutate(next); }} />
+      <div className="grid min-w-0 gap-2">
+        <Label htmlFor={id} className="leading-6">{label}</Label>
+        <div id={`${id}-help`} className="grid max-w-[75ch] gap-1 text-sm text-foreground/75">{children}</div>
+        <Link to="/configuracoes" search={{ tab: 'messages' }} hash={messageAnchor(kind)} className="justify-self-start text-sm font-medium text-primary underline underline-offset-2">{edit}</Link>
+      </div>
+    </li>
   );
 }

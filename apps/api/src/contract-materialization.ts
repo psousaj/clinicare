@@ -3,27 +3,29 @@ import PizZip from 'pizzip';
 import Docxtemplater from 'docxtemplater';
 import { buildProtectedAad, decryptValue, encryptValue } from '@clinicare/db';
 import { CONTRACT_TEMPLATE_PART, CONTRACT_VARIABLE_KEYS, extractTemplateTags, inspectContractTemplate, templateProblemMessage } from '@clinicare/config/contract-template';
+import { CONTRACT_VARIABLE_GROUPS } from '@clinicare/config/contract-variables';
 
 export const CONTRACT_CONTEXT_INCOMPLETE = 'CONTRACT_CONTEXT_INCOMPLETE';
 export const DOCX_CONTENT_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 export const PDF_CONTENT_TYPE = 'application/pdf';
 
 export const PLACEHOLDERS = CONTRACT_VARIABLE_KEYS;
-export type Placeholder = (typeof PLACEHOLDERS)[number];
-export type MaterializationContext = {
-  patient?: { name?: string | null; cpf?: string | null; birthDate?: string | null };
-  professional?: { name?: string | null; registration?: string | null };
-  clinic?: { name?: string | null };
-  application?: { date?: string | null };
-  plan?: { procedures?: string[] | null };
-};
-export type ContextConfiguration = Record<'patient' | 'professional' | 'clinic' | 'application' | 'plan', { enabled: boolean; required: boolean }>;
+export type Placeholder = string;
 
-const PLACEHOLDER_CONTEXT: Record<Placeholder, keyof MaterializationContext> = {
-  'patient.name': 'patient', 'patient.cpf': 'patient', 'patient.birthDate': 'patient',
-  'professional.name': 'professional', 'professional.registration': 'professional',
-  'clinic.name': 'clinic', 'application.date': 'application', 'plan.procedures': 'plan',
-};
+// Os contextos são o começo de cada chave. Os cinco antigos sempre vão na configuração; os novos, só quando usados,
+// para um documento só com chaves antigas derivar a mesma configuração de antes.
+const BASE_CONTEXTS = ['patient', 'professional', 'clinic', 'application', 'plan'] as const;
+const ADDED_CONTEXTS = ['paciente', 'clinica', 'profissional', 'contratacao', 'valores', 'datas'] as const;
+export type ContextName = (typeof BASE_CONTEXTS)[number] | (typeof ADDED_CONTEXTS)[number];
+export type MaterializationContext = Partial<Record<ContextName, Record<string, string | string[] | null | undefined>>>;
+type ContextRule = { enabled: boolean; required: boolean };
+export type ContextConfiguration = Record<(typeof BASE_CONTEXTS)[number], ContextRule> & Partial<Record<(typeof ADDED_CONTEXTS)[number], ContextRule>>;
+
+const contextOf = (placeholder: Placeholder) => placeholder.split('.')[0] as ContextName;
+const VARIABLES = new Map(CONTRACT_VARIABLE_GROUPS.flatMap((group) => group.variables)
+  .flatMap((variable) => [variable.key, ...(variable.legacyKeys ?? [])].map((key) => [key, variable] as const)));
+const isList = (placeholder: Placeholder) => VARIABLES.get(placeholder)!.snippet.startsWith('{#');
+
 const invalid = (message: string, code = 'CONTRACT_TEMPLATE_INVALID') => Object.assign(new Error(message), { code, status: 400 });
 
 export function defaultContextConfiguration(): ContextConfiguration {
@@ -33,13 +35,15 @@ export function defaultContextConfiguration(): ContextConfiguration {
 export function validateContextConfiguration(value: unknown): ContextConfiguration {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid('A configuração de contextos é inválida.');
   const result = defaultContextConfiguration();
-  for (const key of Object.keys(result) as Array<keyof ContextConfiguration>) {
+  const known: readonly string[] = [...BASE_CONTEXTS, ...ADDED_CONTEXTS];
+  for (const key of [...BASE_CONTEXTS, ...ADDED_CONTEXTS]) {
     const item = (value as Record<string, unknown>)[key];
+    if (item === undefined && (ADDED_CONTEXTS as readonly string[]).includes(key)) continue;
     if (!item || typeof item !== 'object' || Array.isArray(item) || typeof (item as any).enabled !== 'boolean' || typeof (item as any).required !== 'boolean') throw invalid(`A configuração do contexto ${key} é inválida.`);
     if ((item as any).required && !(item as any).enabled) throw invalid(`O contexto ${key} não pode ser obrigatório quando está desabilitado.`);
     result[key] = { enabled: (item as any).enabled, required: (item as any).required };
   }
-  for (const key of Object.keys(value as object)) if (!(key in result)) throw invalid(`Contexto desconhecido: ${key}.`);
+  for (const key of Object.keys(value as object)) if (!known.includes(key)) throw invalid(`Contexto desconhecido: ${key}.`);
   return result;
 }
 
@@ -49,31 +53,61 @@ export function validatePlaceholderConfiguration(contexts: unknown, allowed: unk
   const allowedSet = new Set(allowed);
   const requiredSet = new Set(required);
   for (const placeholder of [...allowed, ...required]) {
-    if (typeof placeholder !== 'string' || !(PLACEHOLDERS as readonly string[]).includes(placeholder)) throw invalid(`Variável desconhecida: ${String(placeholder)}.`);
+    if (typeof placeholder !== 'string' || !PLACEHOLDERS.includes(placeholder)) throw invalid(`Variável desconhecida: ${String(placeholder)}.`);
   }
   if (allowedSet.size !== allowed.length || requiredSet.size !== required.length) throw invalid('Variáveis duplicadas não são permitidas.');
   for (const placeholder of requiredSet) {
     if (!allowedSet.has(placeholder)) throw invalid(`Variável obrigatória não permitida: ${placeholder}.`);
-    const context = PLACEHOLDER_CONTEXT[placeholder as Placeholder];
-    if (!config[context].enabled || !config[context].required) throw invalid(`Variável obrigatória exige contexto obrigatório habilitado: ${placeholder}.`);
+    const context = config[contextOf(placeholder as Placeholder)];
+    if (!context?.enabled || !context.required) throw invalid(`Variável obrigatória exige contexto obrigatório habilitado: ${placeholder}.`);
   }
-  for (const placeholder of allowedSet) if (!config[PLACEHOLDER_CONTEXT[placeholder as Placeholder]].enabled) throw invalid(`Variável exige contexto habilitado: ${placeholder}.`);
+  for (const placeholder of allowedSet) if (!config[contextOf(placeholder as Placeholder)]?.enabled) throw invalid(`Variável exige contexto habilitado: ${placeholder}.`);
   return { contexts: config, allowedPlaceholders: [...allowedSet] as Placeholder[], requiredPlaceholders: [...requiredSet] as Placeholder[] };
 }
 
-const VARIABLE_LABELS: Record<Placeholder, string> = {
-  'patient.name': 'o nome do paciente', 'patient.cpf': 'o CPF do paciente', 'patient.birthDate': 'a data de nascimento do paciente',
-  'professional.name': 'o nome do profissional', 'professional.registration': 'o registro profissional',
-  'clinic.name': 'o nome da clínica', 'application.date': 'a data de aplicação do contrato', 'plan.procedures': 'os procedimentos do plano',
+// O que falta e o que fazer, pela chave do catálogo. A data prevista só é exigida por versões antigas e é congelada
+// ao iniciar o acompanhamento, então a saída é publicar uma versão nova; o mesmo vale para o valor no contrato de evento.
+const COMPLETE_PATIENT = 'complete o cadastro';
+const COMPLETE_PROFESSIONAL = 'complete o registro profissional em Configurações';
+const COMPLETE_CLINIC = 'complete os dados da clínica em Configurações';
+const CHECK_PROCEDURES = 'confira os procedimentos do acompanhamento';
+const REMOVE_PRICE = 'contrato de evento não tem valor fechado: retire o campo de valor do documento do modelo, publique uma nova versão';
+export const MISSING_VALUES: Record<string, readonly [label: string, fix: string]> = {
+  'paciente.nome': ['o nome do paciente', COMPLETE_PATIENT],
+  'paciente.cpf': ['o CPF do paciente', COMPLETE_PATIENT],
+  'paciente.nascimento': ['a data de nascimento do paciente', COMPLETE_PATIENT],
+  'paciente.idade': ['a data de nascimento do paciente', COMPLETE_PATIENT],
+  'paciente.telefone': ['o telefone do paciente', COMPLETE_PATIENT],
+  'paciente.email': ['o e-mail do paciente', COMPLETE_PATIENT],
+  'paciente.rg': ['o RG do paciente', COMPLETE_PATIENT],
+  'paciente.endereco': ['o endereço do paciente', COMPLETE_PATIENT],
+  'paciente.estado_civil': ['o estado civil do paciente', COMPLETE_PATIENT],
+  'paciente.profissao': ['a profissão do paciente', COMPLETE_PATIENT],
+  'clinica.nome': ['o nome da clínica', 'confira o nome da clínica em Configurações'],
+  'clinica.cnpj': ['o CNPJ da clínica', COMPLETE_CLINIC],
+  'clinica.endereco': ['o endereço da clínica', COMPLETE_CLINIC],
+  'clinica.telefone': ['o telefone da clínica', COMPLETE_CLINIC],
+  'profissional.nome': ['o nome do profissional', COMPLETE_PROFESSIONAL],
+  'profissional.registro': ['o registro profissional', COMPLETE_PROFESSIONAL],
+  'profissional.conselho': ['o conselho do registro profissional', COMPLETE_PROFESSIONAL],
+  'profissional.numero': ['o número do registro profissional', COMPLETE_PROFESSIONAL],
+  'profissional.uf': ['a UF do registro profissional', COMPLETE_PROFESSIONAL],
+  'contratacao.nome': ['o nome do plano ou evento', CHECK_PROCEDURES],
+  'contratacao.procedimentos': ['os procedimentos do plano', CHECK_PROCEDURES],
+  'contratacao.procedimentos_com_sessoes': ['os procedimentos do plano', CHECK_PROCEDURES],
+  'contratacao.total_de_sessoes': ['o total de sessões', CHECK_PROCEDURES],
+  'valores.total': ['o valor total', REMOVE_PRICE],
+  'valores.total_por_extenso': ['o valor total por extenso', REMOVE_PRICE],
+  'valores.valor_pago': ['o valor já pago', CHECK_PROCEDURES],
+  'valores.saldo': ['o saldo a pagar', REMOVE_PRICE],
+  'datas.hoje': ['a data de hoje', 'tente de novo'],
+  'datas.hoje_por_extenso': ['a data de hoje', 'tente de novo'],
+  'datas.data_prevista': ['a data de aplicação do contrato', 'altere o documento do modelo, publique uma nova versão'],
 };
-// O que fazer quando falta um valor, por grupo. A data de aplicação só é exigida por versões antigas e é
-// congelada ao iniciar o acompanhamento, então a saída é publicar uma versão nova.
-const MISSING_FIXES: Record<keyof MaterializationContext, string> = {
-  patient: 'complete o cadastro',
-  professional: 'complete o registro profissional em Configurações',
-  clinic: 'confira o nome da clínica em Configurações',
-  application: 'altere o documento do modelo, publique uma nova versão',
-  plan: 'confira os procedimentos do acompanhamento',
+// As opcionais só ficam obrigatórias em versão antiga configurada à mão.
+const missingValue = (placeholder: Placeholder) => {
+  const variable = VARIABLES.get(placeholder)!;
+  return MISSING_VALUES[variable.key] ?? [variable.label.toLowerCase(), 'altere o documento do modelo, publique uma nova versão'] as const;
 };
 
 function openDocx(bytes: Uint8Array) {
@@ -96,11 +130,11 @@ export function deriveMaterializationConfiguration(bytes: Uint8Array) {
   assertRenders(bytes);
   // Ordem do catálogo: o mesmo documento sempre gera a mesma configuração.
   const allowedPlaceholders = PLACEHOLDERS.filter((placeholder) => used.includes(placeholder));
-  // A data de aplicação é opcional por natureza: sem ela o campo fica em branco.
-  const requiredPlaceholders = allowedPlaceholders.filter((placeholder) => placeholder !== 'application.date');
+  // Opcionais por natureza (data prevista, validade, parcelas…) ficam em branco; o resto impede a geração.
+  const requiredPlaceholders = allowedPlaceholders.filter((placeholder) => VARIABLES.get(placeholder)!.whenEmpty === 'block');
   const contexts = defaultContextConfiguration();
-  for (const placeholder of allowedPlaceholders) contexts[PLACEHOLDER_CONTEXT[placeholder]].enabled = true;
-  for (const placeholder of requiredPlaceholders) contexts[PLACEHOLDER_CONTEXT[placeholder]].required = true;
+  for (const placeholder of allowedPlaceholders) contexts[contextOf(placeholder)] = { enabled: true, required: false };
+  for (const placeholder of requiredPlaceholders) contexts[contextOf(placeholder)]!.required = true;
   return { contexts, allowedPlaceholders, requiredPlaceholders };
 }
 
@@ -109,34 +143,37 @@ export function validateDocxPlaceholders(bytes: Uint8Array, contexts: unknown, a
   const tags = inspectDocxPlaceholders(bytes);
   for (const tag of tags) {
     const normalized = tag.replace(/^[#^/]/, '');
-    if (!(PLACEHOLDERS as readonly string[]).includes(normalized)) throw invalid(`Variável desconhecida no documento: ${normalized}.`);
+    if (!PLACEHOLDERS.includes(normalized)) throw invalid(`Variável desconhecida no documento: ${normalized}.`);
     if (!configuration.allowedPlaceholders.includes(normalized as Placeholder)) throw invalid(`Variável não permitida no documento: ${normalized}.`);
   }
   return { ...configuration, discoveredPlaceholders: tags };
 }
 
+const valueOf = (context: MaterializationContext, placeholder: Placeholder) => {
+  const [group, field] = placeholder.split('.') as [ContextName, string];
+  return context[group]?.[field];
+};
 function values(context: MaterializationContext): Record<string, unknown> {
-  return {
-    patient: { name: context.patient?.name ?? '', cpf: context.patient?.cpf ?? '', birthDate: context.patient?.birthDate ?? '' },
-    professional: { name: context.professional?.name ?? '', registration: context.professional?.registration ?? '' },
-    clinic: { name: context.clinic?.name ?? '' },
-    application: { date: context.application?.date ?? '' },
-    plan: { procedures: context.plan?.procedures ?? [] },
-  };
+  const data: Record<string, Record<string, unknown>> = {};
+  for (const placeholder of PLACEHOLDERS) {
+    const [group, field] = placeholder.split('.') as [ContextName, string];
+    (data[group] ??= {})[field] = valueOf(context, placeholder) ?? (isList(placeholder) ? [] : '');
+  }
+  return data;
 }
 function hasValue(context: MaterializationContext, placeholder: Placeholder) {
-  if (placeholder === 'plan.procedures') return Array.isArray(context.plan?.procedures) && context.plan.procedures.length > 0;
-  const [contextKey, field] = placeholder.split('.') as [keyof MaterializationContext, string];
-  return Boolean((context[contextKey] as Record<string, unknown> | undefined)?.[field]);
+  const value = valueOf(context, placeholder);
+  return Array.isArray(value) ? value.length > 0 : Boolean(value);
 }
 export function missingPlaceholders(context: MaterializationContext, required: readonly Placeholder[]) {
   return required.filter((placeholder) => !hasValue(context, placeholder));
 }
 function missingMessage(missing: Placeholder[]) {
-  const labels = missing.map((placeholder) => VARIABLE_LABELS[placeholder]);
+  // Chave nova e antiga do mesmo dado aparecem uma vez só.
+  const labels = [...new Set(missing.map((placeholder) => missingValue(placeholder)[0]))];
   const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} e ${labels.at(-1)}` : labels[0]!;
-  const fixes = [...new Set(missing.map((placeholder) => MISSING_FIXES[PLACEHOLDER_CONTEXT[placeholder]]))].join(', ');
-  const verb = missing.length > 1 || missing[0] === 'plan.procedures' ? 'Faltam' : 'Falta';
+  const fixes = [...new Set(missing.map((placeholder) => missingValue(placeholder)[1]))].join(', ');
+  const verb = labels.length > 1 || labels[0]!.startsWith('os ') ? 'Faltam' : 'Falta';
   return `${verb} ${list}. ${fixes.charAt(0).toUpperCase()}${fixes.slice(1)} e gere o contrato de novo.`;
 }
 export function assertRequiredContext(context: MaterializationContext, required: readonly Placeholder[]) {
@@ -187,7 +224,8 @@ function fillTemplate(template: Uint8Array, data: Record<string, unknown>): Uint
 // numa tabela e termina fora dela.
 function assertRenders(bytes: Uint8Array) {
   try {
-    fillTemplate(bytes, values({ plan: { procedures: ['Procedimento'] } }));
+    const sample = ['Procedimento'];
+    fillTemplate(bytes, values({ plan: { procedures: sample }, contratacao: { procedimentos: sample, procedimentos_com_sessoes: sample } }));
   } catch (error: any) {
     const misplaced = (error?.properties?.errors ?? [error]).find((item: any) => item?.properties?.id === 'loop_position_invalid');
     const name = misplaced?.properties?.xtag;

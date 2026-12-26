@@ -45,19 +45,19 @@ export function CommissionsPanel({ month: requested, onMonth }: { month: string;
     <div className="grid gap-4">
       <section className="panel grid gap-4" aria-label="Repasse do mês">
         <MonthNavigator month={month} until={current} onChange={onMonth} />
-        <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">{COMMISSION_RULE} {COMMISSION_NOTE}</p>
+        <p className="m-0 max-w-[75ch] text-sm text-foreground-quiet">{COMMISSION_RULE} {COMMISSION_NOTE}</p>
         <QueryError query={summary} />
-        {summary.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Calculando o repasse de {monthName(month)}…</p>}
+        {summary.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Calculando o repasse de {monthName(month)}…</p>}
         {data && sessions === 0 && (
           <div className="grid max-w-[60ch] gap-1 py-2">
             <h3 className="m-0 text-base font-semibold">Nada para repassar em {monthName(month)}</h3>
-            <p className="m-0 text-sm text-[#5b6862]">Nenhuma sessão foi feita no mês e nenhum pagamento de sessão já feita entrou. O que o paciente pagou adiantado conta quando a sessão acontecer.</p>
+            <p className="m-0 text-sm text-foreground-quiet">Nenhuma sessão foi feita no mês e nenhum pagamento de sessão já feita entrou. O que o paciente pagou adiantado conta quando a sessão acontecer.</p>
           </div>
         )}
         {data && data.totals.length > 0 && (
           <table className="w-full border-collapse text-left text-sm">
             <caption className="sr-only">Repasse por pessoa em {monthName(month)}</caption>
-            <thead className="text-xs text-[#5b6862]">
+            <thead className="text-xs text-foreground-quiet">
               <tr>
                 <th scope="col" className="pb-2 font-medium">Profissional</th>
                 <th scope="col" className={`${WIDE} pb-2 pl-4 text-right font-medium`}>Recebido no mês</th>
@@ -71,7 +71,7 @@ export function CommissionsPanel({ month: requested, onMonth }: { month: string;
                 <tr key={row.userId} className="border-0 border-t border-solid border-border">
                   <th scope="row" className="py-3 text-[15px] font-semibold wrap-anywhere">
                     {row.name}
-                    <span className="mt-0.5 block text-xs font-normal text-[#5b6862]">{sessionsText(row)}</span>
+                    <span className="mt-0.5 block text-xs font-normal text-foreground-quiet">{sessionsText(row)}</span>
                     <span className="mt-1.5 block text-[13px] font-normal lg:hidden">Recebido no mês: <strong className="font-semibold tabular-nums">{currency(row.releasedCents)}</strong></span>
                     <span className="block text-[13px] font-normal lg:hidden">Falta o paciente pagar: <strong className="font-semibold tabular-nums">{currency(row.pendingCents)}</strong></span>
                     <span className="mt-1.5 block lg:hidden">{detail(row.userId, row.name)}</span>
@@ -99,10 +99,10 @@ export function CommissionsPanel({ month: requested, onMonth }: { month: string;
             <strong className="font-semibold">Por que o repasse não veio cheio:</strong> {month === current ? 'os pacientes ainda não pagaram' : `até o fim de ${monthName(month)}, os pacientes não tinham pago`} {currency(total('pendingCents'))} destas sessões. {month === current ? 'Quando pagarem, a parte de cada pessoa entra no mês do pagamento.' : 'O que foi pago depois entrou no mês do pagamento.'}
           </p>
         )}
-        {unexplained && <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">O recebido e o que falta não somam o valor das sessões porque a diferença já tinha sido paga em meses anteriores ou é de sessão sem cobrança.</p>}
-        {total('withoutValue') > 0 && <p className="m-0 text-xs text-[#5b6862]">Sessão sem preço é atendimento avulso antigo, de antes da cobrança automática, ou além das sessões contratadas: não há preço para calcular o repasse.</p>}
+        {unexplained && <p className="m-0 max-w-[75ch] text-sm text-foreground-quiet">O recebido e o que falta não somam o valor das sessões porque a diferença já tinha sido paga em meses anteriores ou é de sessão sem cobrança.</p>}
+        {total('withoutValue') > 0 && <p className="m-0 text-xs text-foreground-quiet">Sessão sem preço é atendimento avulso antigo, de antes da cobrança automática, ou além das sessões contratadas: não há preço para calcular o repasse.</p>}
         {data && pending > 0 && (
-          <section aria-labelledby="commission-pending" className="grid gap-1 rounded-lg bg-[#fbf1d9] p-3 text-[#5f430b] sm:px-4">
+          <section aria-labelledby="commission-pending" className="grid gap-1 rounded-lg bg-warning-soft p-3 text-warning-ink sm:px-4">
             <h3 id="commission-pending" className="m-0 flex items-center gap-2 text-sm font-semibold"><TriangleAlert className="size-4 shrink-0" aria-hidden="true" /> {data.totals.length ? 'Fora do total acima' : 'Sem repasse calculado'}</h3>
             <ul className="m-0 grid list-none p-0">
               {data.withoutRate.map((row) => (
@@ -125,7 +125,7 @@ export function CommissionsPanel({ month: requested, onMonth }: { month: string;
 }
 
 const Outside = ({ title, amount, text, children }: { title: string; amount: string; text: string; children?: ReactNode }) => (
-  <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-0 border-t border-solid border-[#ecdcb0] py-2.5 first:border-t-0">
+  <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-0 border-t border-solid border-warning-border py-2.5 first:border-t-0">
     <span className="min-w-0 flex-[1_1_16rem] text-sm wrap-anywhere">{title}<strong className="block text-[15px] font-semibold tabular-nums">{amount}</strong>{text}</span>
     {children && <span className="flex flex-wrap items-center gap-3">{children}</span>}
   </li>

@@ -53,7 +53,7 @@ export function AppointmentDetails({ appointment, patientName, procedures, onClo
               </Row>
               {typeof appointment.notes === 'string' && appointment.notes && <Row icon={<StickyNote className="size-4" />} label="Observações">{appointment.notes}</Row>}
             </div>
-            {confirming && <p role="alert" className="m-0 rounded-lg bg-[#f8e4e1] p-3 text-sm text-[#8a2a1f]">Excluir este agendamento? Essa ação não pode ser desfeita.</p>}
+            {confirming && <p role="alert" className="m-0 rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">Excluir este agendamento? Essa ação não pode ser desfeita.</p>}
             <DialogFooter>
               {confirming ? (
                 <>

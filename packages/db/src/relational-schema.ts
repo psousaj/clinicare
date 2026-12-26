@@ -174,6 +174,11 @@ export const patients = pgTable('patients', {
   phoneCiphertext: text('phone_ciphertext'), phoneNonce: text('phone_nonce'), phoneSearchHash: text('phone_search_hash'), phoneSearchKeyVersion: integer('phone_search_key_version'), phoneKeyVersion: integer('phone_key_version'),
   cpfCiphertext: text('cpf_ciphertext'), cpfNonce: text('cpf_nonce'), cpfSearchHash: text('cpf_search_hash'), cpfSearchKeyVersion: integer('cpf_search_key_version'), cpfKeyVersion: integer('cpf_key_version'),
   birthDate: date('birth_date', { mode: 'string' }),
+  // Identificação usada nos contratos. Opcionais e cifrados como o CPF, sem índice de busca.
+  rgCiphertext: text('rg_ciphertext'), rgNonce: text('rg_nonce'), rgKeyVersion: integer('rg_key_version'),
+  addressCiphertext: text('address_ciphertext'), addressNonce: text('address_nonce'), addressKeyVersion: integer('address_key_version'),
+  maritalStatusCiphertext: text('marital_status_ciphertext'), maritalStatusNonce: text('marital_status_nonce'), maritalStatusKeyVersion: integer('marital_status_key_version'),
+  professionCiphertext: text('profession_ciphertext'), professionNonce: text('profession_nonce'), professionKeyVersion: integer('profession_key_version'),
   notesCiphertext: text('notes_ciphertext'), notesNonce: text('notes_nonce'), notesKeyVersion: integer('notes_key_version'), deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'date' }),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 }, (t) => [unique('patients_tenant_id_unique').on(t.tenantId, t.id), index('patients_tenant_full_name_trgm').using('gin', t.fullName), index('patients_tenant_id_idx').on(t.tenantId), uniqueIndex('patients_active_email_unique').on(t.tenantId, t.emailSearchHash).where(sql`${t.deletedAt} is null`), uniqueIndex('patients_active_phone_unique').on(t.tenantId, t.phoneSearchHash).where(sql`${t.deletedAt} is null`), uniqueIndex('patients_active_cpf_unique').on(t.tenantId, t.cpfSearchHash).where(sql`${t.deletedAt} is null`), check('patients_full_name_not_empty', sql`length(trim(${t.fullName})) >= 2`)]);
@@ -431,7 +436,7 @@ export const clinicPixSettings = pgTable('clinic_pix_settings', {
 export const clinicMessageTemplates = pgTable('clinic_message_templates', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id), kind: text('kind').notNull(), body: text('body').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-}, (t) => [primaryKey({ columns: [t.tenantId, t.kind], name: 'clinic_message_templates_pk' }), check('clinic_message_templates_kind_valid', sql`${t.kind} in ('confirmation','charge','return','recovery','quote')`), check('clinic_message_templates_body_valid', sql`length(trim(${t.body})) > 0 and char_length(${t.body}) <= 1000`)]);
+}, (t) => [primaryKey({ columns: [t.tenantId, t.kind], name: 'clinic_message_templates_pk' }), check('clinic_message_templates_kind_valid', sql`${t.kind} in ('confirmation','charge','return','recovery','quote','contract')`), check('clinic_message_templates_body_valid', sql`length(trim(${t.body})) > 0 and char_length(${t.body}) <= 1000`)]);
 
 export const appointmentConfirmations = pgTable('appointment_confirmations', {
   id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), appointmentId: uuid('appointment_id').notNull(),

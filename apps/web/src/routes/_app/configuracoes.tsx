@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { z } from 'zod';
 import { QueryError } from '@/components/QueryState';
 import { StatusBadge } from '@/components/StatusBadge';
+import { AppearancePanel } from '@/components/AppearancePanel';
 import { ClinicProfilePanel } from '@/components/ClinicProfilePanel';
 import { ClinicSiteShortcut } from '@/components/clinic-site/ClinicSiteShortcut';
 import { Field } from '@/components/Field';
@@ -121,6 +122,7 @@ function Settings() {
       <TabsContent value="account">
         <div className="grid gap-4">
           <IdentityImages />
+          <AppearancePanel />
           <ClinicAccountPanel emailChangeNotice={emailChangeNotice} />
         </div>
       </TabsContent>
@@ -201,7 +203,7 @@ function Settings() {
       <aside className="panel grid gap-2 lg:sticky lg:top-4" aria-label="Prévia do carimbo">
         <div className="panel-header"><div><div className="section-kicker">PRÉVIA</div><h2>Seu carimbo</h2></div></div>
         {stampLine ? (
-          <div className="stamp-preview" role="status" key="filled">
+          <div className="stamp-preview paper" role="status" key="filled">
             <Stamp className="size-4" aria-hidden="true" />
             <strong>{session.data?.user.name ?? 'Profissional'}</strong>
             <span>{stampLine}</span>

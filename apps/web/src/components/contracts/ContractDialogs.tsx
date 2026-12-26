@@ -117,7 +117,7 @@ export function ContractVersionsDialog({ contract, ...dialog }: DialogProps & { 
           ))}
         </ol>
       ) : <p className="m-0 text-sm">Este contrato ainda não foi publicado. Cada publicação aparece aqui, com a data.</p>}
-      <p className="m-0 text-sm text-[#5b6862]">Uma versão publicada não muda mais. Contratos já assinados continuam na versão em que foram assinados.</p>
+      <p className="m-0 text-sm text-foreground-quiet">Uma versão publicada não muda mais. Contratos já assinados continuam na versão em que foram assinados.</p>
       <DialogFooter><Button type="button" variant="outline" onClick={dialog.onClose}>Fechar</Button></DialogFooter>
     </ContractDialog>
   );

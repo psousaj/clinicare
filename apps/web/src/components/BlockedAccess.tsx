@@ -24,7 +24,7 @@ export function BlockedAccess({ state }: { state: BlockedState }) {
       headline="Os dados da clínica continuam guardados."
     >
       <div className="grid gap-5">
-        <div role="status" className="grid gap-3 text-[15px] leading-relaxed text-[#25312d]">
+        <div role="status" className="grid gap-3 text-[15px] leading-relaxed text-foreground">
           {byPlan ? (
             <>
               <p className="m-0">Sem um plano com equipe, só o administrador principal, o mais antigo da clínica, entra em {state.clinicName ? <strong>{state.clinicName}</strong> : 'sua clínica'}. Fale com essa pessoa para voltar a ter acesso.</p>

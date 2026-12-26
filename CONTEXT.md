@@ -83,13 +83,13 @@ Identificação profissional de uma entidade profissional, composta por um tipo 
 _Avoid_: CPF, registro do paciente, papel de acesso, múltiplos registros
 
 **Perfis de acesso**:
-Os três papéis fixos de um vínculo e o que cada um pode fazer: **administrador** (tudo); **profissional** (pacientes, dado clínico, documentos, agenda e consulta ao catálogo); **recepção** (pacientes, agenda, consulta ao catálogo, pagamentos e CRM, sem dado clínico). A matriz é definida pelo produto, não editada pela clínica, e o servidor nega o que não foi declarado. Equipe e papéis são de plano pago (`team.members`): sem o recurso entra só o **administrador principal**, e os demais vínculos, inclusive de outros administradores, ficam preservados até ele voltar.
+Os três papéis fixos de um vínculo e o que cada um pode fazer: **administrador** (tudo); **profissional** (pacientes, dado clínico, documentos, agenda, consulta ao catálogo e criação e edição de formulários de anamnese, sem desativá-los, reativá-los nem escolher quais procedimentos os exigem); **recepção** (pacientes, agenda, consulta ao catálogo, pagamentos e CRM, sem dado clínico). A matriz é definida pelo produto, não editada pela clínica, e o servidor nega o que não foi declarado. Equipe e papéis são de plano pago (`team.members`): sem o recurso entra só o **administrador principal**, e os demais vínculos, inclusive de outros administradores, ficam preservados até ele voltar.
 _Avoid_: níveis de usuário (como termo oficial)
 
 ## Jornada do paciente
 
 **Paciente**:
-Pessoa que realiza ou pretende realizar procedimentos no tenant e cujos dados, documentos e histórico são acompanhados pelo profissional. Dados de contato, identificação, clínicos e demais informações de risco ficam protegidos na persistência e só são revelados depois de autorização; o nome permanece pesquisável em texto aberto para sustentar a busca principal do produto. A data de nascimento é um dado civil do paciente, sem semântica de horário, armazenada opcionalmente; sua ausência não impede o cadastro nem contratos que não precisem dela, mas impede a materialização de um contrato cujo contexto publicado exija esse dado.
+Pessoa que realiza ou pretende realizar procedimentos no tenant e cujos dados, documentos e histórico são acompanhados pelo profissional. Dados de contato, identificação, clínicos e demais informações de risco ficam protegidos na persistência e só são revelados depois de autorização; o nome permanece pesquisável em texto aberto para sustentar a busca principal do produto. RG, endereço (uma linha, até 200 caracteres), estado civil e profissão (até 80) são dados de identificação opcionais, usados nos contratos: nenhum é exigido no cadastro, todos são cifrados como o CPF, sem índice de busca, e quem vê o CPF os vê. Sem um deles, só não gera o contrato que o usa. A data de nascimento é um dado civil do paciente, sem semântica de horário, armazenada opcionalmente; sua ausência não impede o cadastro nem contratos que não precisem dela, mas impede a materialização de um contrato cujo contexto publicado exija esse dado.
 _Avoid_: cliente (como termo principal do domínio)
 
 **Dado pessoal protegido**:
@@ -203,7 +203,7 @@ Atendimento registrado pelo profissional como efetivamente concluído, consumind
 _Avoid_: sessão consumida (como status)
 
 **Data de aplicação do contrato**:
-Data civil opcional informada ao iniciar um acompanhamento de plano, quando houver uma previsão relevante para os contratos daquele plano. No template, é exposta como `{application.date}`. Quando informada, é única para o acompanhamento e compartilhada pelo conjunto de procedimentos e contratos aplicados; não é uma data individual de cada procedimento. É copiada para o snapshot de materialização de cada contrato aplicado. Depois que os contratos aplicados são criados, fica congelada: remarcações, atendimentos, alterações cadastrais e correções posteriores não regeneram nem substituem seus documentos. Uma correção exige substituição explícita por novos contratos aplicados, preservando os anteriores. Não é inferida de `appointments.startsAt` ou `attendances.performedAt`, nem pela presença de um placeholder, e permanece distinta da data de materialização e da data de assinatura.
+Data civil opcional informada ao iniciar um acompanhamento de plano, quando houver uma previsão relevante para os contratos daquele plano. No template, é a variável `{datas.data_prevista}` (chave antiga `{application.date}`). Quando informada, é única para o acompanhamento e compartilhada pelo conjunto de procedimentos e contratos aplicados; não é uma data individual de cada procedimento. É copiada para o snapshot de materialização de cada contrato aplicado. Depois que os contratos aplicados são criados, fica congelada: remarcações, atendimentos, alterações cadastrais e correções posteriores não regeneram nem substituem seus documentos. Uma correção exige substituição explícita por novos contratos aplicados, preservando os anteriores. Não é inferida de `appointments.startsAt` ou `attendances.performedAt`, nem pela presença de um placeholder, e permanece distinta da data de materialização e da data de assinatura.
 _Avoid_: data do procedimento realizado, data por procedimento, data de geração, data de assinatura
 
 **Data de materialização do contrato**:
@@ -259,11 +259,11 @@ Estado mutável de autoria de um contrato modelo, cujo formato principal é DOCX
 _Avoid_: versão de contrato, contrato publicado, rascunho de assinatura
 
 **Configuração de materialização do contrato**:
-Registro dos contextos e placeholders que um draft ou uma versão de contrato usa e de quais exigem valor. A clínica não a configura: a plataforma a deriva do próprio DOCX ao salvar o draft e ao publicar (ADR 0005). Toda variável do registry pode ser usada; as usadas ficam permitidas, todas elas são obrigatórias menos `application.date`, que é opcional e fica em branco, e só os contextos dessas variáveis ficam habilitados, o que mantém o snapshot mínimo. Os contextos são persistidos como um mapa com `enabled` e `required` para cada chave; `required` exige `enabled`. A versão publicada congela a sua configuração, inclusive as antigas, escolhidas à mão, e gera sempre com ela. Essa configuração não declara quais procedimentos ou planos usam o contrato. Sem `contracts.generation`, o draft fica sem configuração.
+Registro dos contextos e placeholders que um draft ou uma versão de contrato usa e de quais exigem valor. A clínica não a configura: a plataforma a deriva do próprio DOCX ao salvar o draft e ao publicar (ADR 0005). Toda variável do catálogo pode ser usada; as usadas ficam permitidas, são obrigatórias as que o catálogo marca como `block` (as `blank` — data prevista, data do evento, validade, forma de pagamento e parcelas — ficam em branco), e só os contextos dessas variáveis ficam habilitados, o que mantém o snapshot mínimo. Os contextos são persistidos como um mapa com `enabled` e `required` para cada chave; `required` exige `enabled`. A versão publicada congela a sua configuração, inclusive as antigas, escolhidas à mão, e gera sempre com ela. Essa configuração não declara quais procedimentos ou planos usam o contrato. Sem `contracts.generation`, o draft fica sem configuração.
 _Avoid_: dependência do procedimento, placeholder arbitrário, configuração do contrato aplicado
 
 **Placeholder permitido**:
-Placeholder do registry global presente no DOCX e, por isso, registrado na configuração de materialização derivada dele. Não há seleção pela clínica: ao salvar e publicar, variável fora do registry, campo com espaços e chave ou bloco sem par são recusados com o trecho como escrito. O registry distingue campos escalares de coleções; `plan.procedures` é uma coleção de strings, sem propriedade `.name` ou objeto de item, e o helper do editor pode inserir o bloco `{#plan.procedures}☒ {.}{/plan.procedures}`.
+Placeholder do registry global presente no DOCX e, por isso, registrado na configuração de materialização derivada dele. Não há seleção pela clínica: ao salvar e publicar, variável fora do registry, campo com espaços e chave ou bloco sem par são recusados com o trecho como escrito. O registry distingue campos escalares de listas; `contratacao.procedimentos` (chave antiga `plan.procedures`) e `contratacao.procedimentos_com_sessoes` são listas de strings, sem propriedade `.name` ou objeto de item, e o editor insere o bloco `{#contratacao.procedimentos}{.} {/contratacao.procedimentos}`.
 _Avoid_: variável livre, código no contrato
 
 **Editor de contrato**:
@@ -319,7 +319,7 @@ Endereço público de uso do paciente, gerado em "Confirmar próximos" para um a
 _Avoid_: convite
 
 **Modelo de mensagem**:
-Texto de WhatsApp da clínica para confirmação, cobrança, retorno ou recuperação, com variáveis de uma lista fechada e um padrão embutido. O envio é manual, pelo `wa.me`; a confirmação também pode sair sozinha pelo WhatsApp conectado.
+Texto de WhatsApp da clínica para confirmação, cobrança, retorno, recuperação, orçamento ou contrato, com variáveis de uma lista fechada e um padrão embutido. O envio é manual, pelo `wa.me`; a confirmação e o contrato também podem sair pelo WhatsApp conectado.
 _Avoid_: template (como termo oficial), notificação, disparo
 
 **WhatsApp conectado**:
@@ -327,8 +327,12 @@ Número da própria clínica ligado ao sistema por QR code, como um aparelho con
 _Avoid_: integração oficial, API do WhatsApp Business, chatbot
 
 **Envio automático**:
-Confirmação de presença que o sistema manda na véspera pelo WhatsApp conectado (no sábado, também a de segunda), no máximo uma vez por agendamento e horário. Não alcança quem já confirmou nem quem recebeu o link de alguém da equipe. Falha não é repetida sozinha.
+Mensagem que o sistema manda sozinho pelo WhatsApp conectado: a confirmação de presença ou o envio do contrato. A confirmação sai na véspera (no sábado, também a de segunda), no máximo uma vez por agendamento e horário, e não alcança quem já confirmou nem quem recebeu o link de alguém da equipe. Falha não é repetida sozinha.
 _Avoid_: disparo em massa, lembrete automático, campanha
+
+**Envio do contrato**:
+Link de assinatura mandado ao paciente pelo WhatsApp conectado. Sozinho, se a clínica ligou (nasce desligado, e o que já esperava não vai): uma mensagem por acompanhamento, das 8h às 20h, uma vez por documento gerado; o regerado só vai se o anterior já tinha ido ou se o contrato ficou pronto depois de ligar. Pelo botão, um contrato por vez, quantas vezes a equipe pedir. Os links anteriores continuam valendo até a assinatura, a não ser quando o telefone corrigido muda os dígitos pedidos. Envio sem confirmação aparece como tal, e não como falha.
+_Avoid_: notificação, cobrança de assinatura
 
 **Status do agendamento**:
 Estado operacional de um agendamento, como planejado, confirmado, remarcado, cancelado ou não compareceu. O status não prova que uma sessão foi realizada.
@@ -553,8 +557,20 @@ Impressão técnica observável do ambiente de navegador/dispositivo no momento 
 _Avoid_: biometria, hash do contrato, identidade do dispositivo, fingerprint completo
 
 **Formulário de anamnese**:
-Modelo de formulário clínico configurável que o profissional vincula na edição de cada oferta (procedimento, combo, plano ou evento) e que o paciente pode responder por um link. Na inscrição, o acompanhamento exige a união das anamneses da oferta com as dos procedimentos que a compõem. Na interface, o catálogo desses modelos é chamado de “Formulários de anamnese”.
+Modelo de formulário clínico configurável, criado e editado pelo administrador e pelo profissional, que o administrador vincula na edição de cada oferta (procedimento, combo, plano ou evento) e só ele desativa ou reativa, e que o paciente pode responder por um link. Na inscrição, o acompanhamento exige a união das anamneses da oferta com as dos procedimentos que a compõem. Na interface, o catálogo desses modelos é chamado de “Formulários de anamnese”.
 _Avoid_: anamnese (quando significar o modelo do catálogo), questionário (quando se tratar de coleta clínica do paciente)
+
+**Seção**:
+Grupo de perguntas de um formulário de anamnese, com nome e, se houver, uma descrição curta. Só organiza o preenchimento e a leitura: não muda o que é perguntado nem a validade. Pergunta sem seção pertence à primeira.
+_Avoid_: etapa, aba, categoria
+
+**Resposta de alerta**:
+Resposta que o formulário marca como merecedora de atenção de quem atende, como "Sim" para gravidez. É calculada na leitura a partir do último envio de cada formulário, com as marcações da versão atual nas perguntas que continuam. É dado clínico, e o paciente nunca sabe quais respostas a levantam. Não é diagnóstico, contraindicação nem bloqueio (ADR 0030).
+_Avoid_: contraindicação, risco, pendência
+
+**Modelo pronto**:
+Formulário de anamnese sugerido pelo produto para a clínica copiar e adaptar. A cópia é um formulário da clínica como qualquer outro. É ponto de partida e precisa ser revisado pelo profissional responsável antes de usar (ADR 0030).
+_Avoid_: modelo (sozinho, que já significa o formulário do catálogo), protocolo
 
 **Anamnese aplicada**:
 Cópia de uma anamnese associada ao plano de um paciente, preservando a versão do formulário e permitindo que o profissional adicione, remova ou altere a obrigatoriedade daquela anamnese para o caso específico.
@@ -589,15 +605,15 @@ Snapshot imutável de um contrato modelo em um momento específico, preservando 
 _Avoid_: revisão, cópia (quando se referir à sequência oficial do contrato)
 
 **Placeholder de contrato**:
-Marcador inserido na fonte DOCX de uma versão de contrato, usando a sintaxe e os recursos controlados do Docxtemplater. O placeholder declara um dado de apresentação do catálogo fechado, como `{patient.name}` ou `{application.date}`. O contexto também fornece `plan.procedures` como um array simples de strings, contendo os nomes dos procedimentos da versão do plano, permitindo que o template use loops e condicionais suportados pelo Docxtemplater; o fato de um procedimento pertencer ao plano já significa que ele está contratado, sem objeto ou campo redundante `checked`. Para representar opções de procedimentos no MVP, o template usa símbolos Unicode textuais como `☐` e `☒`, não controles nativos de formulário do Word. Esses recursos não executam lógica de negócio nem permitem propriedades arbitrárias, expressões inseguras, acesso ao banco ou código; o backend valida o template contra o registry fechado.
+Marcador inserido na fonte DOCX de uma versão de contrato, usando a sintaxe e os recursos controlados do Docxtemplater. O placeholder declara um dado de apresentação do catálogo fechado, como `{paciente.nome}` ou `{valores.total}`. O catálogo fica em `@clinicare/config/contract-variables`, fonte única da API e do editor; as chaves antigas em inglês (`patient.name`, `plan.procedures`…) continuam valendo para sempre, com o mesmo valor de antes. O contexto também fornece `contratacao.procedimentos` como um array simples de strings, contendo os nomes dos procedimentos contratados, permitindo que o template use loops e condicionais suportados pelo Docxtemplater; o fato de um procedimento pertencer ao plano já significa que ele está contratado, sem objeto ou campo redundante `checked`. Para representar opções de procedimentos no MVP, o template usa símbolos Unicode textuais como `☐` e `☒`, não controles nativos de formulário do Word. Esses recursos não executam lógica de negócio nem permitem propriedades arbitrárias, expressões inseguras, acesso ao banco ou código; o backend valida o template contra o registry fechado.
 _Avoid_: variável livre, expressão insegura, código no contrato
 
 **Contexto de materialização**:
-DTO construído exclusivamente para transformar uma versão de contrato em documento aplicado. Contém somente valores permitidos e já formatados para apresentação, nunca entidades ORM nem dados internos arbitrários. O contexto inclui `plan.procedures` como uma coleção simples de nomes dos procedimentos da versão do plano aplicada, permitindo que o Docxtemplater resolva loops e condicionais definidos no DOCX. Cada item pertence ao plano e, por isso, já representa um procedimento contratado; não há campo `checked` nem seleção adicional. Quando o template precisar representar a lista, pode usar o símbolo Unicode textual `☒` junto de cada nome; radio buttons não representam o caso padrão. A data de aplicação do contrato é opcional, única para aquela aplicação e pode ser exposta por um campo controlado do contexto. O contexto é validado antes da renderização contra a configuração publicada: a variável presente no DOCX exige valor, menos a data de aplicação. A falta é explicada em português, com o que completar.
+DTO construído exclusivamente para transformar uma versão de contrato em documento aplicado. Contém somente valores permitidos e já formatados para apresentação, nunca entidades ORM nem dados internos arbitrários. O contexto inclui os procedimentos contratados como uma coleção simples de nomes (no evento, o combo escolhido aparece uma vez, pelo nome do pacote), permitindo que o Docxtemplater resolva loops e condicionais definidos no DOCX. Cada item pertence ao plano e, por isso, já representa um procedimento contratado; não há campo `checked` nem seleção adicional. Quando o template precisar representar a lista, pode usar o símbolo Unicode textual `☒` junto de cada nome; radio buttons não representam o caso padrão. Os valores saem do que está registrado no acompanhamento, nos pagamentos e nos vencimentos no momento da geração; o contrato de evento não tem valor total nem saldo, porque o valor do evento só cresce a cada atendimento. “Hoje” é o dia da geração no fuso da clínica. O contexto é validado antes da renderização contra a configuração publicada: a variável presente no DOCX exige valor, menos as opcionais por natureza. Um contrato nunca sai sem um dado de identificação em silêncio. A falta é explicada em português, com o que completar.
 _Avoid_: entidade do paciente, contexto ORM, dados crus, procedimento escolhido arbitrariamente, seleção exclusiva por radio button
 
 **Snapshot de materialização**:
-Cópia imutável do contexto de materialização efetivamente usado para gerar o DOCX e o PDF de um contrato aplicado. O snapshot é persistido como uma unidade cifrada, pois pode conter CPF, data de nascimento e registro profissional, e só é revelado em operações autorizadas. Um contexto sem algum valor obrigatório não vira snapshot: depois de completar o dado, o retry usa os dados atuais, e um snapshot incompleto gravado antes disso é refeito. Depois que a geração começa com um snapshot válido, retries técnicos reutilizam exatamente esse snapshot. Após R0, nenhuma reconstrução ou substituição é permitida. Alterações posteriores no paciente, procedimento, profissional ou clínica não modificam esse snapshot nem o documento já criado.
+Cópia imutável do contexto de materialização efetivamente usado para gerar o DOCX e o PDF de um contrato aplicado. O snapshot é persistido como uma unidade cifrada, pois pode conter CPF, RG, endereço, data de nascimento e registro profissional, guarda só as variáveis que o documento usa e só é revelado em operações autorizadas. Um contexto sem algum valor obrigatório não vira snapshot: depois de completar o dado, o retry usa os dados atuais, e um snapshot incompleto gravado antes disso é refeito. Depois que a geração começa com um snapshot válido, retries técnicos reutilizam exatamente esse snapshot, salvo quando ainda não há documento e ele usa algo que muda enquanto se espera (a data de hoje, a idade, o valor pago, o saldo, a forma de pagamento, as parcelas ou as sessões, das quais sai o item de evento que deixou de ser realizado): aí os dados são lidos de novo, para o documento sair com os da geração. Após R0, nenhuma reconstrução ou substituição é permitida. Alterações posteriores no paciente, procedimento, profissional ou clínica não modificam esse snapshot nem o documento já criado.
 _Avoid_: dados atuais, contexto dinâmico, JSON sensível em texto aberto
 
 **Materialização de contrato**:
@@ -621,7 +637,7 @@ Pessoa autorizada a confirmar um contrato aplicado em uma relação B2C entre pa
 _Avoid_: assinante obrigatório (quando se referir ao representante da clínica), empresa representada
 
 **Código de confirmação do convite**:
-Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
+Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo; o envio pelo WhatsApp e o "Copiar link" os atualizam, e revogam os links anteriores, se o cadastro mudou antes de alguém os usar (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
 _Avoid_: senha, código secreto, autenticação multifator
 
 **Pendência de assinatura**:

@@ -25,9 +25,9 @@ export function CommissionRates({ query, onSet }: { query: UseQueryResult<Commis
   return (
     <section className="panel grid gap-3" aria-label="Percentuais de repasse">
       <h2 className="m-0 font-display text-[17px] font-bold tracking-tight">Percentual de cada pessoa</h2>
-      <p className="m-0 max-w-[75ch] text-sm text-[#5b6862]">Vale o percentual do dia da sessão, mesmo que o paciente pague depois. Para mudar daqui em diante, crie um novo: as sessões já feitas continuam com o anterior.</p>
+      <p className="m-0 max-w-[75ch] text-sm text-foreground-quiet">Vale o percentual do dia da sessão, mesmo que o paciente pague depois. Para mudar daqui em diante, crie um novo: as sessões já feitas continuam com o anterior.</p>
       <QueryError query={query} />
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando percentuais…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando percentuais…</p>}
       <ul className="m-0 grid list-none p-0">
         {query.data?.map((member) => {
           const current = rateOn(member.rates, today);
@@ -36,18 +36,18 @@ export function CommissionRates({ query, onSet }: { query: UseQueryResult<Commis
               <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                 <span className="flex min-w-0 flex-wrap items-center gap-2 text-[15px] font-semibold wrap-anywhere">{member.name}{!member.active && <StatusBadge tone="neutral">Fora da equipe</StatusBadge>}</span>
                 <span className="flex items-center gap-4">
-                  <span className="text-right text-[17px] font-bold tabular-nums">{current ? formatPercent(current.basisPoints) : <span className="text-sm font-medium text-[#7a5610]">Sem percentual hoje</span>}</span>
+                  <span className="text-right text-[17px] font-bold tabular-nums">{current ? formatPercent(current.basisPoints) : <span className="text-sm font-medium text-warning-ink">Sem percentual hoje</span>}</span>
                   {member.role !== 'reception' && <Button type="button" variant="outline" size="sm" aria-label={`${member.rates.length ? 'Mudar' : 'Definir'} percentual de ${member.name}`} onClick={() => onSet(member.userId)}>{member.rates.length ? 'Mudar' : 'Definir'}</Button>}
                 </span>
               </div>
               {member.rates.length > 0 && (
-                <ul aria-label={`Percentuais de ${member.name}`} className="m-0 grid list-none p-0 text-sm text-[#5b6862]">
+                <ul aria-label={`Percentuais de ${member.name}`} className="m-0 grid list-none p-0 text-sm text-foreground-quiet">
                   {byStart(member.rates).map((rate) => {
                     const next = nextAfter(member.rates, rate.startsOn);
                     return (
                       <li key={rate.startsOn} className="flex min-h-8 items-center gap-2">
                         <span className="tabular-nums"><strong className="font-semibold text-foreground">{formatPercent(rate.basisPoints)}</strong> {next ? `de ${civil(rate.startsOn)} a ${civil(dayAfter(next.startsOn, -1))}` : `a partir de ${civil(rate.startsOn)}`}{rate.startsOn > today && ' (ainda não começou)'}</span>
-                        <Button type="button" variant="ghost" size="icon-sm" className="bg-transparent text-[#5b6862]" aria-label={`Remover ${formatPercent(rate.basisPoints)} de ${member.name}, início em ${civil(rate.startsOn)}`} title="Remover" onClick={() => setRemoving({ member, rate })}><Trash2 aria-hidden="true" /></Button>
+                        <Button type="button" variant="ghost" size="icon-sm" className="bg-transparent text-foreground-quiet" aria-label={`Remover ${formatPercent(rate.basisPoints)} de ${member.name}, início em ${civil(rate.startsOn)}`} title="Remover" onClick={() => setRemoving({ member, rate })}><Trash2 aria-hidden="true" /></Button>
                       </li>
                     );
                   })}
@@ -104,14 +104,14 @@ export function RateDialog({ member, onClose }: { member: CommissionMember; onCl
         </FormField>
       </div>
       {startsOn && !changesPast && (
-        <p className="m-0 text-sm text-[#5b6862]">
+        <p className="m-0 text-sm text-foreground-quiet">
           Vale para as sessões feitas desde {longDate(startsOn)}{until}. {next && `Depois disso valem os ${formatPercent(next.basisPoints)} já definidos. `}{replaced ? 'As anteriores continuam como estão.' : 'As que estavam sem percentual nesse período passam a contar.'}
         </p>
       )}
       {changesPast && (
-        <p role={warned ? 'alert' : 'note'} className="m-0 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <p role={warned ? 'alert' : 'note'} className="m-0 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
           <strong>Isso muda o passado.</strong> As sessões feitas desde {longDate(startsOn)}{until}, que contavam com {formatPercent(replaced.basisPoints)}, serão recalculadas. Meses que você já conferiu ou pagou podem mostrar outro valor.{' '}
-          {warned ? 'Confirme para gravar, ou use a data de hoje para não mexer no que passou.' : <button type="button" className="text-button text-[13px] text-amber-900 underline" onClick={() => { setStartsOn(today); touch('startsOn'); }}>Usar a data de hoje</button>}
+          {warned ? 'Confirme para gravar, ou use a data de hoje para não mexer no que passou.' : <button type="button" className="text-button text-[13px] text-warning-ink underline" onClick={() => { setStartsOn(today); touch('startsOn'); }}>Usar a data de hoje</button>}
         </p>
       )}
     </FinanceDialog>
