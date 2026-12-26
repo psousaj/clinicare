@@ -1,8 +1,9 @@
-import { Check, ExternalLink, Link2, MessageCircle } from 'lucide-react';
+import { Check, ExternalLink, Link2, MessageCircle, RefreshCw } from 'lucide-react';
+import type { useReprocess } from '@/components/ContractSignatureHistory';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { linkCancelled, mayHaveArrived, type useCopySignatureLink, type useSendContract } from '@/lib/contractDelivery';
+import { linkCancelled, mayHaveArrived, type SendNotice, type useCopySignatureLink, type useSendContract } from '@/lib/contractDelivery';
 import type { ContractDelivery } from '@/lib/schemas';
 import { cn } from '@/lib/utils';
 
@@ -19,7 +20,7 @@ export function ContractLinkButton({ title, participantId, send, copy, delivery 
   );
   const again = mayHaveArrived(delivery), label = again || linkCancelled(delivery) ? 'Enviar de novo' : 'Enviar pelo WhatsApp';
   return (
-    <Button type="button" size="sm" className="max-sm:flex-1" variant={again ? 'outline' : 'default'} aria-label={send.isPending ? undefined : `${label}: ${title}`} disabled={!send.ready || send.isPending || copy.isPending} onClick={send.send}>
+    <Button type="button" size="sm" className="max-sm:flex-1" variant={again ? 'outline' : 'default'} aria-label={send.isPending ? undefined : `${label}: ${title}`} disabled={!send.ready || send.isPending || copy.isPending} onClick={() => { copy.dismiss(); send.send(); }}>
       <MessageCircle aria-hidden="true" /> {send.isPending ? 'Enviando…' : label}
     </Button>
   );
@@ -35,14 +36,20 @@ export function CopyLinkItem({ participantId, send, copy, delivery }: Omit<Actio
   );
 }
 
-/** Abaixo da linha: o que a pessoa ainda precisa ler ou fazer, e o link copiado. */
-export function ContractLinkNotes({ send: { notice, dismiss, sendOwn }, copy }: { send: Send; copy: Copy }) {
+/** Abaixo da linha: o que a pessoa ainda precisa ler ou fazer, e o link copiado. `reprocess` nulo: o contrato já tem assinatura. */
+export function ContractLinkNotes({ send, copy, reprocess }: { send: Send; copy: Copy; reprocess: ReturnType<typeof useReprocess> | null }) {
+  const { dismiss, sendOwn } = send, phoneChanged = copy.phoneChanged || !!send.notice?.phoneChanged;
+  const notice: SendNotice | null = !phoneChanged ? send.notice : {
+    tone: 'error',
+    text: `O telefone mudou depois que o paciente começou a assinar. ${reprocess ? 'Reprocesse o PDF e depois envie de novo.' : 'Como o contrato já tem uma assinatura, o PDF não pode ser reprocessado, e não dá para gerar outro link.'}`,
+  };
   return (
     <>
       {notice && (
         <div role={notice.tone === 'error' ? 'alert' : 'status'} className={cn('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-solid border-border bg-muted p-3 text-sm', notice.tone === 'error' ? 'text-destructive' : 'text-foreground')}>
           <p className="m-0 min-w-0 flex-[1_1_16rem]">{notice.text}</p>
           {notice.url && <Button asChild size="sm"><a className="text-primary-foreground" href={notice.url} target="_blank" rel="noopener noreferrer" onClick={dismiss}><ExternalLink aria-hidden="true" /> Abrir no WhatsApp</a></Button>}
+          {phoneChanged && reprocess && <Button type="button" size="sm" disabled={reprocess.isPending} onClick={reprocess.confirm}><RefreshCw aria-hidden="true" /> {reprocess.isPending ? 'Reprocessando…' : 'Reprocessar PDF'}</Button>}
           {notice.own && <Button type="button" size="sm" variant="outline" className="text-foreground" onClick={sendOwn}><ExternalLink aria-hidden="true" /> Enviar pelo meu WhatsApp</Button>}
         </div>
       )}

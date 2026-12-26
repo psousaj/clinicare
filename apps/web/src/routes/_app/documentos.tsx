@@ -129,7 +129,7 @@ function WaitingPatientRow({ item, delivery }: { item: SignaturePending; deliver
           </DropdownMenu>
         </span>
       </div>
-      {(send.notice || copy.link) && <div className="grid gap-2 px-2.5 pt-1 pb-3"><ContractLinkNotes send={send} copy={copy} /></div>}
+      {(send.notice || copy.phoneChanged || copy.link) && <div className="grid gap-2 px-2.5 pt-1 pb-3"><ContractLinkNotes send={send} copy={copy} reprocess={item.hasSignature ? null : reprocess} /></div>}
     </div>
   );
 }

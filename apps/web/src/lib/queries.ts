@@ -610,7 +610,9 @@ export async function createSignatureLink(participantId: string) {
   if (result.alreadySigned || !result.token) throw new Error('Este contrato já foi assinado pelo paciente.');
   return `${location.origin}/assinatura/${result.token}`;
 }
-export const useRefreshSignatureLink = () => useApiMutation({ mutationFn: createSignatureLink, invalidate: [] });
+/** O telefone mudou depois que o paciente começou a assinar: nenhum link sai antes de reprocessar o PDF. */
+export const CONTRACT_PHONE_CHANGED = 'CONTRACT_PHONE_CHANGED';
+export const useRefreshSignatureLink = () => useApiMutation({ mutationFn: createSignatureLink, invalidate: [], handledErrors: [CONTRACT_PHONE_CHANGED] });
 /** Envia agora o link de assinatura pelo número conectado da clínica. */
 export const sendContractByWhatsapp = (followupContractId: string) =>
   api(`/api/followup-contracts/${followupContractId}/whatsapp`, { method: 'POST', schema: z.looseObject({ status: z.literal('sent'), sentAt: z.string() }), fallbackError: 'Não foi possível enviar pelo WhatsApp.' });

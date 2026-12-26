@@ -9,7 +9,7 @@ import { copyTextToClipboard } from '@/lib/clipboard';
 import { useEntitlements, WHATSAPP_AUTOMATION_FEATURE } from '@/lib/entitlements';
 import { civil, CLINIC_TIME_ZONE, clinicToday } from '@/lib/finance';
 import { usePermissions } from '@/lib/permissions';
-import { createSignatureLink, keys, patientsQuery, sendContractByWhatsapp, useRefreshSignatureLink, whatsappQuery } from '@/lib/queries';
+import { CONTRACT_PHONE_CHANGED, createSignatureLink, keys, patientsQuery, sendContractByWhatsapp, useRefreshSignatureLink, whatsappQuery } from '@/lib/queries';
 import type { ContractDelivery } from '@/lib/schemas';
 import { firstName, phoneProblem, reserveTab, useMessageTemplate } from '@/lib/whatsapp';
 
@@ -19,18 +19,19 @@ function sentWhen(sentAt: string) {
 }
 /** O link vale 7 dias (ADR 0029). Depois disso ele para de funcionar sozinho, e não dá para dizer que foi o telefone. */
 const LINK_LIFETIME_MS = 7 * 86_400_000;
-/** O que o paciente recebeu parou de funcionar. O envio que falhou não entregou link nenhum: vale a frase da falha. */
-export const linkCancelled = (delivery: ContractDelivery | null | undefined) => !!delivery?.linkRevoked && delivery.status !== 'failed';
+/** O que o paciente recebeu parou de funcionar. Se o único envio falhou, ele não recebeu link nenhum. */
+export const linkCancelled = (delivery: ContractDelivery | null | undefined) => !!delivery?.linkRevoked && (delivery.status !== 'failed' || !!delivery.sentAt);
 /** `Enviado pelo WhatsApp às 10:29`; de outro dia, com a data. `null` se nunca foi enviado. */
 export function deliveryText(delivery: ContractDelivery | null | undefined): string | null {
   if (!delivery) return null;
   const { status, sentAt } = delivery;
+  if (status === 'failed') return !sentAt ? 'Não foi enviado pelo WhatsApp'
+    : `O último envio pelo WhatsApp falhou; o anterior saiu ${sentWhen(sentAt)}${linkCancelled(delivery) ? ', e o link dele não funciona mais. Envie de novo.' : ''}`;
   if (linkCancelled(delivery)) return sentAt && Date.now() - Date.parse(sentAt) < LINK_LIFETIME_MS
     ? 'O telefone mudou e o link antigo foi cancelado. Envie de novo.'
     : 'O link enviado não funciona mais. Envie de novo.';
   if (status === 'sent') return `Enviado pelo WhatsApp${sentAt ? ` ${sentWhen(sentAt)}` : ''}`;
-  if (status === 'unconfirmed') return 'Envio sem confirmação. Confira no celular da clínica.';
-  return sentAt ? `O último envio pelo WhatsApp falhou; o anterior saiu ${sentWhen(sentAt)}` : 'Não foi enviado pelo WhatsApp';
+  return 'Envio sem confirmação. Confira no celular da clínica.';
 }
 /** Classe de cor da frase acima: falha em vermelho; dúvida ou link cancelado em âmbar. */
 export const deliveryColor = (delivery: ContractDelivery | null | undefined) =>
@@ -55,8 +56,8 @@ const UNAVAILABLE = 'WHATSAPP_UNAVAILABLE';
 const NOT_PENDING = 'CONTRACT_NOT_PENDING';
 const codeOf = (error: unknown) => error instanceof ApiError ? error.code ?? '' : '';
 
-/** O que ficou para a pessoa ler ou fazer. `url`: o navegador barrou a aba, e a mensagem espera um toque. `own`: oferece o WhatsApp dela. */
-export type SendNotice = { tone: 'info' | 'error'; text: string; url?: string; own?: boolean };
+/** O que ficou para a pessoa ler ou fazer. `url`: o navegador barrou a aba, e a mensagem espera um toque. `own`: oferece o WhatsApp dela. `phoneChanged`: antes é preciso reprocessar o PDF. */
+export type SendNotice = { tone: 'info' | 'error'; text: string; url?: string; own?: boolean; phoneChanged?: boolean };
 
 /** Envio do link de um contrato que espera o paciente. Sem `participantId` não há o que enviar, e nada é consultado. */
 export function useSendContract({ followupContractId, participantId, patientId }: { followupContractId: string; participantId: string | undefined; patientId: string }) {
@@ -104,7 +105,7 @@ export function useSendContract({ followupContractId, participantId, patientId }
     onError: (error) => {
       // A linha sai da tela (ou muda) assim que a lista é relida: só o aviso flutuante sobrevive.
       if (codeOf(error) === NOT_PENDING) toast.info('Este contrato não está mais esperando a assinatura do paciente.');
-      else setNotice({ tone: 'error', text: REFUSED[codeOf(error)] ?? error.message, own: codeOf(error) === UNAVAILABLE });
+      else setNotice({ tone: 'error', text: REFUSED[codeOf(error)] ?? error.message, own: codeOf(error) === UNAVAILABLE, phoneChanged: codeOf(error) === CONTRACT_PHONE_CHANGED });
     },
     onSettled: () => {
       for (const queryKey of [keys.followups, keys.signaturePending, ['signature-history'], keys.whatsapp]) void queryClient.invalidateQueries({ queryKey });
@@ -131,11 +132,13 @@ export function useCopySignatureLink() {
   const refresh = useRefreshSignatureLink();
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [phoneChanged, setPhoneChanged] = useState(false);
   const timer = useRef<number | null>(null);
   const stop = () => { if (timer.current !== null) window.clearTimeout(timer.current); };
   useEffect(() => stop, []);
 
   async function copy(participantId: string) {
+    setPhoneChanged(false);
     const url = await refresh.mutateAsync(participantId);
     setLink(url);
     setCopied(true);
@@ -145,6 +148,18 @@ export function useCopySignatureLink() {
       (ok) => ok ? toast.success('Link copiado — é só colar no navegador.') : toast.info('Não copiou sozinho — selecione e copie o link abaixo.'),
     );
   }
-  // A falha já virou aviso na própria mutação.
-  return { link, copied, isPending: refresh.isPending, copy: (participantId: string) => { void copy(participantId).catch(() => undefined); } };
+  return {
+    link, copied, isPending: refresh.isPending,
+    /** Não saiu link: antes é preciso reprocessar o PDF. */
+    phoneChanged,
+    dismiss: () => setPhoneChanged(false),
+    copy: (participantId: string) => {
+      void copy(participantId).catch((error) => {
+        // As outras falhas já viraram aviso na própria mutação.
+        if (codeOf(error) !== CONTRACT_PHONE_CHANGED) return;
+        setLink(null);
+        setPhoneChanged(true);
+      });
+    },
+  };
 }

@@ -75,7 +75,7 @@ function RevokedLinksDialog({ patientId, count, onClose }: { patientId: string; 
         <DialogHeader className="pr-6 text-left">
           <DialogTitle className="font-[Manrope] text-xl leading-tight font-bold tracking-tight">{one ? 'O contrato precisa de um link novo' : 'Os contratos precisam de links novos'}</DialogTitle>
           <DialogDescription className="leading-normal text-foreground-soft">
-            Os dados foram salvos. Como o telefone mudou, {one ? 'o link de assinatura criado antes não funciona mais' : `os links de assinatura de ${count} contratos criados antes não funcionam mais`}. {canSeeContracts ? 'O paciente só consegue assinar por um link novo.' : `Peça a quem cuida dos contratos para enviar ${one ? 'um link novo' : 'links novos'}.`}
+            Os dados foram salvos. Como o telefone mudou, {one ? 'o link de assinatura criado antes não funciona mais' : `os links de assinatura de ${count} contratos criados antes não funcionam mais`}. {canSeeContracts ? `Se o paciente já tinha começado a assinar${one ? '' : ' algum'}, use “Reprocessar PDF”, no menu do contrato, antes de enviar.` : `Peça a quem cuida dos contratos para enviar ${one ? 'um link novo' : 'links novos'}.`}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
