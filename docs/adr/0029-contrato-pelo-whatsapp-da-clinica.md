@@ -43,18 +43,24 @@ Corrigir o cadastro não mexia nos links: até alguém gerar outro, quem recebeu
 
 **O que é uma troca.** Muda o destinatário do WhatsApp: compara-se o número inteiro, não os quatro dígitos. Acrescentar o 55, pontuar, ou escrever o celular com ou sem o nono dígito não é troca. Apagar o telefone é.
 
-**Com o contrato ainda sem a assinatura do paciente**, todos os links dele param de funcionar, inclusive o PDF e a página já aberta, no pedido seguinte. Além disso:
+**Quem ainda não terminou de assinar recomeça pelo número novo**, tenha ou não usado o código, e mesmo que a clínica já tenha assinado. Na mesma transação:
 
-- se ninguém usou o código, os dígitos passam a ser os do número novo, com `phone_updated` (canal `cadastro`), mesmo que sejam iguais aos anteriores;
-- se o código já foi usado ou a assinatura começou, os dígitos e as evidências não mudam. Com outros dígitos, enviar e "Copiar link" respondem `CONTRACT_PHONE_CHANGED` e a saída é gerar o documento de novo; com os mesmos quatro, um link novo serve;
-- **assinatura pelo GOV.BR em andamento** conta como começada: o download e o envio do retorno pelo link param, e a tentativa fica gravada até vencer. Com os mesmos quatro dígitos, o paciente continua por um link novo; com outros, gera-se o documento de novo. O aceite que ainda não tinha sido gravado é recusado.
+- todos os links do participante são revogados **e vencem na hora**: a página aberta, o PDF e o histórico param no pedido seguinte. Só revogar não bastaria: um link revogado em que os dígitos foram conferidos volta a servir o documento depois da assinatura, e quem os conferiu pode ser o dono do número errado;
+- o que ficou pela metade não pode mais ser concluído: a assinatura preparada vira recusada (`rejected`, motivo `PHONE_CHANGED`), a prévia vence e a tentativa pelo GOV.BR é cancelada, mesmo com o retorno já recebido. Uma confirmação que já estava gravando termina antes da correção, ou é recusada;
+- os dígitos passam a ser os do número novo, mesmo que sejam iguais aos anteriores, com `phone_updated` (canal `cadastro`). Se o código anterior já tinha sido conferido, ou algo tinha começado com ele, o registro leva `previousCodeUsed`, sem telefone nem resumo dele.
 
-**Assinado não muda.** Sem telefone, os links são revogados e os dígitos ficam.
+Nada do que já aconteceu é apagado: as tentativas e os eventos continuam no histórico, com as horas deles, e a assinatura que vier colhe a própria evidência, com o link e o código novos. Sem telefone, os links param e o que estava pela metade é descartado; os dígitos só mudam quando houver um número.
 
-**Sem deadlock com a assinatura.** A edição trava o paciente e depois os acompanhamentos, a mesma ordem das demais escritas; a assinatura começa pelo acompanhamento. A gravação do retorno do GOV.BR, que não o travava, passou a travar. Quem chega primeiro termina: ou o contrato fica assinado e não muda, ou a confirmação é recusada.
+**Assinado não muda.** Nenhum registro de participante que já assinou é tocado, inclusive o do representante da clínica no mesmo documento. Isso é possível porque nada da assinatura concluída depende do código do paciente nem das tentativas dele: evidências e revisões de assinatura são por participante, e só uma confirmação concluída entra na cadeia de revisões do documento, que continua de onde a clínica a deixou.
 
-**Nada é enviado por causa da correção.** Quem já tinha recebido continua contando como enviado. Um contrato que nunca foi enviado continua na fila do envio automático, agora para o número novo.
+**`CONTRACT_PHONE_CHANGED` deixa de existir.** Enviar e "Copiar link" não recusam mais por causa do telefone. `alignPhoneCode` aplica a mesma regra ao telefone que mudou antes da 2.6. A única diferença é que a rodada automática não mexe sozinha, nesse caso antigo, em quem já tinha começado a assinar: quem faz isso é o botão ou o "Copiar link".
+
+**Sem deadlock com a assinatura.** A edição trava o paciente e depois os acompanhamentos, em ordem de id; a assinatura começa pelo acompanhamento. A gravação do retorno do GOV.BR e a publicação de uma versão do modelo, que não os travavam antes de mexer nos contratos, passaram a travar, na mesma ordem. A importação do retorno confere o link de novo na hora de gravar, porque a validação é demorada e corre sem trava.
+
+**Nada é enviado por causa da correção.** Quem já tinha recebido continua contando como enviado, e sem confirmação também. O que com certeza não saiu (número sem WhatsApp ou recusa certa do serviço, sem envio anterior) não chegou a ninguém: o registro é apagado, e o envio automático vale para o número novo pelas mesmas regras, uma vez. O mesmo se o telefone é corrigido com o envio em andamento e ele falha com certeza. Apagar o registro também tira essa falha da conta das três seguidas do dia. Um contrato nunca enviado continua na fila do envio automático.
+
+**Clique repetido.** O botão só trata como repetido o envio de há menos de 30 segundos cujo link ainda abre. Depois de corrigir o telefone, enviar de novo manda para o número novo.
 
 **Resposta e leitura.** `PUT /api/patients/:id` devolve `revokedContractLinks`, os contratos à espera da assinatura que perderam um link. No acompanhamento, `whatsapp.linkRevoked` diz que já não há link válido do paciente enquanto o contrato espera por ele, seja por revogação ou por ter vencido. O "Copiar link" feito depois deixa um link válido, e o campo volta a `false`.
 
-`alignPhoneCode` continua, para o telefone que mudou antes da 2.6. Substitui, nas consequências acima, "o código só é atualizado quando alguém gera um link" e a correção que não muda os quatro dígitos: ela agora é percebida.
+Substitui, acima, o parágrafo "Telefone corrigido", o "a não ser quando os dígitos mudam" de "Enviar não revoga link" (o envio não revoga; quem revoga é a correção) e as duas consequências sobre o código atualizado só ao gerar um link e a correção que não muda os quatro dígitos.

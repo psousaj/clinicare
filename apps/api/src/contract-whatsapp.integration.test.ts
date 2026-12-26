@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
   appliedDocuments, authUsers, buildPatientAad, clinicAuditLog, clinicEntitlements, clinicWhatsapp, closeDatabase, contracts, contractVersions, documentCleanupJobs, encryptValue, followupContracts,
@@ -421,8 +421,14 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
   }, 120_000);
 
   const otherPhone = () => `8599${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
-  /** Troca o telefone como o cadastro trocava antes da 2.6: sem mexer nos links nem nos dígitos gravados. */
+  /** Corrige o telefone para outro número pelo cadastro, como a tela faz. */
   const changePhone = async (patientId: string) => {
+    const phone = otherPhone();
+    await correct(patientId, phone);
+    return phone;
+  };
+  /** Troca o telefone como o cadastro trocava antes da 2.6: sem mexer nos links nem nos dígitos gravados. */
+  const changePhoneBefore26 = async (patientId: string) => {
     const phone = otherPhone();
     const sealed = encryptValue(phone, buildPatientAad(main.tenantId, patientId, 'phone'));
     await getDatabase().update(patients).set({ phoneCiphertext: sealed.ciphertext, phoneNonce: sealed.nonce, phoneKeyVersion: sealed.keyVersion }).where(eq(patients.id, patientId));
@@ -489,12 +495,12 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
   const phoneEvents = async (contractId: string) => getDatabase().select().from(signatureEvents)
     .where(and(eq(signatureEvents.participantId, (await patientOf(contractId)).id), eq(signatureEvents.type, 'phone_updated')));
 
-  it('telefone corrigido antes de abrirem: o envio passa a pedir os dígitos novos e registra', async () => {
+  it('telefone trocado antes da 2.6 e ainda não aberto: o envio passa a pedir os dígitos novos e registra', async () => {
     const followup = await follow(main);
     const contractId = followup.rows[0]!.id;
     await send(main, contractId);
     const [old] = tokensIn(fake.sent[0]!.body);
-    const phone = await changePhone(followup.patientId);
+    const phone = await changePhoneBefore26(followup.patientId);
     // Antes do envio nada muda.
     expect(await verify(old!, phone)).toBe(403);
     // Logo depois do primeiro: com outro telefone, não conta como clique repetido.
@@ -516,7 +522,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     // Pelo envio automático vale o mesmo.
     await auto(main, true);
     const automatic = await follow(main);
-    const corrected = await changePhone(automatic.patientId);
+    const corrected = await changePhoneBefore26(automatic.patientId);
     fake.sent = [];
     await round();
     expect(fake.sent[0]!.phone).toBe(`55${corrected}@s.whatsapp.net`);
@@ -524,33 +530,35 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     expect(await phoneEvents(automatic.rows[0]!.id)).toHaveLength(1);
   }, 120_000);
 
-  it('telefone corrigido depois de abrirem ou assinarem: não mexe no registro nem envia', async () => {
+  it('telefone trocado antes da 2.6, depois de abrirem ou assinarem: a rodada não mexe, o botão recomeça, e o assinado não muda', async () => {
     const opened = await follow(main);
     const contractId = opened.rows[0]!.id;
     await send(main, contractId);
-    expect(await verify(tokensIn(fake.sent[0]!.body)[0]!, opened.phone)).toBe(200);
-    const identity = (await patientOf(contractId)).identitySnapshot;
-    await changePhone(opened.patientId);
+    const [old] = tokensIn(fake.sent[0]!.body);
+    expect(await verify(old!, opened.phone)).toBe(200);
+    const phone = await changePhoneBefore26(opened.patientId);
     await age(contractId);
     fake.sent = [];
     fake.checks = [];
-    expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED' } });
     await auto(main, true);
     const automatic = await follow(main);
-    const { token } = await ok(main.headers(), 'POST', `/api/signature-participants/${(await patientOf(automatic.rows[0]!.id)).id}/refresh`, {});
+    const token = await copied(automatic.rows[0]!.id);
     expect(await verify(token, automatic.phone)).toBe(200);
-    await changePhone(automatic.patientId);
+    const identity = await identityOf(automatic.rows[0]!.id);
+    await changePhoneBefore26(automatic.patientId);
+    // A rodada não desfaz sozinha o que o paciente começou.
     await round();
     expect(fake.sent).toHaveLength(0);
     expect(fake.checks).toHaveLength(0);
     expect(await deliveryOf(automatic.rows[0]!.id)).toBeUndefined();
-    expect((await patientOf(contractId)).identitySnapshot).toEqual(identity);
-    expect(await phoneEvents(contractId)).toEqual([]);
+    expect(await identityOf(automatic.rows[0]!.id)).toEqual(identity);
+    expect(await opens(token)).toBe(true);
 
-    // Gerar o documento de novo é a saída.
-    await ok(main.headers(), 'POST', `/api/followup-contracts/${contractId}/reprocess`, {});
-    const [fresh] = await generated(opened.id);
-    expect((await send(main, fresh!.id)).status).toBe(200);
+    expect((await send(main, contractId)).status).toBe(200);
+    expect(fake.sent[0]!.phone).toBe(`55${phone}@s.whatsapp.net`);
+    await dead(old!, phone);
+    expect(await verify(tokensIn(fake.sent[0]!.body)[0]!, phone)).toBe(200);
+    expect((await phoneEvents(contractId)).map((event) => event.metadata)).toEqual([{ followupContractId: contractId, channel: 'whatsapp', actor: { role: 'clinic' }, previousCodeUsed: true, userId: expect.any(String) }]);
 
     // Assinado: o telefone novo não toca no que foi registrado.
     const signed = await follow(main);
@@ -558,7 +566,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     await getDatabase().update(signatureParticipants).set({ status: 'signed', signedAt: new Date() }).where(eq(signatureParticipants.id, (await patientOf(signedId)).id));
     await getDatabase().update(followupContracts).set({ patientSignedAt: new Date() }).where(eq(followupContracts.id, signedId));
     const before = (await patientOf(signedId)).identitySnapshot;
-    await changePhone(signed.patientId);
+    await changePhoneBefore26(signed.patientId);
     fake.sent = [];
     expect((await send(main, signedId)).body.code).toBe('CONTRACT_NOT_PENDING');
     await round();
@@ -567,12 +575,12 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     expect(await phoneEvents(signedId)).toEqual([]);
   }, 180_000);
 
-  it('copiar o link depois de corrigir o telefone segue a mesma regra do envio', async () => {
+  it('copiar o link de um telefone trocado antes da 2.6 segue a mesma regra do envio', async () => {
     const followup = await follow(main);
     const contractId = followup.rows[0]!.id;
     const patient = await patientOf(contractId);
     const copy = () => call(main.headers(), 'POST', `/api/signature-participants/${patient.id}/refresh`, {});
-    const phone = await changePhone(followup.patientId);
+    const phone = await changePhoneBefore26(followup.patientId);
     const copied = await copy();
     expect(copied.status).toBe(200);
     expect(await verify(copied.body.token, followup.phone)).toBe(403);
@@ -581,13 +589,14 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     expect(events).toHaveLength(1);
     expect(events[0]!.metadata).toEqual({ followupContractId: contractId, channel: 'link', actor: { role: 'clinic' }, userId: expect.any(String) });
 
-    // Já abriram com o código: não troca nem revoga o que o paciente tem.
-    const identity = (await patientOf(contractId)).identitySnapshot;
-    await changePhone(followup.patientId);
-    expect(await copy()).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED', error: expect.stringContaining('Gere o documento de novo') } });
-    expect((await patientOf(contractId)).identitySnapshot).toEqual(identity);
-    expect((await patientTokens(contractId)).filter((token) => !token.revokedAt)).toHaveLength(1);
-    expect(await phoneEvents(contractId)).toHaveLength(1);
+    // Já abriram com o código: recomeça pelo número novo, e o registro diz que o anterior tinha sido usado.
+    const next = await changePhoneBefore26(followup.patientId);
+    const again = await copy();
+    expect(again.status).toBe(200);
+    await dead(copied.body.token, phone);
+    expect(await verify(again.body.token, next)).toBe(200);
+    expect((await liveTokens(contractId)).map((token) => token.tokenHash)).toEqual([sha256(again.body.token)]);
+    expect((await phoneEvents(contractId)).map((event) => (event.metadata as { previousCodeUsed?: boolean }).previousCodeUsed)).toEqual([undefined, true]);
   }, 120_000);
 
   it('o botão envia a qualquer hora, de novo quando pedido, sem revogar o link copiado à mão', async () => {
@@ -829,12 +838,13 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     beforeAll(async () => { main = await clinic('phones'); }, 120_000);
 
     it('corrigir o telefone antes de usarem o código: grava os dígitos novos, revoga os links na hora e não envia nada', async () => {
-      await auto(main, true);
       const followup = await follow(main, main.double);
-      await round();
       const [first, second] = followup.rows;
-      const sent = tokensIn(fake.sent[0]!.body);
+      // Pelo botão, com o relógio de verdade: o envio de logo depois cai no intervalo do clique repetido.
+      for (const row of followup.rows) expect((await send(main, row.id)).status).toBe(200);
+      const sent = fake.sent.map((message) => tokensIn(message.body)[0]!);
       expect(sent).toHaveLength(2);
+      await auto(main, true);
       const manual = await copied(second!.id);
       expect((await whatsappOf(followup.id))!.status).toBe('sent');
       expect((await readOf(main, followup.id)).map((contract) => contract.whatsapp!.linkRevoked)).toEqual([false, false]);
@@ -890,34 +900,76 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
       expect(await verify(token, followup.phone)).toBe(200);
     }, 120_000);
 
-    it('com o código já usado, só revoga: a página aberta para na hora e o registro não muda', async () => {
+    it('com o código já usado, a página aberta para na hora e um link novo pede o número novo', async () => {
       const followup = await follow(main);
       const contractId = followup.rows[0]!.id;
       await send(main, contractId);
       const [token] = tokensIn(fake.sent[0]!.body);
       expect(await verify(token!, followup.phone)).toBe(200);
       const confirmation = await prepare(token!);
-      const identity = await identityOf(contractId);
       const phone = otherPhone();
       expect(await correct(followup.patientId, phone)).toBe(1);
 
       await dead(token!, followup.phone);
       expect((await call(null, 'POST', `/public/signatures/${token}/confirm`, confirmation)).status).toBe(404);
       expect((await call(null, 'POST', `/public/signatures/${token}/preview`, { ...confirmation.evidence, previewOnly: true })).status).toBe(404);
-      expect(await identityOf(contractId)).toEqual(identity);
-      expect(await phoneEvents(contractId)).toEqual([]);
+      expect(await asksFor(contractId, phone)).toBe(true);
+      expect((await phoneEvents(contractId)).map((event) => event.metadata)).toEqual([{ followupContractId: contractId, channel: 'cadastro', actor: { role: 'clinic' }, previousCodeUsed: true, userId: expect.any(String) }]);
       expect((await patientOf(contractId)).status).toBe('pending');
       expect((await whatsappOf(followup.id))!.linkRevoked).toBe(true);
-      expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED' } });
-      expect(await copy(contractId)).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED' } });
-
-      // Com os mesmos quatro dígitos não há o que gerar de novo: o link novo serve.
-      expect(await correct(followup.patientId, `88${followup.phone.slice(2)}`)).toBe(0);
-      const again = await copied(contractId);
-      expect(await correct(followup.patientId, followup.phone)).toBe(1);
-      await dead(again, followup.phone);
-      expect((await copy(contractId)).status).toBe(200);
+      expect((await send(main, contractId)).status).toBe(200);
+      expect(await verify(tokensIn(fake.sent[1]!.body)[0]!, phone)).toBe(200);
     }, 120_000);
+
+    it('com a clínica já tendo assinado, corrigir o telefone não vira beco sem saída: o paciente assina pelo número novo', async () => {
+      const followup = await follow(main);
+      const contractId = followup.rows[0]!.id;
+      const representative = (await participantsOf(contractId)).find((person) => person.role === 'professional')!;
+      // A clínica assina primeiro, pela sessão.
+      const history = () => ok(main.headers(), 'GET', `/api/signature-history?followupContractId=${contractId}`);
+      const { document } = await history();
+      const evidence = { documentId: document.id, baseRevisionId: document.currentRevisionId, signaturePng: PNG, placement: { pageIndex: 0, x: 0.5, y: 0.2, width: 0.25, height: 0.12 }, idempotencyKey: randomUUID(), confirmed: true, acceptanceText: 'Li e aceito' };
+      const preview = await app.request(`/api/signature-participants/${representative.id}/preview`, { method: 'POST', headers: { 'content-type': 'application/json', ...main.headers() }, body: JSON.stringify({ ...evidence, previewOnly: true }) });
+      expect(preview.status).toBe(200);
+      await ok(main.headers(), 'POST', `/api/signature-participants/${representative.id}/confirm`, { evidence: { ...evidence, previewHash: preview.headers.get('etag')!.replaceAll('"', '') } });
+      const clinicRecords = async () => ({
+        evidence: await getDatabase().select().from(signatureEvidence).where(eq(signatureEvidence.participantId, representative.id)),
+        revisions: await getDatabase().select().from(signatureRevisions).where(eq(signatureRevisions.participantId, representative.id)),
+        operations: await getDatabase().select().from(signatureOperations).where(eq(signatureOperations.participantId, representative.id)),
+        // `completed` é o fim do processo, gravado para os dois quando o paciente assina.
+        events: (await getDatabase().select().from(signatureEvents).where(eq(signatureEvents.participantId, representative.id))).filter((event) => event.type !== 'completed'),
+        participant: (await participantsOf(contractId)).find((person) => person.id === representative.id),
+      });
+      const signedByClinic = await clinicRecords();
+
+      // Quem recebeu no número errado passou pelos dígitos (os do número dele) e parou na prévia.
+      const wrong = await copied(contractId);
+      expect(await verify(wrong, followup.phone)).toBe(200);
+      const started = await prepare(wrong);
+      const phone = otherPhone();
+      expect(await correct(followup.patientId, phone)).toBe(1);
+      await dead(wrong, followup.phone);
+
+      expect((await send(main, contractId)).status).toBe(200);
+      const [fresh] = tokensIn(fake.sent[0]!.body);
+      expect(await verify(fresh!, followup.phone)).toBe(403);
+      expect(await verify(fresh!, phone)).toBe(200);
+      // A prévia feita com o número antigo não conclui nem pelo link novo.
+      expect((await call(null, 'POST', `/public/signatures/${fresh}/confirm`, started)).status).toBe(409);
+      expect(await ok({}, 'POST', `/public/signatures/${fresh}/confirm`, await prepare(fresh!))).toMatchObject({ signed: true, processCompleted: true });
+
+      expect((await participantsOf(contractId)).map((person) => person.status)).toEqual(['signed', 'signed']);
+      expect(await clinicRecords()).toEqual(signedByClinic);
+      const after = await history();
+      expect(after.document.revisions.map((revision: any) => revision.version)).toEqual([1, 2, 3]);
+      expect(after.document.revisions.map((revision: any) => revision.parentRevisionId)).toEqual([null, after.document.revisions[0].id, after.document.revisions[1].id]);
+      const labels = after.events.map((event: any) => event.label);
+      expect(labels).toContain('Telefone de confirmação atualizado');
+      expect((await phoneEvents(contractId)).map((event) => (event.metadata as { previousCodeUsed?: boolean }).previousCodeUsed)).toEqual([true]);
+      // Assinado, o link em que o número errado passou pelos dígitos continua sem mostrar nada.
+      await dead(wrong, followup.phone);
+      for (const path of ['', '/pdf', '/history']) expect((await app.request(`/public/signatures/${fresh}${path}`)).status).toBe(200);
+    }, 180_000);
 
     it('telefone apagado revoga os links e não toca nos dígitos', async () => {
       const followup = await follow(main);
@@ -1004,7 +1056,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
         expect(await correction).toMatchObject({ status: 200, body: { revokedContractLinks: 1 } });
       });
       expect((await patientOf(loser.contractId)).status).toBe('pending');
-      expect(await asksFor(loser.contractId, loser.phone)).toBe(true);
+      expect(await asksFor(loser.contractId, loser.phone)).toBe(false);
     }, 180_000);
 
     it('quem digita o código ou pede um link durante a correção vê um estado ou o outro', async () => {
@@ -1017,7 +1069,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
       };
       const put = (patientId: string, phone: string) => call(main.headers(), 'PUT', `/api/patients/${patientId}`, { phone });
 
-      // Os dígitos chegam antes: o código foi usado, então só a revogação vale.
+      // Os dígitos chegam antes: conferem, e a correção encerra o link logo depois.
       const used = await open();
       await holding(LOCK_CONTRACT, used.contractId, async (blocked, release) => {
         const typed = verify(used.token, used.phone);
@@ -1028,7 +1080,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
         expect(await typed).toBe(200);
         expect((await correction).status).toBe(200);
       });
-      expect(await asksFor(used.contractId, used.phone)).toBe(true);
+      expect(await asksFor(used.contractId, used.phone)).toBe(false);
       await dead(used.token, used.phone);
 
       // A correção chega antes: o link já não confere nada, e o copiado em seguida pede os dígitos novos.
@@ -1045,6 +1097,109 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
         expect(await typed).toBe(404);
         expect(await verify(await fresh, phone)).toBe(200);
       });
+    }, 180_000);
+
+    it('enviar, corrigir e enviar de novo: a segunda mensagem vai para o número novo, e o clique repetido continua valendo', async () => {
+      const followup = await follow(main);
+      const contractId = followup.rows[0]!.id;
+      const first = await send(main, contractId);
+      expect(first.status).toBe(200);
+      // O "Copiar link" feito depois da correção não faz o envio antigo contar como o de agora.
+      const phone = await changePhone(followup.patientId);
+      await copied(contractId);
+      expect((await send(main, contractId)).status).toBe(200);
+      expect(fake.sent.map((message) => message.phone)).toEqual([`55${followup.phone}@s.whatsapp.net`, `55${phone}@s.whatsapp.net`]);
+      expect(await verify(tokensIn(fake.sent[1]!.body)[0]!, phone)).toBe(200);
+      expect((await send(main, contractId)).status).toBe(200);
+      expect(fake.sent).toHaveLength(2);
+
+      // Sem confirmação do envio: a recusa de repetir também só vale enquanto o link dele abre.
+      const doubtful = await follow(main);
+      fake.send = 'maybe';
+      expect((await send(main, doubtful.rows[0]!.id)).body.error).toContain('não confirmou o envio');
+      expect((await send(main, doubtful.rows[0]!.id)).body.error).toContain('não confirmou o envio');
+      fake.send = 'ok';
+      const corrected = await changePhone(doubtful.patientId);
+      expect((await send(main, doubtful.rows[0]!.id)).status).toBe(200);
+      expect(fake.sent.at(-1)!.phone).toBe(`55${corrected}@s.whatsapp.net`);
+    }, 120_000);
+
+    it('o que com certeza não saiu para o número errado vai sozinho para o corrigido, uma vez', async () => {
+      await auto(main, true);
+      fake.answer = () => null;
+      const followup = await follow(main, main.double);
+      await round();
+      expect((await deliveriesOf(main.tenantId)).map((row) => row.errorCode)).toEqual(['no_whatsapp', 'no_whatsapp']);
+      fake.answer = (forms) => `${forms[0]!.slice(1)}@s.whatsapp.net`;
+      const phone = await changePhone(followup.patientId);
+      expect(await deliveriesOf(main.tenantId)).toEqual([]);
+      expect(fake.sent).toEqual([]);
+      await round();
+      await round();
+      expect(fake.sent.map((message) => message.phone)).toEqual([`55${phone}@s.whatsapp.net`]);
+      expect(tokensIn(fake.sent[0]!.body)).toHaveLength(2);
+
+      // Recusa do serviço: também não saiu nada.
+      fake.send = 'refused';
+      const refused = await follow(main);
+      await round();
+      expect((await deliveryOf(refused.rows[0]!.id))!.errorCode).toBe('rejected');
+      fake.send = 'ok';
+      await changePhone(refused.patientId);
+      expect(await deliveryOf(refused.rows[0]!.id)).toBeUndefined();
+
+      // Corrigido com o envio em andamento, que depois falha.
+      fake.send = 'refused';
+      let during = '';
+      fake.beforeSend = async () => { fake.beforeSend = null; during = await changePhone(refused.patientId); };
+      await round();
+      expect(await deliveryOf(refused.rows[0]!.id)).toBeUndefined();
+      fake.send = 'ok';
+      fake.sent = [];
+      await round();
+      expect(fake.sent.map((message) => message.phone)).toEqual([`55${during}@s.whatsapp.net`]);
+
+      // Na dúvida o link pode ter saído: o registro fica e nada vai sozinho.
+      fake.send = 'maybe';
+      const doubtful = await follow(main);
+      await round();
+      fake.send = 'ok';
+      fake.sent = [];
+      await changePhone(doubtful.patientId);
+      await round();
+      expect((await deliveryOf(doubtful.rows[0]!.id))!.errorCode).toBe('timeout');
+      expect(fake.sent).toEqual([]);
+    }, 180_000);
+
+    it('publicar uma versão e corrigir o telefone ao mesmo tempo, com dois acompanhamentos, não dá deadlock', async () => {
+      const own = await clinic('phone-publish');
+      const [model] = await getDatabase().select({ id: contracts.id }).from(contracts).where(and(eq(contracts.tenantId, own.tenantId), eq(contracts.title, 'Contrato de prestação')));
+      // Dois acompanhamentos abertos do mesmo paciente, de planos diferentes com o mesmo modelo.
+      const patient = await newPatient(own);
+      const open: Array<{ id: string; contractId: string }> = [];
+      for (const planId of [own.single, own.double]) {
+        const { id } = await ok(own.headers(), 'POST', '/api/followups', { patientId: patient.id, offerType: 'plan', offerId: planId });
+        open.push({ id, contractId: (await generated(id))[0]!.id });
+      }
+      const patientId = patient.id;
+      // O de menor id é o primeiro que a publicação costuma mexer. Parada nele, ela já tem de estar com os dois.
+      const held = open.sort((a, b) => a.id.localeCompare(b.id))[0]!.contractId;
+      const bytes = docx('Versão nova: {patient.name}');
+      const intent = await ok(own.headers(), 'POST', `/api/contracts/${model!.id}/draft/presign`, {});
+      expect((await fetch(intent.uploadUrl, { method: 'PUT', headers: { 'content-type': DOCX }, body: bytes })).ok).toBe(true);
+      await ok(own.headers(), 'PUT', `/api/contracts/${model!.id}/draft`, { objectKey: intent.objectKey, contentType: DOCX, contentHash: sha256(bytes), size: bytes.byteLength });
+
+      await holding(LOCK_CONTRACT, held, async (blocked, release) => {
+        const publishing = call(own.headers(), 'POST', `/api/contracts/${model!.id}/publish`, {});
+        await blocked(1);
+        const correction = call(own.headers(), 'PUT', `/api/patients/${patientId}`, { phone: otherPhone() });
+        await blocked(2);
+        await release();
+        expect((await publishing).status).toBeLessThan(300);
+        expect((await correction).status).toBe(200);
+      });
+      // A geração em segundo plano termina antes da limpeza.
+      for (const row of await getDatabase().select({ id: followups.id }).from(followups).where(and(eq(followups.patientId, patientId), sql`${followups.status} <> 'cancelled'`))) await generated(row.id);
     }, 180_000);
   });
 });

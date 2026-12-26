@@ -250,8 +250,9 @@ async function describeFollowups(executor: any, tenantId: string, rows: any[], v
   const processRows = visibleContractRows.length ? await executor.select().from(signatureProcesses).where(and(eq(signatureProcesses.tenantId, tenantId), inArray(signatureProcesses.followupContractId, visibleContractRows.map((x: any) => x.id)))) : [];
   const participantRows = processRows.length ? await executor.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, tenantId), inArray(signatureParticipants.processId, processRows.map((x: any) => x.id)))) : [];
   const whatsappOf = await contractDeliveries(executor, tenantId, visibleContractRows.map((x: any) => x.id));
-  const liveLinks = new Set<string>(participantRows.length ? (await executor.select({ participantId: signatureTokens.participantId }).from(signatureTokens)
-    .where(and(eq(signatureTokens.tenantId, tenantId), inArray(signatureTokens.participantId, participantRows.map((x: any) => x.id)), isNull(signatureTokens.revokedAt), gt(signatureTokens.expiresAt, new Date())))).map((x: any) => x.participantId) : []);
+  const awaited = participantRows.filter((x: any) => x.role === 'patient' && x.status === 'pending').map((x: any) => x.id);
+  const liveLinks = new Set<string>(awaited.length ? (await executor.select({ participantId: signatureTokens.participantId }).from(signatureTokens)
+    .where(and(eq(signatureTokens.tenantId, tenantId), inArray(signatureTokens.participantId, awaited), isNull(signatureTokens.revokedAt), gt(signatureTokens.expiresAt, new Date())))).map((x: any) => x.participantId) : []);
   const byFollowup = (list: any[]) => {
     const groups = new Map<string, any[]>();
     for (const item of list) groups.set(item.followupId, [...(groups.get(item.followupId) ?? []), item]);

@@ -641,7 +641,7 @@ Pessoa autorizada a confirmar um contrato aplicado em uma relação B2C entre pa
 _Avoid_: assinante obrigatório (quando se referir ao representante da clínica), empresa representada
 
 **Código de confirmação do convite**:
-Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo. Corrigir o telefone no cadastro para outro número revoga na hora os links que esperam a assinatura e, se ninguém tinha usado o código, grava os dígitos novos; código já usado e contrato assinado não mudam (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
+Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo. Corrigir o telefone no cadastro para outro número faz quem ainda não terminou de assinar recomeçar pelo número novo: os links param na hora, o que ficou pela metade não se conclui e os dígitos passam a ser os novos. O histórico do que já aconteceu fica, e assinatura concluída não muda (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
 _Avoid_: senha, código secreto, autenticação multifator
 
 **Pendência de assinatura**:

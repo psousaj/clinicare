@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import * as externalValidation from './external-validation';
 import { ownsObjectKey } from './storage';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from './app';
@@ -576,7 +577,7 @@ integration('Issue #26: Exportar e importar assinatura externa pelo GOV.BR', () 
     // O teste anterior rebaixa o plano.
     await db.update(clinicSubscriptions).set({ planId: 'pro' }).where(eq(clinicSubscriptions.tenantId, tenantId));
     /** Paciente novo com o retorno do GOV.BR já recebido no primeiro contrato. */
-    const returned = async (cpf: string, phone: string) => {
+    const returned = async (cpf: string, phone: string, beforeImport?: (patientId: string) => void) => {
       const signer = await issueTestSigner(ca, { commonName: 'Paciente Externo', cpfDigits: cpf, email: `paciente-${cpf}@example.test` });
       const patient = await (await request('/api/patients', json({ fullName: 'Paciente Externo', phone, cpf }))).json() as any;
       const created = await (await request('/api/followups', json({ patientId: patient.id, offerType: 'plan', offerId: planId }))).json() as any;
@@ -590,12 +591,14 @@ integration('Issue #26: Exportar e importar assinatura externa pelo GOV.BR', () 
       const { attemptId } = await (await request(`/public/signatures/${token}/external/export`, json({ documentId: document.id, baseRevisionId: document.revisionId, idempotencyKey: randomUUID() }))).json() as any;
       const file = new Uint8Array(await (await request(`/public/signatures/${token}/external/${attemptId}/file`)).arrayBuffer());
       const signed = await buildSignedReturnPdf(file, signer, ca.dir);
-      const imported = await (await request(`/public/signatures/${token}/external/import`, json({ attemptId, pdfBase64: Buffer.from(signed).toString('base64') }))).json() as any;
-      expect(imported.validationStatus).toBe('validada');
+      beforeImport?.(patient.id as string);
+      const imported = await request(`/public/signatures/${token}/external/import`, json({ attemptId, pdfBase64: Buffer.from(signed).toString('base64') }));
+      const receipt = await imported.json() as any;
+      if (!beforeImport) expect(receipt.validationStatus).toBe('validada');
       const [process] = await db.select().from(signatureProcesses).where(eq(signatureProcesses.id, processId));
       const [participant] = await db.select().from(signatureParticipants).where(and(eq(signatureParticipants.processId, processId), eq(signatureParticipants.role, 'patient')));
       const confirm = () => request(`/public/signatures/${token}/external/confirm`, json({ attemptId, idempotencyKey: randomUUID(), acceptanceText: 'Confirmo a assinatura', confirmed: true }));
-      return { patientId: patient.id as string, followupId: created.id as string, contractId: process!.followupContractId, participant: participant!, receiptId: imported.receiptId as string, attemptId: attemptId as string, token, confirm };
+      return { patientId: patient.id as string, followupId: created.id as string, contractId: process!.followupContractId, participant: participant!, signer, imported, receiptId: receipt.receiptId as string, attemptId: attemptId as string, token, confirm };
     };
     const put = (patientId: string, phone: string) => request(`/api/patients/${patientId}`, { method: 'PUT', body: JSON.stringify({ phone }) });
     /** Segura uma linha em outra conexão até haver duas transações paradas. */
@@ -642,8 +645,43 @@ integration('Issue #26: Exportar e importar assinatura externa pelo GOV.BR', () 
     expect(refused.status).toBe(404);
     const [participant] = await db.select().from(signatureParticipants).where(eq(signatureParticipants.id, loser.participant.id));
     expect(participant!.status).toBe('pending');
-    expect(participant!.identitySnapshot).toEqual(loser.participant.identitySnapshot);
-    expect((await db.select().from(signatureExternalAttempts).where(eq(signatureExternalAttempts.id, loser.attemptId)))[0]!.lifecycleStatus).toBe('return_received');
+    expect(participant!.identitySnapshot).not.toEqual(loser.participant.identitySnapshot);
+    const [dropped] = await db.select().from(signatureExternalAttempts).where(eq(signatureExternalAttempts.id, loser.attemptId));
+    expect(dropped!.lifecycleStatus).toBe('cancelled');
     expect((await request(`/public/signatures/${loser.token}/external/${loser.attemptId}/file`)).status).toBe(404);
+
+    // Pelo link novo, com os dígitos do número novo: a tentativa antiga não se conclui, e uma nova sim.
+    const { token } = await (await request(`/api/signature-participants/${loser.participant.id}/refresh`, json({}))).json() as any;
+    expect((await request(`/public/signatures/${token}/verify-phone`, json({ phoneLast4: '6789' }))).status).toBe(200);
+    const confirm = (attemptId: string) => request(`/public/signatures/${token}/external/confirm`, json({ attemptId, idempotencyKey: randomUUID(), acceptanceText: 'Confirmo a assinatura', confirmed: true }));
+    expect((await confirm(loser.attemptId)).status).toBe(409);
+    const document = await readDocument(token);
+    const { attemptId } = await (await request(`/public/signatures/${token}/external/export`, json({ documentId: document.id, baseRevisionId: document.revisionId, idempotencyKey: randomUUID() }))).json() as any;
+    const file = new Uint8Array(await (await request(`/public/signatures/${token}/external/${attemptId}/file`)).arrayBuffer());
+    const signed = await buildSignedReturnPdf(file, loser.signer, ca.dir);
+    expect((await request(`/public/signatures/${token}/external/import`, json({ attemptId, pdfBase64: Buffer.from(signed).toString('base64') }))).status).toBe(200);
+    expect((await confirm(attemptId)).status).toBe(200);
+    expect((await db.select().from(signatureParticipants).where(eq(signatureParticipants.id, loser.participant.id)))[0]!.status).toBe('signed');
+    const events = await db.select().from(signatureEvents).where(eq(signatureEvents.participantId, loser.participant.id));
+    expect(events.map((event) => event.type)).toEqual(expect.arrayContaining(['external_cancelled', 'phone_updated', 'signed']));
+    expect(events.find((event) => event.type === 'phone_updated')!.metadata).toMatchObject({ previousCodeUsed: true });
+    // O link do número antigo não passa a mostrar o documento assinado.
+    expect((await request(`/public/signatures/${loser.token}/pdf`)).status).toBe(404);
+
+    // A correção chega com o retorno em validação: o envio é recusado e nada é registrado.
+    const validate = externalValidation.validateExternalReturn;
+    let patientId = '';
+    const validating = spyOn(externalValidation, 'validateExternalReturn').mockImplementation(async (...args) => {
+      expect((await put(patientId, '11934567890')).status).toBe(200);
+      return validate(...args);
+    });
+    try {
+      const late = await returned('11144477735', '11955554321', (id) => { patientId = id; });
+      expect(late.imported.status).toBe(404);
+      expect(await db.select().from(signatureExternalReceipts).where(eq(signatureExternalReceipts.attemptId, late.attemptId))).toEqual([]);
+      expect((await db.select().from(signatureExternalAttempts).where(eq(signatureExternalAttempts.id, late.attemptId)))[0]!.lifecycleStatus).toBe('cancelled');
+    } finally {
+      validating.mockRestore();
+    }
   }, 120_000);
 });

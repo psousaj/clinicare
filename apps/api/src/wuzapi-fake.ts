@@ -21,6 +21,8 @@ export const fake = {
   checkFails: false,
   /** Roda antes de responder à consulta do número: o que muda entre a consulta e o envio. */
   beforeCheck: null as null | (() => Promise<unknown>),
+  /** Roda com o envio em andamento, antes da resposta. */
+  beforeSend: null as null | (() => Promise<unknown>),
   answer: (forms: string[]): string | null => `${forms[0]!.slice(1)}@s.whatsapp.net`,
   reset() {
     this.instances.clear();
@@ -33,6 +35,7 @@ export const fake = {
     this.checks = [];
     this.checkFails = false;
     this.beforeCheck = null;
+    this.beforeSend = null;
     this.answer = (forms) => `${forms[0]!.slice(1)}@s.whatsapp.net`;
   },
   of(tenantId: string) {
@@ -88,6 +91,7 @@ export async function handleWuzapi(request: Request) {
   }
   if (pathname === '/chat/send/text') {
     const { Phone, Body } = await request.json() as { Phone: string; Body: string };
+    await fake.beforeSend?.();
     const outcome = fake.outcomes.shift() ?? fake.send;
     if (outcome === 'refused') return refuse(500, 'failed to send message: server returned error 479');
     // O WuzAPI desistiu de esperar o WhatsApp: a mensagem pode ter saído.

@@ -70,6 +70,11 @@ export async function saveContractDraft(tenantId: string, contractId: string, in
 // substituta em geração. Com assinatura, o documento permanece congelado.
 export async function propagatePublishedVersion(tx: any, tenantId: string, contractId: string, version: any, title: string) {
   if (!version?.sourceDocxObjectKey) return;
+  // Os acompanhamentos primeiro, em ordem de id: a ordem da assinatura e da correção do telefone, sem deadlock com elas.
+  await tx.execute(sql`select id from followups where tenant_id = ${tenantId} and status not in ('cancelled', 'completed') and id in (
+    select followup_id from followup_contracts where tenant_id = ${tenantId} and contract_id = ${contractId}
+      and status in ('generating', 'failed', 'ready', 'pending') and patient_signed_at is null and professional_signed_at is null
+  ) order by id for update`);
   const stale: any[] = await tx.select().from(followupContracts).where(and(eq(followupContracts.tenantId, tenantId), eq(followupContracts.contractId, contractId), sql`${followupContracts.contractVersion} < ${version.version}`, sql`${followupContracts.status} in ('generating','failed','ready','pending')`, sql`${followupContracts.patientSignedAt} is null`, sql`${followupContracts.professionalSignedAt} is null`));
   if (!stale.length) return;
   const followupIds: string[] = [...new Set<string>(stale.map((row: any) => String(row.followupId)))];

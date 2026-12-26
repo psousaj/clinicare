@@ -887,6 +887,11 @@ export async function importExternalReturn(access: string, input: unknown, actor
   }
   // Fase 3 (escrita curta): revalida o estado e registra recebimento.
   return db.transaction(async (tx) => {
+    // O link pode ter sido revogado durante a validação (telefone corrigido no cadastro).
+    await externalAccessContext(tx, access, actor).catch(async (error) => {
+      await deleteObject(objectKey).catch(() => undefined);
+      throw error;
+    });
     const attempt = (await tx.select().from(signatureExternalAttempts).where(and(eq(signatureExternalAttempts.tenantId, prepared.tenantId), eq(signatureExternalAttempts.id, prepared.attemptId), eq(signatureExternalAttempts.participantId, prepared.participantId))))[0];
     liveExternalAttempt(attempt);
     const racedReceipt = (await tx.select().from(signatureExternalReceipts).where(and(eq(signatureExternalReceipts.tenantId, prepared.tenantId), eq(signatureExternalReceipts.attemptId, attempt.id))))[0] ?? null;
