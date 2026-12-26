@@ -177,7 +177,7 @@ export function FollowupCard({ followup, patientId, readOnly = false, startExpan
           {visibleContracts.map((contract, index) => (
             <li key={contract.id ?? index} id={contract.id ? `followup-contract-${contract.id}` : undefined} className="followup-contract scroll-mt-56">
               {contract.id
-                ? <ContractSignatureHistory followupContractId={contract.id} title={contract.title ?? 'Contrato'} signedAt={contract.signedAt} status={contract.status} reprocessable={reprocessableContracts.some((item) => item.id === contract.id)} frozen={premiumFrozen} readOnly={readOnly} />
+                ? <ContractSignatureHistory followupContractId={contract.id} patientId={patientId} title={contract.title ?? 'Contrato'} delivery={contract.whatsapp} signedAt={contract.signedAt} status={contract.status} reprocessable={reprocessableContracts.some((item) => item.id === contract.id)} frozen={premiumFrozen} readOnly={readOnly} />
                 : <ContractRow title={contract.title ?? 'Contrato'} state={contract.signedAt ? 'Assinado pelo paciente' : 'Assinatura pendente'} tone="neutral" />}
             </li>
           ))}

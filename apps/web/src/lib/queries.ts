@@ -590,15 +590,15 @@ export async function fetchProfessionalPdf(participantId: string): Promise<strin
 }
 // Gera um link novo de assinatura para o paciente (revoga o anterior) e devolve
 // a URL pública pronta para copiar e enviar. Sem token (já assinado) vira erro amigável.
-export const useRefreshSignatureLink = () =>
-  useApiMutation({
-    mutationFn: async (participantId: string) => {
-      const result = await api(`/api/signature-participants/${participantId}/refresh`, { method: 'POST', body: {}, schema: z.looseObject({ participantId: z.string(), token: z.string().optional(), alreadySigned: z.boolean().optional() }) });
-      if (result.alreadySigned || !result.token) throw new Error('Este contrato já foi assinado pelo paciente.');
-      return `${location.origin}/assinatura/${result.token}`;
-    },
-    invalidate: [],
-  });
+export async function createSignatureLink(participantId: string) {
+  const result = await api(`/api/signature-participants/${participantId}/refresh`, { method: 'POST', body: {}, schema: z.looseObject({ participantId: z.string(), token: z.string().optional(), alreadySigned: z.boolean().optional() }) });
+  if (result.alreadySigned || !result.token) throw new Error('Este contrato já foi assinado pelo paciente.');
+  return `${location.origin}/assinatura/${result.token}`;
+}
+export const useRefreshSignatureLink = () => useApiMutation({ mutationFn: createSignatureLink, invalidate: [] });
+/** Envia agora o link de assinatura pelo número conectado da clínica. */
+export const sendContractByWhatsapp = (followupContractId: string) =>
+  api(`/api/followup-contracts/${followupContractId}/whatsapp`, { method: 'POST', schema: z.looseObject({ status: z.literal('sent'), sentAt: z.string() }), fallbackError: 'Não foi possível enviar pelo WhatsApp.' });
 
 /** O aceite que vai junto do que a página do paciente grava. As telas só chamam depois da caixa marcada (ADR 0023). */
 const consented = { consent: true, consentVersion: LEGAL_VERSION } as const;
@@ -891,6 +891,8 @@ function useWhatsappMutation<V>(mutationFn: (variables: V) => Promise<WhatsappCo
   return useMutation({
     mutationFn,
     networkMode: 'always',
+    // Uma de cada vez: cada resposta traz a conexão inteira, e uma atrasada desfaria a outra chave na tela.
+    scope: { id: 'whatsapp' },
     onSuccess: async (connection, variables) => {
       // Uma leitura em voo, de antes da mudança, não pode desfazer o que a API acabou de responder.
       await queryClient.cancelQueries({ queryKey: keys.whatsapp });
@@ -909,6 +911,10 @@ export const useDisconnectWhatsapp = () => useWhatsappMutation((_: void) => api(
 export const useSetWhatsappAutoConfirm = () => useWhatsappMutation(
   (autoConfirm: boolean) => api('/api/whatsapp', { method: 'PATCH', body: { autoConfirm }, schema: whatsappConnectionSchema, fallbackError: 'Não foi possível salvar.' }),
   (autoConfirm) => autoConfirm ? 'Confirmação automática ligada.' : 'Confirmação automática desligada.',
+);
+export const useSetWhatsappAutoContract = () => useWhatsappMutation(
+  (autoContract: boolean) => api('/api/whatsapp', { method: 'PATCH', body: { autoContract }, schema: whatsappConnectionSchema, fallbackError: 'Não foi possível salvar.' }),
+  (autoContract) => autoContract ? 'Envio automático do contrato ligado.' : 'Envio automático do contrato desligado.',
 );
 
 // Confirmação pelo paciente. Relê ao voltar para a aba: é o caminho de quem acabou de enviar pelo WhatsApp.

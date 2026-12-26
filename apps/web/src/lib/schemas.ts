@@ -198,6 +198,8 @@ export const installmentSchema = z.looseObject({
 });
 /** O que falta receber, repartido: atrasado + a vencer + sem vencimento. */
 export const receivableSchema = z.looseObject({ outstandingCents: z.number(), overdueCents: z.number(), upcomingCents: z.number(), undatedCents: z.number() });
+/** Último envio do link de assinatura pelo WhatsApp conectado da clínica. */
+export const contractDeliverySchema = z.looseObject({ status: z.enum(['sent', 'failed']), sentAt: z.string().nullable() });
 export const followupSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
@@ -210,7 +212,7 @@ export const followupSchema = z.looseObject({
   validUntil: z.string().nullish(),
   createdAt: z.string().nullish(),
   completedAt: z.string().nullish(),
-  contracts: z.array(z.looseObject({ id: z.string().optional(), title: z.string().optional(), signedAt: z.string().nullish(), status: z.string().optional(), generationError: z.string().nullish(), patientSigned: z.boolean().optional(), professionalSigned: z.boolean().optional() })).default([]),
+  contracts: z.array(z.looseObject({ id: z.string().optional(), title: z.string().optional(), signedAt: z.string().nullish(), status: z.string().optional(), generationError: z.string().nullish(), patientSigned: z.boolean().optional(), professionalSigned: z.boolean().optional(), whatsapp: contractDeliverySchema.nullish() })).default([]),
   anamneses: z.array(followupAnamnesisSchema).default([]),
   blocked: z.boolean().default(false),
   items: z.array(followupItemSchema),
@@ -343,6 +345,8 @@ export const whatsappConnectionSchema = z.looseObject({
   qrCode: z.string().startsWith('data:image/png;base64,').nullable(),
   phone: z.string().nullable(),
   autoConfirm: z.boolean(),
+  // Uma API anterior ao envio do contrato não manda o campo.
+  autoContract: z.boolean().default(false),
 });
 // Uma API anterior ao envio automático não manda `whatsappAuto` nem `autoDelivery`: a lista e o envio manual seguem valendo.
 export const upcomingConfirmationsSchema = z.looseObject({
@@ -536,6 +540,8 @@ export type AcceptedInvitation = z.infer<typeof acceptedInvitationSchema>;
 export type PixSettings = z.infer<typeof pixSettingsSchema>;
 export type PixCharge = z.infer<typeof pixChargeSchema>;
 export type MessageTemplate = z.infer<typeof messageTemplateSchema>;
+export type SignaturePending = z.infer<typeof signaturePendingSchema>;
+export type ContractDelivery = z.infer<typeof contractDeliverySchema>;
 export type WhatsappConnection = z.infer<typeof whatsappConnectionSchema>;
 export type UpcomingConfirmation = z.infer<typeof upcomingConfirmationsSchema>['appointments'][number];
 export type PublicConfirmation = z.infer<typeof publicConfirmationSchema>;

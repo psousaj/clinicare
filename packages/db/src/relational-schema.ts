@@ -431,7 +431,7 @@ export const clinicPixSettings = pgTable('clinic_pix_settings', {
 export const clinicMessageTemplates = pgTable('clinic_message_templates', {
   tenantId: uuid('tenant_id').notNull().references(() => tenants.id), kind: text('kind').notNull(), body: text('body').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(), updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
-}, (t) => [primaryKey({ columns: [t.tenantId, t.kind], name: 'clinic_message_templates_pk' }), check('clinic_message_templates_kind_valid', sql`${t.kind} in ('confirmation','charge','return','recovery','quote')`), check('clinic_message_templates_body_valid', sql`length(trim(${t.body})) > 0 and char_length(${t.body}) <= 1000`)]);
+}, (t) => [primaryKey({ columns: [t.tenantId, t.kind], name: 'clinic_message_templates_pk' }), check('clinic_message_templates_kind_valid', sql`${t.kind} in ('confirmation','charge','return','recovery','quote','contract')`), check('clinic_message_templates_body_valid', sql`length(trim(${t.body})) > 0 and char_length(${t.body}) <= 1000`)]);
 
 export const appointmentConfirmations = pgTable('appointment_confirmations', {
   id: uuid('id').defaultRandom().primaryKey(), tenantId: uuid('tenant_id').notNull().references(() => tenants.id), appointmentId: uuid('appointment_id').notNull(),

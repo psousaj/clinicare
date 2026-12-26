@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
-  DEFAULT_MESSAGE_TEMPLATES, fillMessageTemplate, MESSAGE_TEMPLATE_KINDS, MESSAGE_TEMPLATE_MAX_LENGTH, MessageTemplateError,
+  contractLinks, DEFAULT_MESSAGE_TEMPLATES, fillMessageTemplate, MESSAGE_TEMPLATE_KINDS, MESSAGE_TEMPLATE_MAX_LENGTH, MessageTemplateError,
   normalizeWhatsappPhone, parseMessageTemplate, whatsappUrl, type MessageTemplateKind,
 } from './whatsapp';
 
@@ -48,6 +48,14 @@ describe('modelos de mensagem', () => {
     expect(code('confirmation', 'Confirme, {paciente}')).toBe('MESSAGE_TEMPLATE_VARIABLE_REQUIRED');
     expect(code('charge', 'Pague {valor}')).toBe('MESSAGE_TEMPLATE_VARIABLE_REQUIRED');
     expect(parseMessageTemplate('return', ' Oi\r\n{paciente}\u0007 ')).toBe('Oi\n{paciente}');
+  });
+
+  it('no contrato, o link é obrigatório e, com vários documentos, cada um vai com o título', () => {
+    expect(code('contract', 'Oi {paciente}')).toBe('MESSAGE_TEMPLATE_VARIABLE_REQUIRED');
+    expect(code('contract', '{valor} {link}')).not.toBeNull();
+    expect(contractLinks([{ title: 'Contrato', url: 'https://a.test/1' }])).toBe('https://a.test/1');
+    expect(contractLinks([{ title: ' Contrato\nde {link} ', url: 'https://a.test/1' }, { title: 'Termo', url: 'https://a.test/2' }]))
+      .toBe('Contrato de {link}:\nhttps://a.test/1\n\nTermo:\nhttps://a.test/2');
   });
 
   it('preenche sem substituir duas vezes', () => {

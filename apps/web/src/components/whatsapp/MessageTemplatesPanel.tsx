@@ -1,6 +1,7 @@
 import { fillMessageTemplate, MESSAGE_TEMPLATE_MAX_LENGTH, MESSAGE_TEMPLATE_REQUIRED_VARIABLES, MESSAGE_TEMPLATE_VARIABLES, MessageTemplateError, parseMessageTemplate, type MessageTemplateKind, type MessageVariable } from '@clinicare/config/whatsapp';
 import { useQuery } from '@tanstack/react-query';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useRouterState } from '@tanstack/react-router';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { QueryError } from '@/components/QueryState';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
@@ -12,6 +13,7 @@ import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { messageTemplatesQuery, useResetMessageTemplate, useSaveMessageTemplate } from '@/lib/queries';
 import type { MessageTemplate } from '@/lib/schemas';
+import { messageAnchor } from '@/lib/whatsapp';
 
 const kinds: Record<MessageTemplateKind, { title: string; use: string }> = {
   confirmation: { title: 'Confirmação de presença', use: 'Enviada em Agenda > Confirmar próximos ou automaticamente na véspera, com o link para o paciente confirmar.' },
@@ -19,6 +21,7 @@ const kinds: Record<MessageTemplateKind, { title: string; use: string }> = {
   return: { title: 'Retorno', use: 'Para chamar quem está na hora de voltar.' },
   recovery: { title: 'Recuperação', use: 'Para retomar o contato com quem parou de vir.' },
   quote: { title: 'Orçamento', use: 'Enviada com o link do orçamento, para o paciente ver e aceitar.' },
+  contract: { title: 'Contrato para assinar', use: 'Enviada pelo botão do contrato, ou automaticamente quando ele fica pronto, com o link para o paciente assinar.' },
 };
 const variables: Record<MessageVariable, string> = {
   paciente: 'Primeiro nome do paciente', clinica: 'Nome da clínica', data: 'Data do agendamento', hora: 'Hora do agendamento',
@@ -28,19 +31,28 @@ const variables: Record<MessageVariable, string> = {
 const samples: Record<Exclude<MessageVariable, 'clinica'>, string> = {
   paciente: 'Marina', data: 'segunda, 28 de dezembro', hora: '14:30', link: 'https://…/confirmar/exemplo', valor: 'R$ 350,00', pix: '00020126…exemplo…6304ABCD',
 };
-/** O link muda conforme a mensagem. */
-const quoteLink = { label: 'Link do orçamento', sample: 'https://…/orcamento/exemplo' };
+/** O link muda conforme a mensagem; sem entrada aqui, é o de confirmação. */
+const links: Partial<Record<MessageTemplateKind, { label: string; sample: string }>> = {
+  quote: { label: 'Link do orçamento', sample: 'https://…/orcamento/exemplo' },
+  contract: { label: 'Link para assinar', sample: 'https://…/assinatura/exemplo' },
+};
 
 // Configurações > Mensagens. Sem o recurso no plano valem os textos padrão, só para leitura.
 export function MessageTemplatesPanel() {
   const customizable = useEntitlements().has('appointments.patient_confirmation');
   const templates = useQuery(messageTemplatesQuery(customizable));
   const clinicName = usePermissions().account.data?.tenant.name ?? 'Sua clínica';
+  // Atalho para um dos textos: a lista pode chegar depois da navegação, então a rolagem espera por ela.
+  const target = useRouterState({ select: (state) => state.location.hash });
+  const loaded = !!templates.data;
+  useEffect(() => {
+    if (loaded && target) document.getElementById(target)?.scrollIntoView?.({ block: 'start' });
+  }, [loaded, target]);
   return (
     <div className="grid gap-4">
       <section className="panel grid gap-3" aria-label="Mensagens">
         <div className="panel-header mb-0"><div><div className="section-kicker">MENSAGENS</div><h2>Textos prontos do WhatsApp</h2></div></div>
-        <p className="m-0 text-sm text-muted-foreground">O sistema abre o WhatsApp com o texto preenchido, e alguém da equipe envia. No Pró, a confirmação de presença também pode sair automaticamente: veja a aba WhatsApp.</p>
+        <p className="m-0 text-sm text-muted-foreground">O sistema abre o WhatsApp com o texto preenchido, e alguém da equipe envia. No Pró, com o número da clínica conectado, a confirmação de presença e o contrato também podem sair automaticamente: veja a aba WhatsApp.</p>
         <StandardPlanNotice feature="appointments.patient_confirmation" upsell="Escrever as próprias mensagens está disponível no Standard e no Pró. Sem isso valem os textos padrão abaixo, e o que a clínica já tinha escrito fica guardado." />
         <QueryError query={templates} />
         {templates.isPending && <p role="status" className="m-0 text-sm text-muted-foreground">Carregando mensagens…</p>}
@@ -65,7 +77,7 @@ function TemplateEditor({ template, clinicName, readOnly }: { template: MessageT
   const body = draft ?? template.body;
   const changed = draft !== null && draft !== template.body;
   const required = MESSAGE_TEMPLATE_REQUIRED_VARIABLES[kind];
-  const { title, use } = kinds[kind];
+  const { title, use } = kinds[kind], link = links[kind];
 
   // Depois de inserir, o cursor fica logo após a variável, pronto para continuar escrevendo.
   useLayoutEffect(() => {
@@ -94,12 +106,12 @@ function TemplateEditor({ template, clinicName, readOnly }: { template: MessageT
     setError(null);
     save.mutate(body, { onSuccess: () => edit(null), onError: (cause) => { setError(cause.message); textarea.current?.focus(); } });
   }
-  const preview = fillMessageTemplate(body, { ...samples, ...(kind === 'quote' && { link: quoteLink.sample }), clinica: clinicName });
+  const preview = fillMessageTemplate(body, { ...samples, ...(link && { link: link.sample }), clinica: clinicName });
   const over = body.length > MESSAGE_TEMPLATE_MAX_LENGTH;
   const busy = save.isPending || reset.isPending;
 
   return (
-    <section className="panel grid gap-4" aria-labelledby={`${id}-title`}>
+    <section id={messageAnchor(kind)} className="panel grid scroll-mt-24 gap-4" aria-labelledby={`${id}-title`}>
       <div className="panel-header mb-0">
         <div><h2 id={`${id}-title`}>{title}</h2><p className="m-0 mt-1 text-sm text-muted-foreground">{use}</p></div>
         <StatusBadge tone={template.custom ? 'success' : 'neutral'}>{template.custom ? 'Texto da clínica' : 'Texto padrão'}</StatusBadge>
@@ -119,7 +131,7 @@ function TemplateEditor({ template, clinicName, readOnly }: { template: MessageT
             <div role="group" aria-label={`Inserir em ${title}`} className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">Inserir:</span>
               {MESSAGE_TEMPLATE_VARIABLES[kind].map((variable) => (
-                <Button key={variable} type="button" variant="outline" size="sm" disabled={busy} title={`{${variable}}`} onClick={() => insert(variable)}>{kind === 'quote' && variable === 'link' ? quoteLink.label : variables[variable]}{required.includes(variable) ? ' (obrigatório)' : ''}</Button>
+                <Button key={variable} type="button" variant="outline" size="sm" disabled={busy} title={`{${variable}}`} onClick={() => insert(variable)}>{(variable === 'link' && link?.label) || variables[variable]}{required.includes(variable) ? ' (obrigatório)' : ''}</Button>
               ))}
             </div>
           )}

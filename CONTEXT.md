@@ -319,7 +319,7 @@ Endereço público de uso do paciente, gerado em "Confirmar próximos" para um a
 _Avoid_: convite
 
 **Modelo de mensagem**:
-Texto de WhatsApp da clínica para confirmação, cobrança, retorno ou recuperação, com variáveis de uma lista fechada e um padrão embutido. O envio é manual, pelo `wa.me`; a confirmação também pode sair sozinha pelo WhatsApp conectado.
+Texto de WhatsApp da clínica para confirmação, cobrança, retorno, recuperação, orçamento ou contrato, com variáveis de uma lista fechada e um padrão embutido. O envio é manual, pelo `wa.me`; a confirmação e o contrato também podem sair pelo WhatsApp conectado.
 _Avoid_: template (como termo oficial), notificação, disparo
 
 **WhatsApp conectado**:
@@ -327,8 +327,12 @@ Número da própria clínica ligado ao sistema por QR code, como um aparelho con
 _Avoid_: integração oficial, API do WhatsApp Business, chatbot
 
 **Envio automático**:
-Confirmação de presença que o sistema manda na véspera pelo WhatsApp conectado (no sábado, também a de segunda), no máximo uma vez por agendamento e horário. Não alcança quem já confirmou nem quem recebeu o link de alguém da equipe. Falha não é repetida sozinha.
+Mensagem que o sistema manda sozinho pelo WhatsApp conectado: a confirmação de presença ou o envio do contrato. A confirmação sai na véspera (no sábado, também a de segunda), no máximo uma vez por agendamento e horário, e não alcança quem já confirmou nem quem recebeu o link de alguém da equipe. Falha não é repetida sozinha.
 _Avoid_: disparo em massa, lembrete automático, campanha
+
+**Envio do contrato**:
+Link de assinatura mandado ao paciente pelo WhatsApp conectado. Sozinho, se a clínica ligou (nasce desligado, e o que já esperava não vai): uma mensagem por acompanhamento, das 8h às 20h, uma vez por documento gerado; o regerado só vai se o anterior já tinha ido ou se o contrato ficou pronto depois de ligar. Pelo botão, um contrato por vez, quantas vezes a equipe pedir. Os links anteriores continuam valendo até a assinatura.
+_Avoid_: notificação, cobrança de assinatura
 
 **Status do agendamento**:
 Estado operacional de um agendamento, como planejado, confirmado, remarcado, cancelado ou não compareceu. O status não prova que uma sessão foi realizada.
@@ -621,7 +625,7 @@ Pessoa autorizada a confirmar um contrato aplicado em uma relação B2C entre pa
 _Avoid_: assinante obrigatório (quando se referir ao representante da clínica), empresa representada
 
 **Código de confirmação do convite**:
-Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
+Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo; o envio pelo WhatsApp os atualiza se o cadastro mudou antes de alguém os usar (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
 _Avoid_: senha, código secreto, autenticação multifator
 
 **Pendência de assinatura**:

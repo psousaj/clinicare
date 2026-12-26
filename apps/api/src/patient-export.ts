@@ -15,7 +15,7 @@ import {
   attendanceApplications, attendancePhotos, attendances, buildProtectedAad, clinicalNotes, crmOpportunities, crmOpportunityEvents, decryptValue, followupContracts, followupItems, followups,
   getDatabase, patientAttachments, patientPendingOperations, patientProblems, patients, paymentRelations, payments, procedures, recoveryActions, signatureEvents,
   signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
-  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents, quotes, whatsappDeliveries,
+  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, publicConsents, quotes, whatsappContractDeliveries, whatsappDeliveries,
 } from '@clinicare/db';
 import type { ApplicationContent } from './application-map';
 import type { ClinicSession } from './auth-routes';
@@ -196,7 +196,7 @@ const OPERATION_STATUS = { prepared: 'iniciada e não concluída', confirmed: 'c
 const ATTEMPT_STATUS = { reserved: 'documento baixado e não devolvido', return_received: 'documento devolvido e não confirmado', completed: 'concluída', cancelled: 'cancelada', expired: 'expirada' };
 const VALIDATION_STATUS = { validated: 'validada', invalid: 'inválida', unsupported: 'não suportada', indeterminate: 'indeterminada' };
 const EVIDENCE_EVENTS = { local_confirmation: 'confirmação da assinatura', external_export: 'download para assinar no GOV.BR', external_import: 'envio do documento assinado', external_accept: 'confirmação da assinatura GOV.BR' };
-const SIGNATURE_EVENTS = { signed: 'assinatura confirmada', stale: 'tentativa desatualizada', rejected: 'tentativa recusada', completed: 'processo concluído', cancelled: 'assinatura cancelada', external_cancelled: 'tentativa GOV.BR cancelada', revalidation_failed: 'conferência da assinatura externa falhou' };
+const SIGNATURE_EVENTS = { signed: 'assinatura confirmada', stale: 'tentativa desatualizada', rejected: 'tentativa recusada', completed: 'processo concluído', cancelled: 'assinatura cancelada', external_cancelled: 'tentativa GOV.BR cancelada', phone_updated: 'telefone de confirmação atualizado', revalidation_failed: 'conferência da assinatura externa falhou' };
 
 /**
  * Registros da assinatura de um papel, por contrato aplicado. Na pasta do paciente só entram os dele; os do
@@ -346,18 +346,37 @@ async function schedule(ctx: Context) {
   }));
 }
 
-/** O que o sistema enviou sozinho pelo WhatsApp da clínica (ADR 0028). Telefone e texto não são guardados. */
+const WHATSAPP_STATUSES = { sending: 'não concluído', sent: 'enviada', failed: 'não enviada ou sem confirmação de envio' };
+
+/** O que o sistema enviou pelo WhatsApp da clínica (ADR 0028 e 0029). Telefone, link e texto não são guardados. */
 async function whatsappSends(ctx: Context) {
-  if (!ctx.appointments.length) return [];
-  const rows = await ctx.tx.select().from(whatsappDeliveries)
-    .where(and(eq(whatsappDeliveries.tenantId, ctx.tenantId), inArray(whatsappDeliveries.appointmentId, ctx.appointments.map((row) => row.id))))
-    .orderBy(asc(whatsappDeliveries.createdAt), asc(whatsappDeliveries.startsAt));
-  return rows.map((row) => ({
-    agendamento: ctx.appointmentNumber(row.appointmentId),
-    horárioAvisado: iso(row.startsAt),
-    situação: translate({ sending: 'não concluído', sent: 'enviada', failed: 'não enviada ou sem confirmação de envio' }, row.status),
-    registradoEm: iso(row.createdAt),
-  }));
+  const rows = ctx.appointments.length
+    ? await ctx.tx.select().from(whatsappDeliveries)
+      .where(and(eq(whatsappDeliveries.tenantId, ctx.tenantId), inArray(whatsappDeliveries.appointmentId, ctx.appointments.map((row) => row.id))))
+      .orderBy(asc(whatsappDeliveries.createdAt), asc(whatsappDeliveries.startsAt))
+    : [];
+  const contracts = ctx.followups.length
+    ? await ctx.tx.select({ send: whatsappContractDeliveries, followupId: followupContracts.followupId, title: followupContracts.titleSnapshot })
+      .from(whatsappContractDeliveries)
+      .innerJoin(followupContracts, and(eq(followupContracts.tenantId, whatsappContractDeliveries.tenantId), eq(followupContracts.id, whatsappContractDeliveries.followupContractId)))
+      .where(and(eq(whatsappContractDeliveries.tenantId, ctx.tenantId), inArray(followupContracts.followupId, ctx.followups.map((row) => row.id))))
+      .orderBy(asc(whatsappContractDeliveries.createdAt), asc(followupContracts.titleSnapshot), asc(followupContracts.id))
+    : [];
+  return [
+    ...rows.map((row) => ({
+      agendamento: ctx.appointmentNumber(row.appointmentId),
+      horárioAvisado: iso(row.startsAt),
+      situação: translate(WHATSAPP_STATUSES, row.status),
+      registradoEm: iso(row.createdAt),
+    })),
+    ...contracts.map(({ send, followupId, title }) => ({
+      acompanhamento: ctx.followupNumber(followupId),
+      linkDeAssinaturaDoContrato: title,
+      situação: translate(WHATSAPP_STATUSES, send.status),
+      últimoEnvioEm: iso(send.sentAt),
+      registradoEm: iso(send.createdAt),
+    })),
+  ];
 }
 
 async function confirmations(ctx: Context) {

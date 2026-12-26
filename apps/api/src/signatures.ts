@@ -519,7 +519,8 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
     await tx.insert(signatureEvents).values({ tenantId: found.context.participant.tenantId, participantId: found.context.participant.id, revisionId: signatureRevision.id, type: 'signed', metadata: { operationId: operation.id, documentRevisionId: revision.id, method: 'local_handwritten' } });
     const signedAt = new Date();
     await tx.update(signatureParticipants).set({ status: 'signed', signedAt, latestRevision: signatureRevision.revision, updatedAt: signedAt, identitySnapshot: found.context.participant.identitySnapshot }).where(and(eq(signatureParticipants.tenantId, found.context.participant.tenantId), eq(signatureParticipants.id, found.context.participant.id), eq(signatureParticipants.status, 'pending')));
-    if (found.context.token) await tx.update(signatureTokens).set({ revokedAt: signedAt }).where(and(eq(signatureTokens.tenantId, found.context.participant.tenantId), eq(signatureTokens.id, found.context.token.id)));
+    // Pode haver mais de um link em aberto (ADR 0029): assinado, nenhum deles volta a assinar.
+    if (found.context.token) await tx.update(signatureTokens).set({ revokedAt: signedAt }).where(and(eq(signatureTokens.tenantId, found.context.participant.tenantId), eq(signatureTokens.participantId, found.context.participant.id), isNull(signatureTokens.revokedAt)));
     await tx.update(signatureOperations).set({ status: 'confirmed', confirmedAt: signedAt }).where(and(eq(signatureOperations.tenantId, found.context.participant.tenantId), eq(signatureOperations.id, operation.id), eq(signatureOperations.status, 'prepared')));
     return { result: await signatureResult(tx, found.context.participant.tenantId, found.context.participant.processId) };
   });
@@ -1035,8 +1036,7 @@ export async function confirmExternalReturn(access: string, input: unknown, acto
     await tx.insert(signatureEvents).values({ tenantId: operation.tenantId, participantId: operation.participantId, revisionId: signatureRevision.id, type: 'signed', metadata: { operationId: operation.id, documentRevisionId: revision.id, method: 'govbr_external', receiptId: receipt.id } });
     const signedAt = new Date();
     await tx.update(signatureParticipants).set({ status: 'signed', signedAt, latestRevision: signatureRevision.revision, updatedAt: signedAt, identitySnapshot: context.participant.identitySnapshot }).where(and(eq(signatureParticipants.tenantId, operation.tenantId), eq(signatureParticipants.id, operation.participantId), eq(signatureParticipants.status, 'pending')));
-    const tokenRow = (await tx.select().from(signatureTokens).where(and(eq(signatureTokens.tenantId, operation.tenantId), eq(signatureTokens.participantId, operation.participantId), isNull(signatureTokens.revokedAt)))).sort((a: any, b: any) => Number(b.createdAt) - Number(a.createdAt))[0];
-    if (tokenRow) await tx.update(signatureTokens).set({ revokedAt: signedAt }).where(and(eq(signatureTokens.tenantId, operation.tenantId), eq(signatureTokens.id, tokenRow.id)));
+    await tx.update(signatureTokens).set({ revokedAt: signedAt }).where(and(eq(signatureTokens.tenantId, operation.tenantId), eq(signatureTokens.participantId, operation.participantId), isNull(signatureTokens.revokedAt)));
     await tx.update(signatureExternalAttempts).set({ lifecycleStatus: 'completed', completedAt: signedAt }).where(and(eq(signatureExternalAttempts.tenantId, operation.tenantId), eq(signatureExternalAttempts.id, receipt.attemptId)));
     await tx.update(signatureExternalReceipts).set({ promotedRevisionId: revision.id }).where(and(eq(signatureExternalReceipts.tenantId, operation.tenantId), eq(signatureExternalReceipts.id, receipt.id)));
     await tx.update(signatureOperations).set({ status: 'confirmed', confirmedAt: signedAt }).where(and(eq(signatureOperations.tenantId, operation.tenantId), eq(signatureOperations.id, operation.id), eq(signatureOperations.status, 'prepared')));
@@ -1125,6 +1125,7 @@ const signatureEventPt: Record<string, string> = {
   completed: 'Processo concluído',
   cancelled: 'Assinatura cancelada',
   external_cancelled: 'Tentativa externa cancelada',
+  phone_updated: 'Telefone de confirmação atualizado',
   revalidation_failed: 'Revalidação de assinatura externa falhou',
 };
 

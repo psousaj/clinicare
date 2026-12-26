@@ -144,7 +144,7 @@ export const PATIENT_TABLES = {
     'applied_anamnesis_notes', 'applied_document_revisions', 'applied_documents', 'attendance_applications', 'attendance_photos', 'followup_contracts',
     'followup_installments', 'followup_items', 'followup_snapshots', 'payment_relations', 'pdf_upload_intents', 'signature_events', 'signature_evidence',
     'signature_external_attempts', 'signature_external_receipts', 'signature_operations', 'signature_participants', 'signature_preview_candidates',
-    'signature_processes', 'signature_revisions', 'signature_storage_cleanup_jobs', 'signature_tokens',
+    'signature_processes', 'signature_revisions', 'signature_storage_cleanup_jobs', 'signature_tokens', 'whatsapp_contract_deliveries',
   ],
   /** Apagadas junto. A anamnese respondida e o orçamento aceito, porém, impedem. */
   erased: ERASURES.map((erasure) => erasure.name),
