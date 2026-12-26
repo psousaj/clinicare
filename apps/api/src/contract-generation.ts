@@ -23,8 +23,13 @@ const protectedFollowupValue = (tenantId: string, id: string, column: string, va
 
 export { contractedNames } from './contract-values';
 
-// O que muda com o dia da geração: enquanto não há documento, uma nova tentativa lê tudo de novo.
-const DAY_DEPENDENT = ['datas.hoje', 'datas.hoje_por_extenso', 'paciente.idade'];
+// O que muda enquanto se espera (o dia da geração, pagamentos e vencimentos, item de evento que deixa de ser
+// realizado): sem documento ainda, uma nova tentativa de um contrato que usa algum deles lê tudo de novo.
+const READ_AGAIN = [
+  'datas.hoje', 'datas.hoje_por_extenso', 'paciente.idade',
+  'valores.valor_pago', 'valores.saldo', 'valores.forma_de_pagamento', 'valores.parcelas',
+  'contratacao.total_de_sessoes', 'contratacao.procedimentos_com_sessoes',
+];
 
 async function readContractSource(tenantId: string, followupId: string, professionalUserId?: string): Promise<ContractSource> {
   const db = getDatabase();
@@ -32,7 +37,7 @@ async function readContractSource(tenantId: string, followupId: string, professi
   if (!followup) throw invalid('Acompanhamento não encontrado.', 404);
   const patient = (await db.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, followup.patientId))))[0];
   if (!patient) throw invalid('Paciente não encontrado.', 404);
-  const items = await db.select({ procedureName: followupItems.procedureName, comboName: followupItems.comboName, sessionsTotal: followupItems.sessionsTotal }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.followupId, followupId)));
+  const items = await db.select({ procedureName: followupItems.procedureName, comboName: followupItems.comboName, sessionsTotal: followupItems.sessionsTotal, cancelledAt: followupItems.cancelledAt }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), eq(followupItems.followupId, followupId)));
   if (!professionalUserId) throw invalid('Profissional habilitado é obrigatório para materializar o contrato.');
   const professional = await findProfessionalProfile(db, tenantId, professionalUserId);
   const user = professional
@@ -113,7 +118,7 @@ export async function generateFollowupContract(tenantId: string, followupContrac
     const { allowedPlaceholders, requiredPlaceholders } = validatePlaceholderConfiguration(version.contextConfiguration, version.allowedPlaceholders, version.requiredPlaceholders);
     const stored = locked.row.materializationContextCiphertext ? decryptMaterializationContext(tenantId, locked.row.id, { ciphertext: locked.row.materializationContextCiphertext, nonce: locked.row.materializationContextNonce as string, keyVersion: locked.row.materializationContextKeyVersion as number }) : null;
     // Um snapshot incompleto nunca gerou documento: é refeito com os dados atuais.
-    const reusable = stored && !missingPlaceholders(stored, requiredPlaceholders).length && !allowedPlaceholders.some((key) => DAY_DEPENDENT.includes(key)) ? stored : null;
+    const reusable = stored && !missingPlaceholders(stored, requiredPlaceholders).length && !allowedPlaceholders.some((key) => READ_AGAIN.includes(key)) ? stored : null;
     const context: MaterializationContext = reusable ?? resolveContractContext(await readContractSource(tenantId, locked.row.followupId, professionalUserId), allowedPlaceholders);
     if (!reusable) {
       // Só vira snapshot o contexto completo; senão o retry repetiria o dado que faltava.

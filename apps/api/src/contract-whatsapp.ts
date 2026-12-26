@@ -5,23 +5,23 @@
  * Do link só o resumo é guardado, então não há como repetir o anterior: cada envio gera mais um, sem revogar os que já
  * existem. O que a equipe copiou à mão continua abrindo.
  *
- * O código pedido na página são os 4 últimos dígitos do telefone gravado no processo. Se o cadastro mudou e nada foi
- * feito com o código antigo, o envio grava o novo; se já abriram o documento com ele, não envia.
+ * O código pedido na página acompanha o telefone para onde o link vai (`signature-phone.ts`).
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { contractLinks, fillMessageTemplate, normalizeWhatsappPhone } from '@clinicare/config/whatsapp';
 import {
   appliedDocuments, buildPatientAad, decryptValue, followupContracts, followups, getDatabase, patients, signatureParticipants,
-  signatureEvents, signatureProcesses, signatureTokens, tenants, whatsappContractDeliveries,
+  signatureProcesses, signatureTokens, tenants, whatsappContractDeliveries,
 } from '@clinicare/db';
 import { appUrl } from './email-delivery';
 import { hasEntitlement, requireEntitlement } from './entitlements';
 import { listMessageTemplates } from './message-templates';
 import { isUuid } from './patients';
 import { createRateLimiter } from './public-rate-limit';
-import { readSession, readWhatsapp, recordSession, SEND_BUSY, trySend, WHATSAPP_FEATURE, whatsappToken, withSendTurn } from './whatsapp';
+import { readSession, readWhatsapp, recordSession, SEND_BUSY, trySend, UNCONFIRMED_ERRORS, WHATSAPP_FEATURE, whatsappToken, withSendTurn } from './whatsapp';
 import { findRecipient, wuzapiConfig, WuzapiError } from './wuzapi';
+import { alignPhoneCode, codeMatches, phoneChanged, signingStarted } from './signature-phone';
 
 export const SIGNATURE_FEATURE = 'contracts.patient_signatures' as const;
 /** Sem o recurso da oferta, a página de assinatura recusa a confirmação: o link não serviria. */
@@ -40,18 +40,7 @@ const notPending = () => failure('Este contrato não está aguardando a assinatu
 const notConnected = () => failure('O WhatsApp da clínica não está conectado.', 409, 'WHATSAPP_NOT_CONNECTED');
 const unavailable = (message = 'O serviço do WhatsApp não respondeu. Tente de novo em instantes.') => failure(message, 503, 'WHATSAPP_UNAVAILABLE');
 const unconfirmed = () => unavailable('O WhatsApp não confirmou o envio. Confira no celular da clínica antes de enviar de novo.');
-const phoneChanged = () => failure('O telefone do paciente mudou depois que o documento foi aberto para assinar. Gere o documento de novo antes de enviar.', 409, 'CONTRACT_PHONE_CHANGED');
-/** Falhas em que a mensagem pode ter saído. */
-const DOUBT = ['timeout', 'unconfirmed', 'error'];
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-
-/** Alguém já passou pelo código gravado, ou há registro de assinatura feito depois dele. */
-const signingStarted = sql<boolean>`(
-  exists (select 1 from signature_tokens x where x.tenant_id = ${signatureParticipants.tenantId} and x.participant_id = ${signatureParticipants.id} and x.phone_verified_at is not null)
-  or exists (select 1 from signature_operations x where x.tenant_id = ${signatureParticipants.tenantId} and x.participant_id = ${signatureParticipants.id})
-  or exists (select 1 from signature_preview_candidates x where x.tenant_id = ${signatureParticipants.tenantId} and x.participant_id = ${signatureParticipants.id})
-  or exists (select 1 from signature_external_attempts x where x.tenant_id = ${signatureParticipants.tenantId} and x.participant_id = ${signatureParticipants.id})
-)`;
 
 /**
  * Contratos com documento gerado, esperando o paciente assinar, de acompanhamento aberto, paciente não arquivado e
@@ -89,7 +78,7 @@ const automatic: SQL[] = [
       join whatsapp_contract_deliveries d on d.tenant_id = earlier.tenant_id and d.followup_contract_id = earlier.id
       where earlier.tenant_id = ${followupContracts.tenantId} and earlier.followup_id = ${followupContracts.followupId} and earlier.contract_id = ${followupContracts.contractId}
         -- Na dúvida o link pode estar com o paciente.
-        and (d.sent_at is not null or d.status = 'sending' or d.error_code in ('timeout', 'unconfirmed', 'error', 'interrupted'))
+        and (d.sent_at is not null or d.status = 'sending' or d.error_code in ${UNCONFIRMED_ERRORS})
     ) or (
       -- Pronto para assinar é ter o processo e o documento; o PDF antigo não tem documento, e \`greatest\` ignora o nulo.
       select min(greatest(sp.created_at, ad.created_at)) from followup_contracts version
@@ -108,11 +97,8 @@ const phoneOf = (tenantId: string, patient: typeof patients.$inferSelect) => pat
   : null;
 
 type Pending = Awaited<ReturnType<typeof pendingContracts>>[number];
-const codeHash = (phone: string) => hashToken(phone.slice(-4));
-/** A página ainda pede os dígitos do telefone de hoje? */
-const codeMatches = (contract: Pending, phone: string) => (contract.identity as { phoneLast4Hash?: unknown } | null)?.phoneLast4Hash === codeHash(phone);
 /** O telefone mudou e o código antigo já foi usado: trocar mexeria no que ficou registrado. */
-const stuck = (contract: Pending, phone: string) => contract.started && !codeMatches(contract, phone);
+const stuck = (contract: Pending, phone: string) => contract.started && !codeMatches(contract.identity, phone);
 
 /** Os acompanhamentos com contrato a enviar sozinho, um por mensagem. Sem telefone utilizável ficam de fora. */
 export async function listAutomaticContracts(tenantId: string) {
@@ -172,15 +158,8 @@ export async function claimContracts(tenantId: string, { followupId, contractId,
     if (!claimed.length || !recipient) return null;
     const links = [];
     for (const contract of claimed) {
-      if (!codeMatches(contract, phone)) {
-        // Nada foi feito com o código antigo: passa a valer o do número para onde o link vai. O registro não leva telefone.
-        await tx.update(signatureParticipants).set({ identitySnapshot: { ...(contract.identity as object), phoneLast4Hash: codeHash(phone) }, updatedAt: new Date() })
-          .where(and(eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.id, contract.participantId), eq(signatureParticipants.status, 'pending')));
-        await tx.insert(signatureEvents).values({
-          tenantId, participantId: contract.participantId, type: 'phone_updated',
-          metadata: { followupContractId: contract.id, channel: 'whatsapp', actor: { role: 'clinic' }, ...(actorUserId ? { userId: actorUserId } : {}) },
-        });
-      }
+      // O link vai para o número de hoje: o código pedido passa a ser o dele.
+      await alignPhoneCode(tx, { tenantId, participantId: contract.participantId, followupContractId: contract.id, phone, channel: 'whatsapp', userId: actorUserId });
       const token = randomBytes(32).toString('base64url');
       const tokenHash = hashToken(token);
       await tx.insert(signatureTokens).values({ tenantId, participantId: contract.participantId, tokenHash, expiresAt: new Date(Date.now() + LINK_MS) });
@@ -236,7 +215,7 @@ export async function sendContractByWhatsapp(tenantId: string, contractId: strin
       .where(and(eq(whatsappContractDeliveries.tenantId, tenantId), eq(whatsappContractDeliveries.followupContractId, contractId)));
     if (previous && Math.abs(Date.now() - previous.updatedAt.getTime()) < REPEAT_GUARD_MS) {
       if (previous.status === 'sent') return { status: 'sent' as const, sentAt: previous.sentAt! };
-      if (previous.status === 'failed' && DOUBT.includes(previous.errorCode ?? '')) throw unconfirmed();
+      if (previous.status === 'failed' && UNCONFIRMED_ERRORS.includes(previous.errorCode ?? '')) throw unconfirmed();
     }
     const phone = phoneOf(tenantId, pending.patient);
     if (!phone) throw failure('O paciente não tem um telefone que receba WhatsApp. Confira o cadastro.', 409, 'PATIENT_PHONE_MISSING');

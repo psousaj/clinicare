@@ -28,6 +28,6 @@ Criar o formulário ou uma versão confere essas extensões (seção existente, 
 
 ## Consequências
 
-- O editor troca a chave da pergunta quando o enunciado muda. Uma pergunta renomeada deixa de ser "a mesma", e os envios anteriores seguem com o alerta que tinham quando foram respondidos.
-- Na versão atual, trocar o tipo da pergunta ou renomear uma opção marcada faz a resposta antiga deixar de casar com o alerta.
+- Pergunta já salva mantém a chave quando o enunciado muda (só a nova tira a chave do enunciado): renomeada, continua sendo "a mesma".
+- Quando a resposta já não está entre as opções da versão atual (texto de opção corrigido, opção retirada, tipo trocado, escala encurtada), vale para ela o alerta da versão respondida: corrigir "Gravida" para "Grávida" nunca esconde um alerta. Desmarcar o alerta tira o sinal só de quem respondeu uma opção que continua.
 - A aplicação 2.4 ignora as extensões; os formulários continuam funcionando nela, mas o link público dela entregaria o `x-alert`.

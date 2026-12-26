@@ -238,7 +238,13 @@ export async function autoDeliveries(tenantId: string, appointments: Array<{ id:
   };
 }
 
-/** O último envio do link de cada contrato aplicado, como o cartão do acompanhamento o mostra. */
+/** Falhas em que a mensagem pode ter saído. `interrupted`: o processo caiu no meio do envio. */
+export const UNCONFIRMED_ERRORS = ['timeout', 'unconfirmed', 'error', 'interrupted'];
+
+/**
+ * O último envio do link de cada contrato aplicado, como o cartão do acompanhamento o mostra. `failed` é só a recusa
+ * certa; na dúvida é `unconfirmed`, para ninguém mandar de novo sem olhar o celular.
+ */
 export async function contractDeliveries(executor: Pick<Database, 'select'>, tenantId: string, contractIds: string[]) {
   const rows = contractIds.length
     ? await executor.select().from(whatsappContractDeliveries)
@@ -248,7 +254,8 @@ export async function contractDeliveries(executor: Pick<Database, 'select'>, ten
     const row = rows.find((candidate) => candidate.followupContractId === contractId);
     // Um envio em andamento só aparece se um anterior já saiu.
     if (!row || (row.status === 'sending' && !row.sentAt)) return null;
-    return { status: row.status === 'failed' ? 'failed' as const : 'sent' as const, sentAt: row.sentAt };
+    const status = row.status !== 'failed' ? 'sent' as const : UNCONFIRMED_ERRORS.includes(row.errorCode ?? '') ? 'unconfirmed' as const : 'failed' as const;
+    return { status, sentAt: row.sentAt };
   };
 }
 

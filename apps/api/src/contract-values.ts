@@ -17,7 +17,8 @@ export type ContractSource = {
     offerType: string; offerName: string; priceCents: number;
     eventDate: string | null; validUntil: Date | null; applicationDate: string | null;
   };
-  items: Array<{ procedureName: string; comboName?: string | null; sessionsTotal: number }>;
+  /** `cancelledAt`: item de evento que não será realizado. Continua na lista de nomes, mas não soma sessões. */
+  items: Array<{ procedureName: string; comboName?: string | null; sessionsTotal: number; cancelledAt?: Date | null }>;
   /** Só os não excluídos, na ordem em que entraram. */
   payments: Array<{ amountCents: number; method: string; installments: number }>;
   installments: Array<{ position: number; dueOn: string; amountCents: number }>;
@@ -80,6 +81,8 @@ function namesWithSessions(offerType: string, items: ContractSource['items']) {
   return [...lines].map(([key, parts]) => (key.startsWith('combo:') ? `${key.slice(6)}: ${parts.join(', ')}` : parts.join(', ')));
 }
 
+const performable = (items: ContractSource['items']) => items.filter((item) => !item.cancelledAt);
+
 const marked = (names: string[]) => names.map((name) => `☒ ${name}`);
 
 // Contrato de evento não tem valor fechado: o preço cresce a cada atendimento (valor realizado do evento).
@@ -113,8 +116,11 @@ export const CONTRACT_RESOLVERS: Record<string, Resolver> = {
   'profissional.uf': ({ professional }) => professional.registrationState,
   'contratacao.nome': ({ followup }) => followup.offerName,
   'contratacao.procedimentos': ({ followup, items }) => marked(contractedNames(followup.offerType, items)),
-  'contratacao.procedimentos_com_sessoes': ({ followup, items }) => marked(namesWithSessions(followup.offerType, items)),
-  'contratacao.total_de_sessoes': ({ items }) => (items.length ? String(items.reduce((total, item) => total + item.sessionsTotal, 0)) : null),
+  'contratacao.procedimentos_com_sessoes': ({ followup, items }) => marked(namesWithSessions(followup.offerType, performable(items))),
+  'contratacao.total_de_sessoes': ({ items }) => {
+    const kept = performable(items);
+    return kept.length ? String(kept.reduce((total, item) => total + item.sessionsTotal, 0)) : null;
+  },
   'contratacao.data_do_evento': ({ followup }) => civil(followup.eventDate),
   'contratacao.validade': ({ followup }) => (followup.validUntil ? civil(civilDateOf(followup.validUntil)) : null),
   'valores.total': (source) => { const price = fixedPrice(source); return price === null ? null : formatMoney(price); },

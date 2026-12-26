@@ -136,6 +136,24 @@ integration('alertas, seções e modelos de anamnese com PostgreSQL', () => {
     expect(await alertsOf(patientId)).toEqual([]);
   });
 
+  it('corrigir o texto de uma opção não esconde o alerta de quem respondeu o texto antigo', async () => {
+    const choice = (options: string[], when?: string[]) => ({ type: 'string', 'x-kind': 'choice', title: 'Condição', enum: options, ...(when ? { 'x-alert': { when, label: 'Atenção' } } : {}) });
+    const multi = (options: string[], when?: string[]) => ({ type: 'array', 'x-kind': 'multi', title: 'Usa', items: { type: 'string', enum: options }, ...(when ? { 'x-alert': { when, label: 'Remédio' } } : {}) });
+    const form = await model(schemaOf({ a: choice(['Gravida', 'Nenhuma'], ['Gravida']), b: multi(['Acido', 'Anticoagulante'], ['Acido', 'Anticoagulante']) }));
+    const patientId = await patient();
+    await answer(patientId, form, { a: 'Gravida', b: ['Acido', 'Anticoagulante'] });
+    const answers = async () => (await alertsOf(patientId)).map((alert) => [alert.field, alert.answer]);
+
+    expect((await publish(form.id, { schema: schemaOf({ a: choice(['Grávida', 'Nenhuma'], ['Grávida']), b: multi(['Ácido', 'Anticoagulante'], ['Ácido', 'Anticoagulante']) }) })).status).toBe(201);
+    expect(await answers()).toEqual([['a', 'Gravida'], ['b', 'Acido, Anticoagulante']]);
+
+    // Tirar o alerta de propósito vale para a opção que continua; a que mudou de texto segue com o do envio.
+    expect((await publish(form.id, { schema: schemaOf({ a: choice(['Grávida', 'Nenhuma']), b: multi(['Ácido', 'Anticoagulante']) }) })).status).toBe(201);
+    expect(await answers()).toEqual([['a', 'Gravida'], ['b', 'Acido']]);
+    expect((await publish(form.id, { schema: schemaOf({ a: choice(['Gravida', 'Nenhuma']), b: multi(['Acido', 'Anticoagulante']) }) })).status).toBe(201);
+    expect(await answers()).toEqual([]);
+  });
+
   it('considera o último envio de cada formulário, inclusive desativado', async () => {
     const first = await model(schemaOf({ a: boolean('A', 'A') }), 'Primeira');
     const second = await model(schemaOf({ b: boolean('B', 'B') }), 'Segunda');

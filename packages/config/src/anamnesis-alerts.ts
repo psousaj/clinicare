@@ -96,6 +96,12 @@ export function anamnesisAlerts(schema: unknown, answers: unknown): AnamnesisAle
   });
 }
 
+/** A resposta ainda é uma das que a pergunta oferece? Texto livre não oferece nenhuma. */
+export function anamnesisAnswerOffered(field: AnamnesisField, answer: unknown): boolean {
+  if (kindOf(field) === 'scale') return typeof answer === 'number' && answer >= (typeof field.minimum === 'number' ? field.minimum : 0) && answer <= (typeof field.maximum === 'number' ? field.maximum : 10);
+  return !!optionsOf(field)?.includes(answer);
+}
+
 /** O formulário sem as regras de alerta: é o que o link público entrega ao paciente. */
 export function withoutAnamnesisAlerts<T>(schema: T): T {
   if (!isRecord(schema) || !isRecord(schema.properties)) return schema;
@@ -147,6 +153,13 @@ function kindOf(field: AnamnesisField) {
   return Array.isArray(field.enum) ? 'choice' : 'other';
 }
 
+/** Os valores que se pode escolher em sim/não, escolha única e múltipla. */
+function optionsOf(field: AnamnesisField): unknown[] | null {
+  const items = field.items;
+  const options: unknown = kindOf(field) === 'boolean' ? [true, false] : field.enum ?? (isRecord(items) ? items.enum : undefined);
+  return Array.isArray(options) ? options : null;
+}
+
 function alertError(field: AnamnesisField, rule: unknown, name: string): string | null {
   if (!isRecord(rule)) return `O alerta da pergunta ${name} está em um formato inválido.`;
   if (rule.label !== undefined && (typeof rule.label !== 'string' || rule.label.length > ANAMNESIS_ALERT_LABEL_MAX)) return `O nome do alerta da pergunta ${name} aceita até ${ANAMNESIS_ALERT_LABEL_MAX} caracteres.`;
@@ -159,9 +172,8 @@ function alertError(field: AnamnesisField, rule: unknown, name: string): string 
   }
   if (!['boolean', 'choice', 'multi'].includes(kind)) return `A pergunta ${name} não aceita alerta. Use sim/não, escolha única, múltipla escolha ou escala.`;
   if (rule.min !== undefined || !Array.isArray(rule.when) || !rule.when.length) return `Marque ao menos uma resposta de alerta na pergunta ${name}.`;
-  const items = field.items;
-  const options: unknown = kind === 'boolean' ? [true, false] : field.enum ?? (isRecord(items) ? items.enum : undefined);
-  if (!Array.isArray(options) || rule.when.some((value) => !options.includes(value))) return `O alerta da pergunta ${name} usa uma resposta que não está entre as opções.`;
+  const options = optionsOf(field);
+  if (!options || rule.when.some((value) => !options.includes(value))) return `O alerta da pergunta ${name} usa uma resposta que não está entre as opções.`;
   if (new Set(rule.when).size !== rule.when.length) return `O alerta da pergunta ${name} tem respostas repetidas.`;
   return null;
 }

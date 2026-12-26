@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from 'bun:test';
+import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -278,6 +278,41 @@ integration('variáveis do contrato', () => {
 
     const refused = await run('Dia do Valor', ['{valores.total}'], '85966667777');
     expect((await json('GET', `/api/followups/${refused.followupId}`)).contracts[0].generationError).toStartWith('Falta o valor total. Contrato de evento não tem valor fechado');
+  }, 120_000);
+
+  it('o item que não será realizado não conta nas sessões, e a lista de procedimentos fica como era', async () => {
+    const contractId = await publishedContract('Contrato do mutirão', docx(['total=[{contratacao.total_de_sessoes}]', '{#contratacao.procedimentos_com_sessoes}{.}; {/contratacao.procedimentos_com_sessoes}', 'lista=[{#contratacao.procedimentos}{.}; {/contratacao.procedimentos}]']));
+    const [botox, peeling] = [await procedure('Botox do mutirão'), await procedure('Peeling do mutirão')];
+    const event = await json('POST', '/api/events', { name: 'Mutirão', eventDate: '2027-03-15', items: [{ kind: 'procedure', procedureId: botox, sessions: 2 }, { kind: 'procedure', procedureId: peeling, sessions: 3 }], contractIds: [contractId] });
+    const { id: patientId } = await json('POST', '/api/patients', { fullName: 'Paciente Mutirão', phone: '85922223333' });
+    const { followupId, appliedId } = await follow(patientId, 'event', event.id);
+    const item = (await json('GET', `/api/followups/${followupId}`)).items.find((one: any) => one.procedureName === 'Peeling do mutirão');
+    await json('POST', `/api/followups/${followupId}/items/${item.id}/cancel`, {}, 200);
+
+    const reprocessed = await json('POST', `/api/followup-contracts/${appliedId}/reprocess`, {}, 200);
+    const text = await pdfText(reprocessed.contracts.find((one: any) => one.status === 'ready').id);
+    expect(text).toContain('total=[2]');
+    expect(text).toContain('☒ Botox do mutirão (2 sessões);');
+    expect(text).not.toContain('Peeling do mutirão (3 sessões)');
+    expect(text).toContain('☒ Peeling do mutirão;');
+  }, 120_000);
+
+  it('depois de uma falha na conversão, a nova tentativa lê os pagamentos e as parcelas de agora', async () => {
+    const contractId = await publishedContract('Contrato de valores', docx(['pago=[{valores.valor_pago}] saldo=[{valores.saldo}]', 'forma=[{valores.forma_de_pagamento}]', 'parcelas=[{valores.parcelas}]']));
+    const planId = await plan('Plano Valores', contractId, 100_000);
+    const { id: patientId } = await json('POST', '/api/patients', { fullName: 'Paciente Valores', phone: '85911112222' });
+    const spawn = spyOn(Bun, 'spawn').mockImplementationOnce(() => { throw new Error('conversor fora do ar'); });
+    const { followupId, appliedId } = await follow(patientId, 'plan', planId);
+    spawn.mockRestore();
+    expect((await applied(appliedId)).status).toBe('failed');
+
+    await json('POST', '/api/payments', { followupId, amountCents: 20_000, method: 'pix' });
+    await json('PUT', `/api/followups/${followupId}/installments`, { expectedPriceCents: 100_000, installments: [{ dueOn: '2027-01-10', amountCents: 100_000 }] }, 200);
+    await json('POST', `/api/followup-contracts/${appliedId}/retry`, {}, 200);
+    const text = (await pdfText(appliedId)).replaceAll('\u00a0', ' ');
+    expect(text).toContain('pago=[R$ 200,00] saldo=[R$ 800,00]');
+    expect(text).toContain('forma=[Pix]');
+    expect(text).toContain('parcelas=[1ª parcela: R$ 1.000,00, vencimento em 10/01/2027]');
   }, 120_000);
 
   it('uma versão publicada antes das novas variáveis gera como gerava', async () => {

@@ -331,7 +331,7 @@ Mensagem que o sistema manda sozinho pelo WhatsApp conectado: a confirmação de
 _Avoid_: disparo em massa, lembrete automático, campanha
 
 **Envio do contrato**:
-Link de assinatura mandado ao paciente pelo WhatsApp conectado. Sozinho, se a clínica ligou (nasce desligado, e o que já esperava não vai): uma mensagem por acompanhamento, das 8h às 20h, uma vez por documento gerado; o regerado só vai se o anterior já tinha ido ou se o contrato ficou pronto depois de ligar. Pelo botão, um contrato por vez, quantas vezes a equipe pedir. Os links anteriores continuam valendo até a assinatura.
+Link de assinatura mandado ao paciente pelo WhatsApp conectado. Sozinho, se a clínica ligou (nasce desligado, e o que já esperava não vai): uma mensagem por acompanhamento, das 8h às 20h, uma vez por documento gerado; o regerado só vai se o anterior já tinha ido ou se o contrato ficou pronto depois de ligar. Pelo botão, um contrato por vez, quantas vezes a equipe pedir. Os links anteriores continuam valendo até a assinatura, a não ser quando o telefone corrigido muda os dígitos pedidos. Envio sem confirmação aparece como tal, e não como falha.
 _Avoid_: notificação, cobrança de assinatura
 
 **Status do agendamento**:
@@ -613,7 +613,7 @@ DTO construído exclusivamente para transformar uma versão de contrato em docum
 _Avoid_: entidade do paciente, contexto ORM, dados crus, procedimento escolhido arbitrariamente, seleção exclusiva por radio button
 
 **Snapshot de materialização**:
-Cópia imutável do contexto de materialização efetivamente usado para gerar o DOCX e o PDF de um contrato aplicado. O snapshot é persistido como uma unidade cifrada, pois pode conter CPF, RG, endereço, data de nascimento e registro profissional, guarda só as variáveis que o documento usa e só é revelado em operações autorizadas. Um contexto sem algum valor obrigatório não vira snapshot: depois de completar o dado, o retry usa os dados atuais, e um snapshot incompleto gravado antes disso é refeito. Depois que a geração começa com um snapshot válido, retries técnicos reutilizam exatamente esse snapshot, salvo quando o documento usa a data de hoje ou a idade e ainda não há documento: aí os dados são lidos de novo, para a data ser a da geração. Após R0, nenhuma reconstrução ou substituição é permitida. Alterações posteriores no paciente, procedimento, profissional ou clínica não modificam esse snapshot nem o documento já criado.
+Cópia imutável do contexto de materialização efetivamente usado para gerar o DOCX e o PDF de um contrato aplicado. O snapshot é persistido como uma unidade cifrada, pois pode conter CPF, RG, endereço, data de nascimento e registro profissional, guarda só as variáveis que o documento usa e só é revelado em operações autorizadas. Um contexto sem algum valor obrigatório não vira snapshot: depois de completar o dado, o retry usa os dados atuais, e um snapshot incompleto gravado antes disso é refeito. Depois que a geração começa com um snapshot válido, retries técnicos reutilizam exatamente esse snapshot, salvo quando ainda não há documento e ele usa algo que muda enquanto se espera (a data de hoje, a idade, o valor pago, o saldo, a forma de pagamento, as parcelas ou as sessões, das quais sai o item de evento que deixou de ser realizado): aí os dados são lidos de novo, para o documento sair com os da geração. Após R0, nenhuma reconstrução ou substituição é permitida. Alterações posteriores no paciente, procedimento, profissional ou clínica não modificam esse snapshot nem o documento já criado.
 _Avoid_: dados atuais, contexto dinâmico, JSON sensível em texto aberto
 
 **Materialização de contrato**:
@@ -637,7 +637,7 @@ Pessoa autorizada a confirmar um contrato aplicado em uma relação B2C entre pa
 _Avoid_: assinante obrigatório (quando se referir ao representante da clínica), empresa representada
 
 **Código de confirmação do convite**:
-Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo; o envio pelo WhatsApp os atualiza se o cadastro mudou antes de alguém os usar (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
+Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo; o envio pelo WhatsApp e o "Copiar link" os atualizam, e revogam os links anteriores, se o cadastro mudou antes de alguém os usar (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
 _Avoid_: senha, código secreto, autenticação multifator
 
 **Pendência de assinatura**:

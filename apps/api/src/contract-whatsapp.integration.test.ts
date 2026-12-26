@@ -444,8 +444,9 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     const [fresh] = tokensIn(fake.sent[1]!.body);
     expect(await verify(fresh!, followup.phone)).toBe(403);
     expect(await verify(fresh!, phone)).toBe(200);
-    // O link antigo não foi revogado, mas agora pede o número do cadastro.
-    expect(await verify(old!, phone)).toBe(200);
+    // O link antigo pode ter ido para o número errado: deixa de abrir.
+    expect(await verify(old!, phone)).toBe(404);
+    expect((await patientTokens(contractId)).filter((token) => !token.revokedAt)).toHaveLength(1);
     const events = await phoneEvents(contractId);
     expect(events).toHaveLength(1);
     // Exatamente estes campos: nada de telefone, nem de pedaço ou resumo dele.
@@ -507,6 +508,29 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     expect(await phoneEvents(signedId)).toEqual([]);
   }, 180_000);
 
+  it('copiar o link depois de corrigir o telefone segue a mesma regra do envio', async () => {
+    const followup = await follow(main);
+    const contractId = followup.rows[0]!.id;
+    const patient = await patientOf(contractId);
+    const copy = () => call(main.headers(), 'POST', `/api/signature-participants/${patient.id}/refresh`, {});
+    const phone = await changePhone(followup.patientId);
+    const copied = await copy();
+    expect(copied.status).toBe(200);
+    expect(await verify(copied.body.token, followup.phone)).toBe(403);
+    expect(await verify(copied.body.token, phone)).toBe(200);
+    const events = await phoneEvents(contractId);
+    expect(events).toHaveLength(1);
+    expect(events[0]!.metadata).toEqual({ followupContractId: contractId, channel: 'link', actor: { role: 'clinic' }, userId: expect.any(String) });
+
+    // Já abriram com o código: não troca nem revoga o que o paciente tem.
+    const identity = (await patientOf(contractId)).identitySnapshot;
+    await changePhone(followup.patientId);
+    expect(await copy()).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED', error: expect.stringContaining('Gere o documento de novo') } });
+    expect((await patientOf(contractId)).identitySnapshot).toEqual(identity);
+    expect((await patientTokens(contractId)).filter((token) => !token.revokedAt)).toHaveLength(1);
+    expect(await phoneEvents(contractId)).toHaveLength(1);
+  }, 120_000);
+
   it('o botão envia a qualquer hora, de novo quando pedido, sem revogar o link copiado à mão', async () => {
     const followup = await follow(main);
     const contractId = followup.rows[0]!.id;
@@ -550,15 +574,16 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     await age(contractId);
     await send(main, contractId);
     const [used] = tokensIn(fake.sent[0]!.body), [other] = tokensIn(fake.sent[1]!.body);
-    for (const token of [used!, other!]) await ok({}, 'POST', `/public/signatures/${token}/verify-phone`, { phoneLast4: followup.phone.slice(-4) });
+    await ok({}, 'POST', `/public/signatures/${used}/verify-phone`, { phoneLast4: followup.phone.slice(-4) });
     const read = await ok({}, 'GET', `/public/signatures/${used}`);
     const evidence = { documentId: read.document.id, baseRevisionId: read.document.revisionId, signaturePng: PNG, placement: { pageIndex: 0, x: 0.1, y: 0.2, width: 0.25, height: 0.12 }, idempotencyKey: randomUUID(), confirmed: true, acceptanceText: 'Li e aceito' };
     const preview = await app.request(`/public/signatures/${used}/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...evidence, previewOnly: true }) });
     expect(preview.status).toBe(200);
     await ok({}, 'POST', `/public/signatures/${used}/confirm`, { evidence: { ...evidence, previewHash: preview.headers.get('etag')!.replaceAll('"', '') } });
     expect((await patientTokens(contractId)).filter((token) => !token.revokedAt)).toEqual([]);
-    // Quem assinou continua lendo pelos dois.
-    for (const token of [used!, other!]) expect((await ok({}, 'GET', `/public/signatures/${token}`)).status).toBe('signed');
+    // Quem assinou continua lendo pelo link em que passou pelos dígitos. O outro é recusado sem pedi-los.
+    expect((await ok({}, 'GET', `/public/signatures/${used}`)).status).toBe('signed');
+    for (const path of ['', '/pdf', '/history']) expect((await call(null, 'GET', `/public/signatures/${other}${path}`)).status).toBe(404);
     expect((await send(main, contractId)).body.code).toBe('CONTRACT_NOT_PENDING');
   }, 120_000);
 
@@ -588,6 +613,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     const doubt = await send(main, second.rows[0]!.id);
     expect(doubt).toMatchObject({ status: 503, body: { code: 'WHATSAPP_UNAVAILABLE' } });
     expect(doubt.body.error).toContain('não confirmou o envio');
+    expect((await readOf(main, second.id))[0]!.whatsapp).toEqual({ status: 'unconfirmed', sentAt: null });
     // Na dúvida o link fica, e o clique repetido não manda outro.
     expect((await patientTokens(second.rows[0]!.id)).filter((token) => !token.revokedAt)).toHaveLength(2);
     fake.send = 'ok';
@@ -604,6 +630,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     await round();
     expect(fake.sent).toHaveLength(0);
     expect(await deliveriesOf(main.tenantId)).toMatchObject([{ status: 'failed', errorCode: 'interrupted' }]);
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'unconfirmed', sentAt: null });
   }, 120_000);
 
   it('responde cada impedimento do botão com o código dele', async () => {

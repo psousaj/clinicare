@@ -9,6 +9,7 @@ import { normalizeEvidence } from './signature-evidence';
 import { loadTrustedRootFiles, loadTrustedRootsFromEnv, revalidateEmbeddedSignatures, validateExternalReturn, type ExpectedSigner } from './external-validation';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObjectBytes, newObjectKey } from './storage';
 import { permissionError } from './permissions';
+import { alignPhoneCode } from './signature-phone';
 import { publicGenerationError } from './contract-materialization';
 
 const previewExpiry = () => new Date(Date.now() + 15 * 60_000);
@@ -101,9 +102,14 @@ async function professionalSnapshot(executor: any, actor: ClinicSignatureActor) 
 }
 
 /** Issues a one-time plaintext token. The database stores only its SHA-256 hash. */
-export async function issueSignatureToken(tenantId: string, participantId: string, { representative = false } = {}) {
+export async function issueSignatureToken(tenantId: string, participantId: string, { representative = false, userId }: { representative?: boolean; userId?: string } = {}) {
   const db = getDatabase();
   return db.transaction(async (tx) => {
+    // A mesma ordem da assinatura: o acompanhamento primeiro, para ninguém abrir o documento enquanto o código muda.
+    await tx.execute(sql`select f.id from followups f join followup_contracts c on c.tenant_id = f.tenant_id and c.followup_id = f.id
+      join signature_processes p on p.tenant_id = c.tenant_id and p.followup_contract_id = c.id
+      join signature_participants x on x.tenant_id = p.tenant_id and x.process_id = p.id
+      where x.tenant_id = ${tenantId} and x.id = ${participantId} for update of f`);
     await tx.execute(sql`select id from signature_participants where tenant_id = ${tenantId} and id = ${participantId} for update`);
     const participant = (await tx.select().from(signatureParticipants).where(and(eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.id, participantId))))[0];
     if (!participant) throw invalid('Participante não encontrado.', 404);
@@ -114,6 +120,14 @@ export async function issueSignatureToken(tenantId: string, participantId: strin
     if (!process || !contract || !followup) throw invalid('Contrato aplicado não encontrado.', 404);
     if (terminalFollowup(followup.status) || process.status !== 'pending') throw invalid('Este processo de assinatura já foi encerrado.', 409);
     if (participant.status === 'signed') return { participantId, alreadySigned: true };
+    if (participant.role === 'patient') {
+      const [patient] = await tx.select().from(patients).where(and(eq(patients.tenantId, tenantId), eq(patients.id, followup.patientId)));
+      // Sem telefone no cadastro não há com o que conferir: vale o código gravado.
+      if (patient?.phoneCiphertext) {
+        const phone = decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce!, keyVersion: patient.phoneKeyVersion! }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion!));
+        await alignPhoneCode(tx, { tenantId, participantId, followupContractId: contract.id, phone: phone.replace(/\D/g, ''), channel: 'link', userId });
+      }
+    }
     await tx.update(signatureTokens).set({ revokedAt: new Date() }).where(and(eq(signatureTokens.tenantId, tenantId), eq(signatureTokens.participantId, participantId), sql`${signatureTokens.revokedAt} is null`));
     const token = randomBytes(32).toString('base64url');
     const expiresAt = expiry();
@@ -200,8 +214,11 @@ async function lockedTokenReadContext(tx: any, rawToken: string) {
   // Revogação encerra o poder de assinatura, mas preserva entregáveis de quem
   // já assinou. Links rotacionados (refresh) ou cancelados com participante
   // pendente continuam inválidos para leitura pública; o painel cobre esses
-  // casos via sessão autenticada.
-  if (candidate.token.revokedAt && candidate.participant.status !== 'signed') {
+  // casos via sessão autenticada. Do paciente, só o link em que os dígitos
+  // foram conferidos: revogado, um outro não pode mais conferi-los, e pode ter
+  // ido para o número errado.
+  const unopened = candidate.participant.role === 'patient' && !candidate.token.phoneVerifiedAt;
+  if (candidate.token.revokedAt && (candidate.participant.status !== 'signed' || unopened)) {
     throw invalid('Link inválido, expirado ou revogado.', 404);
   }
   const tenantId = candidate.participant.tenantId;
@@ -283,7 +300,7 @@ export async function readSignatureToken(token: string) {
   });
 }
 
-export async function refreshSignatureToken(tenantId: string, participantId: string, options: { representative?: boolean } = {}) {
+export async function refreshSignatureToken(tenantId: string, participantId: string, options: { representative?: boolean; userId?: string } = {}) {
   if (!uuid.test(participantId)) throw invalid('Participante inválido.');
   return issueSignatureToken(tenantId, participantId, options);
 }
