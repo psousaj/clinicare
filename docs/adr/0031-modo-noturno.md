@@ -22,4 +22,3 @@ As cores do app estavam escritas à mão em centenas de lugares, em CSS e em cla
 - Cor nova exige escolher um token ou criar um par claro e escuro.
 - Tons quase iguais do tema claro foram unidos; a diferença não se nota a olho nu, salvo o âmbar dos avisos, um pouco menos saturado.
 - No claro, `muted-foreground` (3,3:1 sobre branco) e `subtle` (4,3:1) continuam abaixo de 4,5:1, como antes. Corrigir muda o tema claro e fica para uma decisão própria.
-- Os arquivos em `pending`, no teste, ainda têm cor fixa e ficam com trechos ilegíveis no escuro até serem convertidos.
