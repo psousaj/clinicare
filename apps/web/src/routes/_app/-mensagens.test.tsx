@@ -55,6 +55,13 @@ describe('Configurações > Mensagens', () => {
     expect(section.getByRole('figure')).toHaveTextContent('https://…/orcamento/exemplo');
   });
 
+  it('o contrato tem as próprias variáveis, com o link de assinar', async () => {
+    open();
+    const section = within(await editor('Contrato para assinar'));
+    expect(within(section.getByRole('group', { name: 'Inserir em Contrato para assinar' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['Primeiro nome do paciente', 'Nome da clínica', 'Link para assinar (obrigatório)']);
+    expect(section.getByRole('figure')).toHaveTextContent('https://…/assinatura/exemplo');
+  });
+
   it('avisa que falta a variável obrigatória antes de chamar a API', async () => {
     const { called } = open();
     const user = userEvent.setup();

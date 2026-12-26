@@ -1,7 +1,7 @@
-// Mensagens prontas e link `wa.me`. Módulo puro: roda no navegador e no Bun. Só a confirmação sai também sozinha (ADR 0028).
+// Mensagens prontas e link `wa.me`. Módulo puro: roda no navegador e no Bun. A confirmação (ADR 0028) e o contrato (ADR 0029) saem também sozinhos.
 import { BRAZIL_AREA_CODES } from './pix';
 
-export const MESSAGE_TEMPLATE_KINDS = ['confirmation', 'charge', 'return', 'recovery', 'quote'] as const;
+export const MESSAGE_TEMPLATE_KINDS = ['confirmation', 'charge', 'return', 'recovery', 'quote', 'contract'] as const;
 export type MessageTemplateKind = (typeof MESSAGE_TEMPLATE_KINDS)[number];
 export type MessageVariable = 'paciente' | 'clinica' | 'data' | 'hora' | 'link' | 'valor' | 'pix';
 
@@ -14,6 +14,7 @@ export const MESSAGE_TEMPLATE_VARIABLES: Readonly<Record<MessageTemplateKind, re
   return: ['paciente', 'clinica'],
   recovery: ['paciente', 'clinica', 'valor'],
   quote: ['paciente', 'clinica', 'valor', 'link'],
+  contract: ['paciente', 'clinica', 'link'],
 };
 
 /** Sem estas variáveis a mensagem personalizada perderia o que ela existe para entregar. */
@@ -23,6 +24,7 @@ export const MESSAGE_TEMPLATE_REQUIRED_VARIABLES: Readonly<Record<MessageTemplat
   return: [],
   recovery: [],
   quote: ['link'],
+  contract: ['link'],
 };
 
 export const DEFAULT_MESSAGE_TEMPLATES: Readonly<Record<MessageTemplateKind, string>> = {
@@ -57,7 +59,21 @@ export const DEFAULT_MESSAGE_TEMPLATES: Readonly<Record<MessageTemplateKind, str
     '{link}',
     'Qualquer dúvida, é só responder esta mensagem.',
   ].join('\n'),
+  contract: [
+    'Olá, {paciente}! Aqui é da {clinica}.',
+    'A documentação do seu atendimento está pronta para você ler e assinar. Toque no link:',
+    '{link}',
+    'Para abrir, informe os 4 últimos números do seu telefone.',
+    'Qualquer dúvida, é só responder esta mensagem.',
+  ].join('\n'),
 };
+
+/** O valor de `{link}` no contrato: o endereço, ou, quando são vários documentos, cada um com o seu título. */
+export function contractLinks(documents: ReadonlyArray<{ title: string; url: string }>): string {
+  return documents.length === 1
+    ? documents[0]!.url
+    : documents.map(({ title, url }) => `${title.replace(/\s+/g, ' ').trim()}:\n${url}`).join('\n\n');
+}
 
 export type MessageTemplateErrorCode =
   | 'MESSAGE_TEMPLATE_EMPTY'

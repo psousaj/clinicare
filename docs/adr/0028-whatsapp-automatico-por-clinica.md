@@ -3,6 +3,7 @@
 - **Status:** Aceito.
 - **Data:** 2026-12-26.
 - **Emenda:** substitui, para a confirmação de presença, o "envio só manual" do [ADR 0012](0012-pix-estatico-e-confirmacao-pelo-paciente.md). Cobrança, retorno e recuperação continuam manuais.
+- **Estendido:** o link de assinatura do contrato também pode sair pelo número conectado, com horário próprio e a mesma contagem de falhas ([ADR 0029](0029-contrato-pelo-whatsapp-da-clinica.md)).
 
 ## Contexto
 

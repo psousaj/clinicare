@@ -310,6 +310,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/followup-contracts/:id/generate': 'documents',
   'POST /api/followup-contracts/:id/retry': 'documents',
   'POST /api/followup-contracts/:id/reprocess': 'documents',
+  // Manda o link de assinatura pelo WhatsApp da clínica (ADR 0029). Exige também `whatsapp.automation`.
+  'POST /api/followup-contracts/:id/whatsapp': 'documents',
   'GET /api/applied-documents/:id': 'documents',
   'DELETE /api/applied-documents/:id': 'documents',
   'POST /api/applied-documents/cleanup': 'documents',

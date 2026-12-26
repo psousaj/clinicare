@@ -14,6 +14,9 @@ export function phoneProblem(phone: string | null | undefined): string | null {
 /** Número conectado, que vem só em dígitos com o código do país. Contas antigas do Brasil não têm o nono dígito. */
 export const connectedPhone = (digits: string) => /^55\d{10,11}$/.test(digits) ? formatPhone(digits.slice(2)) : `+${digits}`;
 
+/** Onde fica cada texto em Configurações > Mensagens. */
+export const messageAnchor = (kind: MessageTemplateKind) => `mensagem-${kind}`;
+
 /** Como as mensagens chamam a pessoa. */
 export const firstName = (fullName: string) => fullName.trim().split(/\s+/)[0] ?? '';
 /** Valor para dentro da mensagem, com espaço comum no lugar do inseparável. */

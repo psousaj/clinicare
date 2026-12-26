@@ -1,0 +1,739 @@
+import { afterAll, beforeAll, beforeEach, expect, it, spyOn } from 'bun:test';
+import { createHash, randomUUID } from 'node:crypto';
+import { and, eq, inArray } from 'drizzle-orm';
+import PizZip from 'pizzip';
+import {
+  appliedDocuments, authUsers, clinicAuditLog, clinicEntitlements, clinicWhatsapp, closeDatabase, contracts, contractVersions, documentCleanupJobs, followupContracts,
+  followupItems, followups, followupSnapshots, getDatabase, migrateDatabase, patients, platformAdmins, planVersionContracts, planVersionItems, planVersions, plans, procedures,
+  procedureVersions, professionals, signatureEvents, signatureEvidence, signatureOperations, signatureParticipants, signaturePreviewCandidates, signatureProcesses,
+  signatureRevisions, signatureTokens, tenants, whatsappContractDeliveries,
+} from '@clinicare/db';
+import { app } from './app';
+import { deleteAppliedDocument } from './clinical';
+import {
+  addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic,
+} from './integration-support';
+import { logger } from './logger';
+import { CONNECT_SETTLE, onContractsReady } from './whatsapp';
+import { createWhatsappSender } from './whatsapp-round';
+import { WUZAPI_TIMEOUTS } from './wuzapi';
+import { ADMIN_TOKEN, fake, handleWuzapi } from './wuzapi-fake';
+
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const LINK = /\/assinatura\/([A-Za-z0-9_-]{43})/g;
+const sha256 = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
+const at = (date: string, time: string) => new Date(`${date}T${time}:00-03:00`);
+// 2031-05-07 é uma quarta; 11, domingo.
+const WEDNESDAY = at('2031-05-07', '10:00');
+
+function docx(text: string) {
+  const zip = new PizZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p></w:body></w:document>`);
+  return zip.generate({ type: 'uint8array' });
+}
+
+type Clinic = IntegrationClinic & { single: string; double: string };
+
+const tenantIds: string[] = [];
+const logged: unknown[][] = [];
+const previous = { ...process.env };
+const previousSettle = { ...CONNECT_SETTLE };
+const previousTimeouts = { ...WUZAPI_TIMEOUTS };
+let server: ReturnType<typeof Bun.serve>;
+let main: Clinic;
+let platformAdminId: string;
+
+const revoke = (tenantId: string, featureId: string) => getDatabase().insert(clinicEntitlements)
+  .values({ tenantId, featureId, mode: 'revoke', reason: 'teste', createdByAdminId: platformAdminId });
+
+async function call(headers: Record<string, string> | null, method: string, path: string, body?: unknown) {
+  const response = await app.request(path, {
+    method, headers: { 'content-type': 'application/json', ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await response.text();
+  return { status: response.status, body: text.startsWith('{') || text.startsWith('[') ? JSON.parse(text) : null, cache: response.headers.get('cache-control') };
+}
+const ok = async (headers: Record<string, string>, method: string, path: string, body?: unknown) => {
+  const result = await call(headers, method, path, body);
+  expect([200, 201]).toContain(result.status);
+  return result.body;
+};
+
+async function publishedContract(headers: Record<string, string>, title: string, text = `${title}: {patient.name}`) {
+  const { id } = await ok(headers, 'POST', '/api/contracts', { title, kind: 'standard' });
+  await publish(headers, id, text);
+  return id as string;
+}
+
+async function publish(headers: Record<string, string>, contractId: string, text: string) {
+  const bytes = docx(text);
+  const intent = await ok(headers, 'POST', `/api/contracts/${contractId}/draft/presign`, {});
+  expect((await fetch(intent.uploadUrl, { method: 'PUT', headers: { 'content-type': DOCX }, body: bytes })).ok).toBe(true);
+  await ok(headers, 'PUT', `/api/contracts/${contractId}/draft`, { objectKey: intent.objectKey, contentType: DOCX, contentHash: sha256(bytes), size: bytes.byteLength });
+  await ok(headers, 'POST', `/api/contracts/${contractId}/publish`, {});
+}
+
+/** Clínica Pro com o WhatsApp conectado e dois planos: um de um contrato e outro de dois. */
+async function clinic(label: string): Promise<Clinic> {
+  const admin = await provisionIntegrationClinic(app, `contract-whatsapp-${label}`);
+  tenantIds.push(admin.tenantId);
+  await grantIntegrationPlan(admin.tenantId, 'pro');
+  const headers = admin.headers();
+  const [user] = await getDatabase().select({ id: authUsers.id }).from(authUsers).where(eq(authUsers.email, admin.email));
+  await getDatabase().insert(professionals).values({ tenantId: admin.tenantId, userId: user!.id, registrationType: 'CRM', registrationNumber: '123456', active: true });
+  const service = await publishedContract(headers, 'Contrato de prestação');
+  const image = await publishedContract(headers, 'Termo de imagem');
+  const { id: procedureId } = await ok(headers, 'POST', '/api/procedures', { name: 'Procedimento sigiloso', durationMinutes: 30, priceCents: 1000 });
+  const plan = async (name: string, contractIds: string[]) => (await ok(headers, 'POST', '/api/plans', { name, priceCents: 1000, items: [{ offerType: 'procedure', offerId: procedureId, sessions: 1 }], contractIds })).id as string;
+  return { ...admin, single: await plan('Um contrato', [service]), double: await plan('Dois contratos', [service, image]) };
+}
+
+async function connect(admin: IntegrationClinic) {
+  await ok(admin.headers(), 'POST', '/api/whatsapp/connect');
+  fake.of(admin.tenantId).loggedIn = true;
+  expect((await ok(admin.headers(), 'GET', '/api/whatsapp')).state).toBe('connected');
+}
+const auto = (admin: IntegrationClinic, autoContract: boolean) => ok(admin.headers(), 'PATCH', '/api/whatsapp', { autoContract });
+
+const rowsOf = (followupId: string) => getDatabase().select().from(followupContracts).where(eq(followupContracts.followupId, followupId));
+const liveRows = async (followupId: string) => (await rowsOf(followupId)).filter((row) => row.status !== 'cancelled').sort((a, b) => a.titleSnapshot.localeCompare(b.titleSnapshot));
+
+/** Espera a geração em segundo plano terminar. */
+async function generated(followupId: string) {
+  for (let attempt = 0; attempt < 900; attempt++) {
+    const rows = await liveRows(followupId);
+    const processes = rows.length ? await getDatabase().select().from(signatureProcesses).where(inArray(signatureProcesses.followupContractId, rows.map((row) => row.id))) : [];
+    if (rows.every((row) => row.status === 'ready') && processes.length === rows.length) return rows;
+    expect(rows.map((row) => row.status)).not.toContain('failed');
+    await Bun.sleep(100);
+  }
+  throw new Error('A geração não terminou.');
+}
+
+async function newPatient(admin: IntegrationClinic, phone = `8598${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`) {
+  const { id } = await ok(admin.headers(), 'POST', '/api/patients', { fullName: '  Marieta Vasconcelos Prado', phone });
+  return { id: id as string, phone };
+}
+
+/** Acompanhamento novo de um paciente novo, já com os documentos gerados. */
+async function follow(admin: Clinic, planId = admin.single) {
+  const patient = await newPatient(admin);
+  const { id } = await ok(admin.headers(), 'POST', '/api/followups', { patientId: patient.id, offerType: 'plan', offerId: planId });
+  return { id: id as string, patientId: patient.id, phone: patient.phone, rows: await generated(id) };
+}
+
+async function round(now = WEDNESDAY, extra: Parameters<typeof createWhatsappSender>[0] = {}) {
+  const sender = createWhatsappSender({ now: () => now, gapMs: () => 0, sleep: async () => {}, ...extra });
+  await (await sender.tick()).done;
+}
+
+const deliveriesOf = (tenantId: string) => getDatabase().select().from(whatsappContractDeliveries).where(eq(whatsappContractDeliveries.tenantId, tenantId));
+const deliveryOf = async (contractId: string) => (await getDatabase().select().from(whatsappContractDeliveries).where(eq(whatsappContractDeliveries.followupContractId, contractId)))[0];
+const readOf = async (admin: IntegrationClinic, followupId: string) => (await ok(admin.headers(), 'GET', `/api/followups/${followupId}`)).contracts as Array<{ id: string; whatsapp: { status: string; sentAt: string | null } | null }>;
+const tokensIn = (body: string) => [...body.matchAll(LINK)].map((match) => match[1]!);
+/** A página do paciente ainda abre com o link? */
+const opens = async (token: string) => (await call(null, 'GET', `/public/signatures/${token}`)).status === 200;
+const send = (admin: IntegrationClinic, contractId: string, headers = admin.headers()) => call(headers, 'POST', `/api/followup-contracts/${contractId}/whatsapp`);
+/** Passa o intervalo que junta cliques repetidos. */
+const age = (contractId: string) => getDatabase().update(whatsappContractDeliveries).set({ updatedAt: new Date(Date.now() - 60_000) }).where(eq(whatsappContractDeliveries.followupContractId, contractId));
+const participantsOf = async (contractId: string) => {
+  const [process] = await getDatabase().select().from(signatureProcesses).where(eq(signatureProcesses.followupContractId, contractId));
+  return getDatabase().select().from(signatureParticipants).where(eq(signatureParticipants.processId, process!.id));
+};
+const patientTokens = async (contractId: string) => {
+  const patient = (await participantsOf(contractId)).find((person) => person.role === 'patient')!;
+  return getDatabase().select().from(signatureTokens).where(eq(signatureTokens.participantId, patient.id));
+};
+
+integration('contrato pelo WhatsApp com PostgreSQL', () => {
+  beforeAll(async () => {
+    assertSafeIntegrationDatabase();
+    process.env.CLINIC_TIME_ZONE = 'America/Sao_Paulo';
+    server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: handleWuzapi });
+    process.env.WHATSAPP_API_URL = `http://127.0.0.1:${server.port}`;
+    process.env.WHATSAPP_ADMIN_TOKEN = ADMIN_TOKEN;
+    Object.assign(CONNECT_SETTLE, { attempts: 2, delayMs: 1 });
+    for (const level of ['info', 'warn', 'error'] as const) {
+      spyOn(logger, level).mockImplementation(((...args: unknown[]) => { logged.push(args); return logger; }) as never);
+    }
+    await migrateDatabase();
+    platformAdminId = (await getDatabase().insert(platformAdmins).values({ name: 'Operação', email: `contract-whatsapp-${randomUUID()}@example.com`, passwordHash: 'sem-login' }).returning({ id: platformAdmins.id }))[0]!.id;
+    main = await clinic('main');
+  }, 120_000);
+
+  beforeEach(async () => {
+    fake.reset();
+    onContractsReady(undefined);
+    Object.assign(WUZAPI_TIMEOUTS, previousTimeouts);
+    process.env.WHATSAPP_API_URL = `http://127.0.0.1:${server.port}`;
+    // Cada teste começa com a conexão nova e o envio automático desligado.
+    await getDatabase().delete(clinicWhatsapp).where(inArray(clinicWhatsapp.tenantId, tenantIds));
+    await getDatabase().delete(whatsappContractDeliveries).where(inArray(whatsappContractDeliveries.tenantId, tenantIds));
+    await connect(main);
+  });
+
+  afterAll(async () => {
+    onContractsReady(undefined);
+    for (const key of ['CLINIC_TIME_ZONE', 'WHATSAPP_API_URL', 'WHATSAPP_ADMIN_TOKEN'] as const) {
+      if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key];
+    }
+    Object.assign(CONNECT_SETTLE, previousSettle);
+    Object.assign(WUZAPI_TIMEOUTS, previousTimeouts);
+    await server.stop(true);
+    const db = getDatabase();
+    for (const tenantId of tenantIds) {
+      for (const table of [signaturePreviewCandidates, signatureEvidence, signatureEvents, signatureRevisions, signatureOperations]) await db.delete(table).where(eq((table as any).tenantId, tenantId));
+      for (const doc of await db.select({ id: appliedDocuments.id }).from(appliedDocuments).where(eq(appliedDocuments.tenantId, tenantId))) await deleteAppliedDocument(tenantId, doc.id).catch(() => null);
+      for (const table of [documentCleanupJobs, signatureTokens, signatureParticipants, signatureProcesses, followupContracts, planVersionContracts, planVersionItems, followupSnapshots, followupItems, followups, planVersions, plans, professionals, contractVersions, contracts, procedureVersions, procedures, patients]) {
+        await db.delete(table).where(eq((table as any).tenantId, tenantId)).catch(() => null);
+      }
+    }
+    await cleanupIntegrationClinics(tenantIds).catch(() => null);
+    await db.delete(platformAdmins).where(eq(platformAdmins.id, platformAdminId));
+    await closeDatabase();
+  }, 120_000);
+
+  it('nasce desligado: nada é enviado, e ligar e desligar ficam na auditoria sem segredo', async () => {
+    expect((await ok(main.headers(), 'GET', '/api/whatsapp')).autoContract).toBe(false);
+    const followup = await follow(main);
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    expect(fake.checks).toHaveLength(0);
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toBeNull();
+
+    for (const body of [{}, { autoContract: 'sim' }]) expect((await call(main.headers(), 'PATCH', '/api/whatsapp', body)).status).toBe(400);
+    expect(await auto(main, true)).toMatchObject({ autoContract: true, autoConfirm: true });
+    expect(await ok(main.headers(), 'PATCH', '/api/whatsapp', { autoConfirm: false, autoContract: false })).toMatchObject({ autoContract: false, autoConfirm: false });
+    const audit = await getDatabase().select().from(clinicAuditLog).where(and(eq(clinicAuditLog.tenantId, main.tenantId), eq(clinicAuditLog.action, 'clinic.whatsapp.update')));
+    expect(audit.map((entry) => entry.detail)).toContainEqual({ autoContract: true });
+    expect(audit.map((entry) => entry.detail)).toContainEqual({ autoConfirm: false, autoContract: false });
+    expect(JSON.stringify(audit)).not.toContain(fake.of(main.tenantId).token);
+  }, 120_000);
+
+  it('não envia o que já esperava assinatura antes de ligar, nem o que ficou pronto com o envio desligado', async () => {
+    const before = await follow(main);
+    await auto(main, true);
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    await auto(main, false);
+    const whileOff = await follow(main);
+    await auto(main, true);
+    // Ligar de novo o que já está ligado não muda a hora.
+    const [{ autoContractSince }] = (await getDatabase().select().from(clinicWhatsapp).where(eq(clinicWhatsapp.tenantId, main.tenantId))) as unknown as [{ autoContractSince: Date }];
+    await auto(main, true);
+    const [row] = await getDatabase().select().from(clinicWhatsapp).where(eq(clinicWhatsapp.tenantId, main.tenantId));
+    expect(row!.autoContractSince).toEqual(autoContractSince);
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    expect(await deliveriesOf(main.tenantId)).toEqual([]);
+    for (const followup of [before, whileOff]) expect(await patientTokens(followup.rows[0]!.id)).toHaveLength(1);
+  }, 120_000);
+
+  it('manda uma mensagem só, com os links de todos os contratos e os títulos, uma vez', async () => {
+    await auto(main, true);
+    logged.length = 0;
+    const followup = await follow(main, main.double);
+    const before = await Promise.all(followup.rows.map((row) => patientTokens(row.id)));
+
+    // Dois processos ao mesmo tempo e uma rodada depois: um envio só.
+    await Promise.all([round(), round()]);
+    await round();
+    expect(fake.sent).toHaveLength(1);
+    const [message] = fake.sent;
+    expect(message!.phone).toBe(`55${followup.phone}@s.whatsapp.net`);
+    const [tenant] = await getDatabase().select().from(tenants).where(eq(tenants.id, main.tenantId));
+    expect(message!.body).toStartWith(`Olá, Marieta! Aqui é da ${tenant!.name}.\n`);
+    expect(message!.body).toContain('ler e assinar');
+    expect(message!.body).toMatch(/Contrato de prestação:\nhttp\S+\/assinatura\/\S+\n\nTermo de imagem:\nhttp\S+\/assinatura\/\S+\n/);
+    const tokens = tokensIn(message!.body);
+    expect(tokens).toHaveLength(2);
+    for (const token of tokens) expect(await opens(token)).toBe(true);
+    // Os links que já existiam continuam valendo.
+    for (const [index, row] of followup.rows.entries()) {
+      const now = await patientTokens(row.id);
+      expect(now).toHaveLength(2);
+      expect(now.find((token) => token.id === before[index]![0]!.id)!.revokedAt).toBeNull();
+    }
+    expect((await deliveriesOf(main.tenantId)).map((row) => [row.status, row.errorCode, row.sentAt !== null])).toEqual([['sent', null, true], ['sent', null, true]]);
+    for (const contract of await readOf(main, followup.id)) expect(contract.whatsapp).toEqual({ status: 'sent', sentAt: WEDNESDAY.toISOString() });
+    const logs = JSON.stringify(logged);
+    for (const secret of [fake.of(main.tenantId).token, ...tokens, followup.phone, 'Marieta', 'Termo de imagem']) expect(logs).not.toContain(secret);
+    expect(JSON.stringify(await deliveriesOf(main.tenantId))).not.toContain(followup.phone);
+  }, 120_000);
+
+  it('usa o texto que a clínica escreveu, com o link obrigatório', async () => {
+    const templates = (await ok(main.headers(), 'GET', '/api/message-templates')).templates;
+    expect(templates.find((entry: any) => entry.kind === 'contract')).toMatchObject({ custom: false, variables: ['paciente', 'clinica', 'link'], requiredVariables: ['link'] });
+    expect((await call(main.headers(), 'PUT', '/api/message-templates/contract', { body: 'Sem o endereço' })).body.code).toBe('MESSAGE_TEMPLATE_VARIABLE_REQUIRED');
+    await ok(main.headers(), 'PUT', '/api/message-templates/contract', { body: 'Oi {paciente}, assine: {link}' });
+    await auto(main, true);
+    await follow(main);
+    await round();
+    expect(fake.sent[0]!.body).toMatch(/^Oi Marieta, assine: http\S+\/assinatura\/[A-Za-z0-9_-]{43}$/);
+    await ok(main.headers(), 'DELETE', '/api/message-templates/contract');
+  }, 120_000);
+
+  it('envia das 8h às 20h, todos os dias', async () => {
+    await auto(main, true);
+    await follow(main);
+    for (const now of [at('2031-05-07', '07:59'), at('2031-05-07', '20:00'), at('2031-05-11', '23:00')]) await round(now);
+    expect(fake.sent).toHaveLength(0);
+    // Domingo, na abertura.
+    await round(at('2031-05-11', '08:00'));
+    expect(fake.sent).toHaveLength(1);
+    await follow(main);
+    await round(at('2031-05-07', '19:59'));
+    expect(fake.sent).toHaveLength(2);
+  }, 120_000);
+
+  it('envia logo que o documento fica pronto, e a geração não depende do WhatsApp', async () => {
+    await auto(main, true);
+    const sender = createWhatsappSender({ now: () => WEDNESDAY, gapMs: () => 0, sleep: async () => {} });
+    const ticks: Array<Promise<unknown>> = [];
+    onContractsReady((tenantId) => { ticks.push(sender.tick(tenantId).then((result) => result.done)); });
+    await follow(main);
+    await Promise.all(ticks);
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(fake.sent).toHaveLength(1);
+
+    // WuzAPI fora do ar: os documentos saem do mesmo jeito e o envio fica para depois.
+    fake.down = true;
+    const offline = await follow(main);
+    await Promise.all(ticks);
+    expect(offline.rows.map((row) => row.status)).toEqual(['ready']);
+    expect((await readOf(main, offline.id))[0]!.whatsapp).toBeNull();
+    fake.down = false;
+    await round();
+    expect(fake.sent).toHaveLength(2);
+  }, 120_000);
+
+  it('o contrato regerado vai de novo uma vez, e o link antigo morre', async () => {
+    await auto(main, true);
+    const followup = await follow(main);
+    await round();
+    const [old] = tokensIn(fake.sent[0]!.body);
+    await ok(main.headers(), 'POST', `/api/followup-contracts/${followup.rows[0]!.id}/reprocess`, {});
+    const rows = await generated(followup.id);
+    expect(rows[0]!.id).not.toBe(followup.rows[0]!.id);
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toBeNull();
+    await round();
+    await round();
+    expect(fake.sent).toHaveLength(2);
+    const [fresh] = tokensIn(fake.sent[1]!.body);
+    expect((await call(null, 'POST', `/public/signatures/${old}/verify-phone`, { phoneLast4: followup.phone.slice(-4) })).status).toBe(409);
+    expect((await call(null, 'POST', `/public/signatures/${fresh}/verify-phone`, { phoneLast4: followup.phone.slice(-4) })).status).toBe(200);
+  }, 120_000);
+
+  it('não envia o que foi assinado, cancelado, arquivado ou encerrado enquanto esperava', async () => {
+    await auto(main, true);
+    const signed = await follow(main);
+    const cancelled = await follow(main);
+    const closed = await follow(main);
+    const archived = await follow(main);
+    const patient = (await participantsOf(signed.rows[0]!.id)).find((person) => person.role === 'patient')!;
+    await getDatabase().update(signatureParticipants).set({ status: 'signed', signedAt: new Date() }).where(eq(signatureParticipants.id, patient.id));
+    await getDatabase().update(followupContracts).set({ patientSignedAt: new Date() }).where(eq(followupContracts.id, signed.rows[0]!.id));
+    await ok(main.headers(), 'POST', `/api/followups/${cancelled.id}/cancel`, { reason: 'Desistiu' });
+    await getDatabase().update(followups).set({ status: 'completed', completedAt: new Date() }).where(eq(followups.id, closed.id));
+    await getDatabase().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, archived.patientId));
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    expect(await deliveriesOf(main.tenantId)).toEqual([]);
+    for (const followup of [signed, closed, archived]) {
+      expect((await send(main, followup.rows[0]!.id)).body.code).toBe('CONTRACT_NOT_PENDING');
+    }
+    expect((await send(main, cancelled.rows[0]!.id)).body.code).toBe('CONTRACT_NOT_PENDING');
+
+    // Cancelado entre a consulta do número e o envio: nada sai e nenhum link é criado.
+    const late = await follow(main);
+    fake.beforeCheck = () => ok(main.headers(), 'POST', `/api/followups/${late.id}/cancel`, { reason: 'Desistiu' });
+    await round();
+    expect(fake.checks).toHaveLength(1);
+    expect(fake.sent).toHaveLength(0);
+    expect(await patientTokens(late.rows[0]!.id)).toHaveLength(1);
+  }, 120_000);
+
+  it('publicar versão nova manda de novo só o que já tinha ido ou o que ficou pronto depois de ligar', async () => {
+    const own = await clinic('republish');
+    await connect(own);
+    const [service] = (await getDatabase().select({ id: contracts.id }).from(contracts).where(and(eq(contracts.tenantId, own.tenantId), eq(contracts.title, 'Contrato de prestação'))));
+    let version = 1;
+    const republish = async (followupIds: string[]) => {
+      const before = await Promise.all(followupIds.map(async (id) => (await liveRows(id))[0]!.id));
+      await publish(own.headers(), service!.id, `Versão ${++version}: {patient.name}`);
+      return Promise.all(followupIds.map(async (id, index) => {
+        const rows = await generated(id);
+        expect(rows[0]!.id).not.toBe(before[index]);
+        return rows[0]!.id;
+      }));
+    };
+    const sentTo = () => fake.sent.map((message) => message.phone.slice(2, 13)).sort();
+
+    // Esperando desde antes de ligar: um nunca enviado, outro enviado pelo botão.
+    const waiting = await follow(own), byButton = await follow(own);
+    expect((await send(own, byButton.rows[0]!.id)).status).toBe(200);
+    await auto(own, true);
+    const later = await follow(own);
+    await round();
+    expect(sentTo()).toEqual([byButton.phone, later.phone].sort());
+
+    fake.sent = [];
+    const all = [waiting.id, byButton.id, later.id];
+    await republish(all);
+    await round();
+    await round();
+    expect(sentTo()).toEqual([byButton.phone, later.phone].sort());
+
+    // Desligar e ligar conta da última vez: o que nunca foi e já estava pronto continua sem ir, mesmo regerado.
+    await auto(own, false);
+    const whileOff = await follow(own);
+    await auto(own, true);
+    fake.sent = [];
+    await republish([...all, whileOff.id]);
+    await round();
+    expect(sentTo()).toEqual([byButton.phone, later.phone].sort());
+    // Regerar de novo antes de o link novo sair não perde a conta de que o primeiro já tinha ido.
+    fake.sent = [];
+    await republish([...all, whileOff.id]);
+    await republish([...all, whileOff.id]);
+    await round();
+    expect(sentTo()).toEqual([byButton.phone, later.phone].sort());
+  }, 180_000);
+
+  it('um envio sem confirmação conta como enviado para o documento regerado, e uma recusa não', async () => {
+    const doubtful = await follow(main), refused = await follow(main);
+    fake.send = 'maybe';
+    expect((await send(main, doubtful.rows[0]!.id)).status).toBe(503);
+    fake.send = 'refused';
+    expect((await send(main, refused.rows[0]!.id)).status).toBe(503);
+    fake.send = 'ok';
+    await auto(main, true);
+    for (const followup of [doubtful, refused]) {
+      await ok(main.headers(), 'POST', `/api/followup-contracts/${followup.rows[0]!.id}/reprocess`, {});
+      await generated(followup.id);
+    }
+    fake.sent = [];
+    await round();
+    expect(fake.sent.map((message) => message.phone)).toEqual([`55${doubtful.phone}@s.whatsapp.net`]);
+  }, 120_000);
+
+  const changePhone = async (patientId: string) => {
+    const phone = `8599${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
+    await ok(main.headers(), 'PUT', `/api/patients/${patientId}`, { fullName: 'Marieta Vasconcelos Prado', phone });
+    return phone;
+  };
+  const verify = async (token: string, phone: string) => (await call(null, 'POST', `/public/signatures/${token}/verify-phone`, { phoneLast4: phone.slice(-4) })).status;
+  const patientOf = async (contractId: string) => (await participantsOf(contractId)).find((person) => person.role === 'patient')!;
+  const phoneEvents = async (contractId: string) => getDatabase().select().from(signatureEvents)
+    .where(and(eq(signatureEvents.participantId, (await patientOf(contractId)).id), eq(signatureEvents.type, 'phone_updated')));
+
+  it('telefone corrigido antes de abrirem: o envio passa a pedir os dígitos novos e registra', async () => {
+    const followup = await follow(main);
+    const contractId = followup.rows[0]!.id;
+    await send(main, contractId);
+    const [old] = tokensIn(fake.sent[0]!.body);
+    const phone = await changePhone(followup.patientId);
+    // Antes do envio nada muda.
+    expect(await verify(old!, phone)).toBe(403);
+    await age(contractId);
+    expect((await send(main, contractId)).status).toBe(200);
+    expect(fake.sent[1]!.phone).toBe(`55${phone}@s.whatsapp.net`);
+    const [fresh] = tokensIn(fake.sent[1]!.body);
+    expect(await verify(fresh!, followup.phone)).toBe(403);
+    expect(await verify(fresh!, phone)).toBe(200);
+    // O link antigo não foi revogado, mas agora pede o número do cadastro.
+    expect(await verify(old!, phone)).toBe(200);
+    const events = await phoneEvents(contractId);
+    expect(events).toHaveLength(1);
+    // Exatamente estes campos: nada de telefone, nem de pedaço ou resumo dele.
+    expect(events[0]!.metadata).toEqual({ followupContractId: contractId, channel: 'whatsapp', actor: { role: 'clinic' }, userId: expect.any(String) });
+    const history = await ok(main.headers(), 'GET', `/api/signature-history?followupContractId=${contractId}`);
+    expect(history.events.map((event: any) => event.label)).toContain('Telefone de confirmação atualizado');
+
+    // Pelo envio automático vale o mesmo.
+    await auto(main, true);
+    const automatic = await follow(main);
+    const corrected = await changePhone(automatic.patientId);
+    fake.sent = [];
+    await round();
+    expect(fake.sent[0]!.phone).toBe(`55${corrected}@s.whatsapp.net`);
+    expect(await verify(tokensIn(fake.sent[0]!.body)[0]!, corrected)).toBe(200);
+    expect(await phoneEvents(automatic.rows[0]!.id)).toHaveLength(1);
+  }, 120_000);
+
+  it('telefone corrigido depois de abrirem ou assinarem: não mexe no registro nem envia', async () => {
+    const opened = await follow(main);
+    const contractId = opened.rows[0]!.id;
+    await send(main, contractId);
+    expect(await verify(tokensIn(fake.sent[0]!.body)[0]!, opened.phone)).toBe(200);
+    const identity = (await patientOf(contractId)).identitySnapshot;
+    await changePhone(opened.patientId);
+    await age(contractId);
+    fake.sent = [];
+    fake.checks = [];
+    expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED' } });
+    await auto(main, true);
+    const automatic = await follow(main);
+    const { token } = await ok(main.headers(), 'POST', `/api/signature-participants/${(await patientOf(automatic.rows[0]!.id)).id}/refresh`, {});
+    expect(await verify(token, automatic.phone)).toBe(200);
+    await changePhone(automatic.patientId);
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    expect(fake.checks).toHaveLength(0);
+    expect(await deliveryOf(automatic.rows[0]!.id)).toBeUndefined();
+    expect((await patientOf(contractId)).identitySnapshot).toEqual(identity);
+    expect(await phoneEvents(contractId)).toEqual([]);
+
+    // Gerar o documento de novo é a saída.
+    await ok(main.headers(), 'POST', `/api/followup-contracts/${contractId}/reprocess`, {});
+    const [fresh] = await generated(opened.id);
+    expect((await send(main, fresh!.id)).status).toBe(200);
+
+    // Assinado: o telefone novo não toca no que foi registrado.
+    const signed = await follow(main);
+    const signedId = signed.rows[0]!.id;
+    await getDatabase().update(signatureParticipants).set({ status: 'signed', signedAt: new Date() }).where(eq(signatureParticipants.id, (await patientOf(signedId)).id));
+    await getDatabase().update(followupContracts).set({ patientSignedAt: new Date() }).where(eq(followupContracts.id, signedId));
+    const before = (await patientOf(signedId)).identitySnapshot;
+    await changePhone(signed.patientId);
+    fake.sent = [];
+    expect((await send(main, signedId)).body.code).toBe('CONTRACT_NOT_PENDING');
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    expect((await patientOf(signedId)).identitySnapshot).toEqual(before);
+    expect(await phoneEvents(signedId)).toEqual([]);
+  }, 180_000);
+
+  it('o botão envia a qualquer hora, de novo quando pedido, sem revogar o link copiado à mão', async () => {
+    const followup = await follow(main);
+    const contractId = followup.rows[0]!.id;
+    const patient = (await participantsOf(contractId)).find((person) => person.role === 'patient')!;
+    const manual = (await ok(main.headers(), 'POST', `/api/signature-participants/${patient.id}/refresh`, {})).token as string;
+
+    // Dois cliques ao mesmo tempo e um logo depois: uma mensagem.
+    const [first, second] = await Promise.all([send(main, contractId), send(main, contractId)]);
+    const third = await send(main, contractId);
+    for (const result of [first, second, third]) expect(result).toMatchObject({ status: 200, cache: 'no-store', body: { status: 'sent', sentAt: first.body.sentAt } });
+    expect(fake.sent).toHaveLength(1);
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'sent', sentAt: first.body.sentAt });
+    expect(await opens(manual)).toBe(true);
+
+    await age(contractId);
+    expect((await send(main, contractId)).status).toBe(200);
+    expect(fake.sent).toHaveLength(2);
+    const [one] = tokensIn(fake.sent[0]!.body), [two] = tokensIn(fake.sent[1]!.body);
+    for (const token of [manual, one!, two!]) expect(await opens(token)).toBe(true);
+
+    // Enviado pelo botão, a rodada não repete.
+    await auto(main, true);
+    await round();
+    expect(fake.sent).toHaveLength(2);
+  }, 120_000);
+
+  it('o envio pelo botão, depois do automático, manda só o contrato pedido', async () => {
+    await auto(main, true);
+    const followup = await follow(main, main.double);
+    await round();
+    expect((await send(main, followup.rows[1]!.id)).status).toBe(200);
+    expect(fake.sent).toHaveLength(2);
+    expect(tokensIn(fake.sent[1]!.body)).toHaveLength(1);
+    expect(fake.sent[1]!.body).not.toContain('Termo de imagem:');
+  }, 120_000);
+
+  it('assinar por um link encerra a assinatura em todos os outros', async () => {
+    const followup = await follow(main);
+    const contractId = followup.rows[0]!.id;
+    await send(main, contractId);
+    await age(contractId);
+    await send(main, contractId);
+    const [used] = tokensIn(fake.sent[0]!.body), [other] = tokensIn(fake.sent[1]!.body);
+    for (const token of [used!, other!]) await ok({}, 'POST', `/public/signatures/${token}/verify-phone`, { phoneLast4: followup.phone.slice(-4) });
+    const read = await ok({}, 'GET', `/public/signatures/${used}`);
+    const evidence = { documentId: read.document.id, baseRevisionId: read.document.revisionId, signaturePng: PNG, placement: { pageIndex: 0, x: 0.1, y: 0.2, width: 0.25, height: 0.12 }, idempotencyKey: randomUUID(), confirmed: true, acceptanceText: 'Li e aceito' };
+    const preview = await app.request(`/public/signatures/${used}/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...evidence, previewOnly: true }) });
+    expect(preview.status).toBe(200);
+    await ok({}, 'POST', `/public/signatures/${used}/confirm`, { evidence: { ...evidence, previewHash: preview.headers.get('etag')!.replaceAll('"', '') } });
+    expect((await patientTokens(contractId)).filter((token) => !token.revokedAt)).toEqual([]);
+    // Quem assinou continua lendo pelos dois.
+    for (const token of [used!, other!]) expect((await ok({}, 'GET', `/public/signatures/${token}`)).status).toBe('signed');
+    expect((await send(main, contractId)).body.code).toBe('CONTRACT_NOT_PENDING');
+  }, 120_000);
+
+  it('distingue a falha certa da dúvida, e para depois de três falhas certas', async () => {
+    await auto(main, true);
+    const refused = await follow(main, main.double);
+    fake.send = 'refused';
+    await round();
+    // Uma mensagem com dois contratos conta como uma falha.
+    expect((await deliveriesOf(main.tenantId)).map((row) => row.errorCode)).toEqual(['rejected', 'rejected']);
+    for (const row of refused.rows) expect((await patientTokens(row.id)).filter((token) => !token.revokedAt)).toHaveLength(1);
+    for (const contract of await readOf(main, refused.id)) expect(contract.whatsapp).toEqual({ status: 'failed', sentAt: null });
+    const second = await follow(main), third = await follow(main);
+    await round();
+    expect((await deliveriesOf(main.tenantId)).filter((row) => row.status === 'failed')).toHaveLength(4);
+    const fourth = await follow(main);
+    await round();
+    expect(await deliveryOf(fourth.rows[0]!.id)).toBeUndefined();
+    expect(fake.checks).toHaveLength(3);
+
+    // Pelo botão a equipe tenta mesmo assim, e o erro diz o que houve.
+    expect(await send(main, fourth.rows[0]!.id)).toMatchObject({ status: 503, body: { code: 'WHATSAPP_UNAVAILABLE', error: 'O WhatsApp não enviou a mensagem. Tente de novo.' } });
+    expect((await patientTokens(fourth.rows[0]!.id)).filter((token) => !token.revokedAt)).toHaveLength(1);
+
+    fake.send = 'maybe';
+    await age(second.rows[0]!.id);
+    const doubt = await send(main, second.rows[0]!.id);
+    expect(doubt).toMatchObject({ status: 503, body: { code: 'WHATSAPP_UNAVAILABLE' } });
+    expect(doubt.body.error).toContain('não confirmou o envio');
+    // Na dúvida o link fica, e o clique repetido não manda outro.
+    expect((await patientTokens(second.rows[0]!.id)).filter((token) => !token.revokedAt)).toHaveLength(2);
+    fake.send = 'ok';
+    expect((await send(main, second.rows[0]!.id)).body.error).toContain('não confirmou o envio');
+    expect(fake.sent).toHaveLength(0);
+    await age(third.rows[0]!.id);
+    expect((await send(main, third.rows[0]!.id)).status).toBe(200);
+  }, 120_000);
+
+  it('não repete o envio que uma queda deixou pela metade', async () => {
+    await auto(main, true);
+    const followup = await follow(main);
+    await getDatabase().insert(whatsappContractDeliveries).values({ tenantId: main.tenantId, followupContractId: followup.rows[0]!.id, status: 'sending', updatedAt: new Date(Date.now() - 10 * 60_000) });
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    expect(await deliveriesOf(main.tenantId)).toMatchObject([{ status: 'failed', errorCode: 'interrupted' }]);
+  }, 120_000);
+
+  it('responde cada impedimento do botão com o código dele', async () => {
+    const followup = await follow(main);
+    const contractId = followup.rows[0]!.id;
+
+    fake.answer = () => null;
+    expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'NO_WHATSAPP' } });
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'failed', sentAt: null });
+    expect(await patientTokens(contractId)).toHaveLength(1);
+    fake.answer = (forms) => `${forms[0]!.slice(1)}@s.whatsapp.net`;
+
+    fake.checkFails = true;
+    expect(await send(main, contractId)).toMatchObject({ status: 503, body: { code: 'WHATSAPP_UNAVAILABLE' } });
+    fake.checkFails = false;
+    fake.down = true;
+    expect(await send(main, contractId)).toMatchObject({ status: 503, body: { code: 'WHATSAPP_UNAVAILABLE' } });
+    fake.down = false;
+
+    Object.assign(fake.of(main.tenantId), { connected: false, loggedIn: false });
+    expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'WHATSAPP_NOT_CONNECTED' } });
+    await getDatabase().delete(clinicWhatsapp).where(eq(clinicWhatsapp.tenantId, main.tenantId));
+    expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'WHATSAPP_NOT_CONNECTED' } });
+    fake.instances.clear();
+    await connect(main);
+
+    // Outro processo está com a vez de enviar.
+    await getDatabase().update(clinicWhatsapp).set({ sendingUntil: new Date(Date.now() + 60_000) }).where(eq(clinicWhatsapp.tenantId, main.tenantId));
+    expect(await send(main, contractId)).toMatchObject({ status: 503, body: { code: 'WHATSAPP_UNAVAILABLE' } });
+    await auto(main, true);
+    await follow(main);
+    await round();
+    expect(fake.sent).toHaveLength(0);
+    // O prazo de um processo que caiu expira sozinho.
+    await getDatabase().update(clinicWhatsapp).set({ sendingUntil: new Date(Date.now() - 1000) }).where(eq(clinicWhatsapp.tenantId, main.tenantId));
+    expect((await send(main, contractId)).status).toBe(200);
+
+    await getDatabase().update(patients).set({ phoneCiphertext: null, phoneNonce: null, phoneKeyVersion: null }).where(eq(patients.id, followup.patientId));
+    await age(contractId);
+    expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'PATIENT_PHONE_MISSING' } });
+    for (const id of [randomUUID(), 'nao-e-um-id']) expect((await send(main, id)).status).toBe(404);
+  }, 120_000);
+
+  it('limita os envios seguidos da clínica', async () => {
+    const own = await clinic('limit');
+    await connect(own);
+    const { rows } = await follow(own);
+    const statuses: number[] = [];
+    // Cliques repetidos não gastam o limite.
+    for (let attempt = 0; attempt < 25; attempt++) statuses.push((await send(own, rows[0]!.id)).status);
+    expect(fake.sent).toHaveLength(1);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      await age(rows[0]!.id);
+      statuses.push((await send(own, rows[0]!.id)).status);
+    }
+    expect(statuses.slice(0, -1).every((status) => status === 200)).toBe(true);
+    expect(statuses.at(-1)).toBe(429);
+    expect(fake.sent).toHaveLength(20);
+  }, 120_000);
+
+  it('respeita o perfil, o plano e a clínica de cada um', async () => {
+    const followup = await follow(main);
+    const contractId = followup.rows[0]!.id;
+    const reception = await addIntegrationMember(app, main.tenantId, 'reception');
+    expect((await send(main, contractId, reception.headers)).status).toBe(403);
+    expect((await call(null, 'POST', `/api/followup-contracts/${contractId}/whatsapp`)).status).toBe(401);
+
+    const other = await clinic('neighbor');
+    expect((await send(other, contractId)).status).toBe(404);
+    expect(await deliveriesOf(other.tenantId)).toEqual([]);
+    await connect(other);
+    await auto(other, true);
+    await round();
+    expect(fake.sent).toHaveLength(0);
+
+    const professional = await addIntegrationMember(app, main.tenantId, 'professional');
+    expect((await send(main, contractId, professional.headers)).status).toBe(200);
+    await age(contractId);
+
+    await auto(main, true);
+    await follow(main);
+    for (const featureId of ['contracts.patient_signatures', 'whatsapp.automation', 'catalog.clinical_plans']) {
+      await revoke(main.tenantId, featureId);
+      expect(await send(main, contractId)).toMatchObject({ status: 403, body: { code: 'SAAS_CAPABILITY_REQUIRED' } });
+      await round();
+      expect(fake.sent).toHaveLength(1);
+      await getDatabase().delete(clinicEntitlements).where(eq(clinicEntitlements.tenantId, main.tenantId));
+    }
+    await revoke(main.tenantId, 'contracts.patient_signatures');
+    await auto(main, false);
+    expect((await call(main.headers(), 'PATCH', '/api/whatsapp', { autoContract: true })).status).toBe(403);
+    await getDatabase().delete(clinicEntitlements).where(eq(clinicEntitlements.tenantId, main.tenantId));
+  }, 180_000);
+
+  it('confirmação e contrato dividem o mesmo ritmo, e o plano é relido a cada mensagem, mesmo avisado por uma requisição', async () => {
+    await auto(main, true);
+    const { id: procedureId } = await ok(main.headers(), 'POST', '/api/procedures', { name: 'Peeling', durationMinutes: 30, priceCents: 1000 });
+    const appointmentPatient = await newPatient(main);
+    await ok(main.headers(), 'POST', '/api/appointments', { patientId: appointmentPatient.id, startsAt: at('2031-05-08', '09:00'), endsAt: at('2031-05-08', '10:00'), items: [{ procedureId }], fitIn: true });
+    await follow(main);
+    const events: string[] = [];
+    let inFlight = 0, overlap = 0;
+    fake.beforeCheck = async () => { overlap = Math.max(overlap, ++inFlight); await Bun.sleep(20); inFlight--; events.push('mensagem'); };
+    await round(WEDNESDAY, { gapMs: () => 30_000, sleep: async (ms) => { events.push(`espera ${ms}`); } });
+    expect(events).toEqual(['mensagem', 'espera 30000', 'mensagem']);
+    // O contrato passa na frente.
+    expect(fake.sent.map((message) => message.body.includes('/assinatura/'))).toEqual([true, false]);
+    expect(overlap).toBe(1);
+
+    // O botão espera a vez: nunca duas consultas ao mesmo tempo pelo número.
+    overlap = 0;
+    const manual = await follow(main);
+    await follow(main);
+    await Promise.all([round(), send(main, manual.rows[0]!.id)]);
+    expect(overlap).toBe(1);
+
+    // Avisado de dentro de uma requisição, o envio não herda o plano que ela memorizou.
+    fake.beforeCheck = null;
+    fake.sent = [];
+    const sender = createWhatsappSender({
+      now: () => WEDNESDAY, gapMs: () => 0,
+      sleep: async () => { await revoke(main.tenantId, 'whatsapp.automation'); },
+    });
+    await follow(main);
+    await follow(main);
+    const ticks: Array<Promise<unknown>> = [];
+    onContractsReady((tenantId) => { ticks.push(sender.tick(tenantId).then((result) => result.done)); });
+    await ok(main.headers(), 'POST', `/api/followup-contracts/${(await follow(main)).rows[0]!.id}/reprocess`, {});
+    await Promise.all(ticks);
+    expect(fake.sent).toHaveLength(1);
+    await getDatabase().delete(clinicEntitlements).where(eq(clinicEntitlements.tenantId, main.tenantId));
+  }, 180_000);
+});

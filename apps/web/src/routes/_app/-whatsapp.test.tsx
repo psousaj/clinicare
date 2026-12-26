@@ -8,7 +8,7 @@ import { planEntitlements, subscriptionFor } from '@/test-subscription';
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const QR = 'data:image/png;base64,iVBORw0KGgo=';
-const connection = (state: string, extra: Record<string, unknown> = {}) => ({ configured: true, state, qrCode: null, phone: null, autoConfirm: false, ...extra });
+const connection = (state: string, extra: Record<string, unknown> = {}) => ({ configured: true, state, qrCode: null, phone: null, autoConfirm: false, autoContract: false, ...extra });
 const connected = (extra = {}) => connection('connected', { phone: '5585912345678', ...extra });
 
 /** A API falsa guarda a situação; `set` muda o que a próxima leitura responde. */
@@ -31,7 +31,7 @@ describe('Configurações > WhatsApp', () => {
   it('desconectado: avisa do risco antes, conecta e mostra o código com os passos', async () => {
     const { called, set } = open(connection('disconnected', { autoConfirm: true }));
     const section = await panel();
-    expect(await section.findByText(/Ao conectar, o envio já começa ligado/)).toBeInTheDocument();
+    expect(await section.findByText(/Ao conectar, só a confirmação já começa ligada; o envio do contrato começa desligado\./)).toBeInTheDocument();
     expect(await section.findByRole('note')).toHaveTextContent(/não é oficial do WhatsApp.*pode bloquear o número/);
     await userEvent.setup().click(section.getByRole('button', { name: 'Conectar WhatsApp' }));
     expect(await section.findByText('Aparelhos conectados')).toBeInTheDocument();
@@ -83,17 +83,34 @@ describe('Configurações > WhatsApp', () => {
     const toggle = await section.findByRole('switch', { name: 'Enviar confirmação automática' });
     expect(toggle).not.toBeChecked();
     expect(toggle).toHaveAccessibleDescription(/véspera.*segunda a sábado, das 9h às 18h.*segunda-feira saem no sábado.*ainda não confirmou.*ninguém da equipe enviou/);
-    expect(section.getByRole('link', { name: 'Editar o texto da mensagem' })).toHaveAttribute('href', '/configuracoes?tab=messages');
+    expect(section.getByRole('link', { name: 'Editar o texto da confirmação' })).toHaveAttribute('href', '/configuracoes?tab=messages#mensagem-confirmation');
     await userEvent.setup().click(toggle);
     await waitFor(() => expect(toggle).toBeChecked());
     expect(called('PATCH', '/api/whatsapp')[0]?.body).toEqual({ autoConfirm: true });
     expect(await screen.findByText('Confirmação automática ligada.')).toBeInTheDocument();
   });
 
+  it('contrato: começa desligado, diz quando sai, liga sem mexer na confirmação e leva ao texto', async () => {
+    // Uma API anterior ao recurso não manda o campo.
+    const { called } = open(connected({ autoConfirm: true, autoContract: undefined }));
+    const section = await panel();
+    const list = within(await section.findByRole('list', { name: 'Mensagens automáticas' }));
+    expect(list.getAllByRole('switch')).toHaveLength(2);
+    const toggle = list.getByRole('switch', { name: 'Enviar contrato para assinatura' });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/contrato fica pronto.*link para assinar, entre 8h e 20h.*já estavam prontos antes de ligar não são enviados/);
+    await userEvent.setup().click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(called('PATCH', '/api/whatsapp').map(({ body }) => body)).toEqual([{ autoContract: true }]);
+    expect(list.getByRole('switch', { name: 'Enviar confirmação automática' })).toBeChecked();
+    expect(await screen.findByText('Envio automático do contrato ligado.')).toBeInTheDocument();
+    expect(list.getByRole('link', { name: 'Editar o texto do contrato' })).toHaveAttribute('href', '/configuracoes?tab=messages#mensagem-contract');
+  });
+
   it('se não salvar, a chave volta e o motivo aparece', async () => {
     open(connected(), { 'PATCH /api/whatsapp': () => reply(503, { error: 'Serviço fora do ar.' }) });
     const section = await panel();
-    const toggle = await section.findByRole('switch');
+    const toggle = await section.findByRole('switch', { name: 'Enviar confirmação automática' });
     await userEvent.setup().click(toggle);
     expect(await screen.findByText('Serviço fora do ar.')).toBeInTheDocument();
     expect(toggle).not.toBeChecked();

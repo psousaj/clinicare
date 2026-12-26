@@ -12,6 +12,7 @@ import { findProfessionalProfile } from './professionals';
 import { assertRequiredContext, decryptMaterializationContext, encryptMaterializationContext, missingPlaceholders, renderDocx, storedGenerationError, validatePlaceholderConfiguration, type MaterializationContext } from './contract-materialization';
 import { createLibreOfficeConverter } from './docx-pdf';
 import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObject, newObjectKey } from './storage';
+import { contractsReady } from './whatsapp';
 
 const invalid = (message: string, status = 400, code?: string) => Object.assign(new Error(message), { status, ...(code && { code }) });
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -148,6 +149,7 @@ export async function generateFollowupContract(tenantId: string, followupContrac
       await tx.update(appliedDocuments).set({ currentRevisionId: revisionId }).where(and(eq(appliedDocuments.tenantId, tenantId), eq(appliedDocuments.id, documentId), isNull(appliedDocuments.currentRevisionId)));
     });
     await createInitialSignatureProcesses(tenantId, locked.row.followupId);
+    contractsReady(tenantId);
     return await getFollowup(tenantId, locked.row.followupId, db, view);
   } catch (error) {
     await Promise.all(generatedObjectKeys.map((key) => deleteObject(key).catch(() => undefined)));

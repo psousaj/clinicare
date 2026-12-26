@@ -36,7 +36,7 @@ describe('ContractSignatureHistory', () => {
     globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => body })) as unknown as typeof fetch;
   };
   type Props = Partial<ComponentProps<typeof ContractSignatureHistory>>;
-  const tree = (client: QueryClient, props: Props = {}) => <QueryClientProvider client={client}><ContractSignatureHistory followupContractId="c1" title="Contrato Teste" {...props} /></QueryClientProvider>;
+  const tree = (client: QueryClient, props: Props = {}) => <QueryClientProvider client={client}><ContractSignatureHistory followupContractId="c1" patientId="p1" title="Contrato Teste" {...props} /></QueryClientProvider>;
   const show = (props?: Props) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const view = render(tree(client, props));
@@ -178,7 +178,7 @@ describe('ContractSignatureHistory', () => {
     expect(await screen.findByText('Falta assinar: Representante da clínica')).toBeVisible();
   });
 
-  it('shows the patient link action without expanding and copies the link', async () => {
+  it('without a phone it can read, keeps copying the link as the visible action', async () => {
     const pending = nobodySigned();
     const writeText = vi.fn(async () => undefined);
     // Instala o mock imediatamente antes do clique: algo no setup do
