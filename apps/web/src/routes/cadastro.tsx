@@ -57,8 +57,8 @@ function SignUpPage() {
         footer={<>Digitou o e-mail errado? <button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-medium text-primary underline-offset-4 hover:underline" onClick={() => { setSentTo(null); setResentTo(null); setError(null); }}>Voltar e corrigir</button></>}
       >
         <div className="grid gap-5">
-          <p role="status" className="m-0 text-[15px] leading-relaxed text-[#25312d]">Enviamos um link para <strong>{sentTo}</strong>. Abra-o para confirmar o e-mail e continuar o cadastro da clínica.</p>
-          {resentTo && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">Enviamos um novo link para {resentTo}. Ele expira em 24 horas.</p>}
+          <p role="status" className="m-0 text-[15px] leading-relaxed text-foreground">Enviamos um link para <strong>{sentTo}</strong>. Abra-o para confirmar o e-mail e continuar o cadastro da clínica.</p>
+          {resentTo && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-accent-foreground">Enviamos um novo link para {resentTo}. Ele expira em 24 horas.</p>}
           {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
           <Button type="button" variant="outline" size="lg" className="h-11 w-full" disabled={submitting} onClick={resend}>Reenviar confirmação</Button>
         </div>

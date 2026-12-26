@@ -65,9 +65,9 @@ export function PaymentsPanel({ q, filter, onSearch }: PaymentsPanelProps) {
       <div className="panel-header"><h2>Recebimentos</h2></div>
       <QueryError query={followups} />
       <QueryError query={patients} />
-      {followups.isPending && <p role="status" className="text-sm text-[#5b6862]">Carregando recebimentos…</p>}
+      {followups.isPending && <p role="status" className="text-sm text-foreground-quiet">Carregando recebimentos…</p>}
       {followups.isSuccess && entries.length === 0 && (
-        <p className="m-0 text-sm text-[#5b6862]">Nada para receber ainda. {can('clinical') ? 'Inicie um acompanhamento ou realize um atendimento avulso, e a cobrança aparece aqui.' : 'A cobrança aparece aqui quando quem atende iniciar um acompanhamento ou realizar um atendimento avulso.'}</p>
+        <p className="m-0 text-sm text-foreground-quiet">Nada para receber ainda. {can('clinical') ? 'Inicie um acompanhamento ou realize um atendimento avulso, e a cobrança aparece aqui.' : 'A cobrança aparece aqui quando quem atende iniciar um acompanhamento ou realizar um atendimento avulso.'}</p>
       )}
       {entries.length > 0 && (
         <>
@@ -82,7 +82,7 @@ export function PaymentsPanel({ q, filter, onSearch }: PaymentsPanelProps) {
           {anyDue && !has('finance.pix_charge') && <div className="mb-4"><StandardPlanNotice feature="finance.pix_charge" upsell="Cobrar no Pix com QR e copia e cola está disponível no Standard e no Pró." /></div>}
           <p role="status" className="sr-only">{count(found.length, 'resultado', 'resultados')}</p>
           {found.length === 0 && (
-            <p className="m-0 text-sm text-[#5b6862]">
+            <p className="m-0 text-sm text-foreground-quiet">
               {q.trim() ? `Nada encontrado para “${q.trim()}”${filter === 'all' ? '' : ' neste filtro'}. ` : 'Nada neste filtro. '}
               <button type="button" className="text-button" onClick={() => search({ q: '', filter: 'all' })}>Ver todos</button>
             </p>
@@ -107,8 +107,8 @@ export function PaymentsPanel({ q, filter, onSearch }: PaymentsPanelProps) {
 function ClinicTotals({ entries }: { entries: Followup[] }) {
   return (
     <dl aria-label="Totais da clínica" className="m-0 mb-4 flex flex-wrap gap-x-8 gap-y-2 border-b border-border pb-4 text-sm">
-      <div className="flex flex-wrap items-baseline gap-2"><dt className="text-[#5b6862]">A receber hoje</dt><dd className="m-0 text-base font-bold tabular-nums">{currency(entries.reduce((sum, entry) => sum + dueOf(entry), 0))}</dd></div>
-      <div className="flex flex-wrap items-baseline gap-2"><dt className="text-[#5b6862]">Já recebido, em todos os meses</dt><dd className="m-0 text-base font-bold tabular-nums">{currency(entries.reduce((sum, entry) => sum + receivedOf(entry), 0))}</dd></div>
+      <div className="flex flex-wrap items-baseline gap-2"><dt className="text-foreground-quiet">A receber hoje</dt><dd className="m-0 text-base font-bold tabular-nums">{currency(entries.reduce((sum, entry) => sum + dueOf(entry), 0))}</dd></div>
+      <div className="flex flex-wrap items-baseline gap-2"><dt className="text-foreground-quiet">Já recebido, em todos os meses</dt><dd className="m-0 text-base font-bold tabular-nums">{currency(entries.reduce((sum, entry) => sum + receivedOf(entry), 0))}</dd></div>
     </dl>
   );
 }
@@ -117,7 +117,7 @@ export function FilterPills<T extends string>({ label, options, value, onChange 
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
       {options.map(([option, text]) => (
-        <button key={option} type="button" aria-pressed={value === option} onClick={() => onChange(option)} className={cn('min-h-9 rounded-full border border-solid px-3 py-1.5 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none', value === option ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-white text-foreground hover:bg-muted')}>{text}</button>
+        <button key={option} type="button" aria-pressed={value === option} onClick={() => onChange(option)} className={cn('min-h-9 rounded-full border border-solid px-3 py-1.5 text-sm transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none', value === option ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted')}>{text}</button>
       ))}
     </div>
   );
@@ -137,7 +137,7 @@ export function ChargeRow({ followup, heading, detail, readOnly = false, onPay, 
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 id={title} className="m-0 text-[15px] font-semibold wrap-anywhere">{heading}</h3>
-            {detail && <p className="m-0 mt-0.5 text-sm text-[#5b6862] wrap-anywhere">{detail}</p>}
+            {detail && <p className="m-0 mt-0.5 text-sm text-foreground-quiet wrap-anywhere">{detail}</p>}
           </div>
           <StatusBadge tone={tone}>{label}</StatusBadge>
         </div>
@@ -151,7 +151,7 @@ export function ChargeRow({ followup, heading, detail, readOnly = false, onPay, 
         {due > 0 && !readOnly && (
           <div className="flex flex-wrap items-center gap-2">
             {frozen
-              ? <span className="text-sm text-[#5b6862]">{followup.offerType === 'event' ? 'Congelado: financeiro de eventos disponível no Pró' : 'Congelado no plano Free'}</span>
+              ? <span className="text-sm text-foreground-quiet">{followup.offerType === 'event' ? 'Congelado: financeiro de eventos disponível no Pró' : 'Congelado no plano Free'}</span>
               : (
                 <>
                   {canCharge && <Button type="button" size="sm" aria-label={`Cobrar no Pix: ${followup.offerName}`} aria-describedby={title} onClick={onCharge}><QrCode aria-hidden="true" /> Cobrar no Pix</Button>}
@@ -167,7 +167,7 @@ export function ChargeRow({ followup, heading, detail, readOnly = false, onPay, 
 
 const Amount = ({ label, cents, strong = false }: { label: string; cents: number; strong?: boolean }) => (
   <div className="min-w-0">
-    <dt className="text-xs text-[#5b6862]">{label}</dt>
+    <dt className="text-xs text-foreground-quiet">{label}</dt>
     <dd className={cn('m-0 mt-0.5 tabular-nums', strong ? 'text-[15px] font-bold' : 'text-sm font-medium')}>{currency(cents)}</dd>
   </div>
 );
@@ -183,7 +183,7 @@ function PaymentList({ followup }: { followup: Followup }) {
       <ul aria-label={`Pagamentos de ${followup.offerName}`} className="m-0 grid list-none p-0">
         {(expanded ? payments : payments.slice(0, RECENT_PAYMENTS)).map((payment) => (
           <li key={payment.id} className="flex min-h-10 items-center gap-3 text-sm">
-            <span className="min-w-0 flex-1 wrap-anywhere"><strong className="font-semibold tabular-nums">{currency(payment.amountCents)}</strong> <span className="text-[#5b6862]">em {shortDate(payment.receivedAt!)}, {paymentMethodText(payment.method ?? '', payment.installments)}</span></span>
+            <span className="min-w-0 flex-1 wrap-anywhere"><strong className="font-semibold tabular-nums">{currency(payment.amountCents)}</strong> <span className="text-foreground-quiet">em {shortDate(payment.receivedAt!)}, {paymentMethodText(payment.method ?? '', payment.installments)}</span></span>
             <Button asChild variant="ghost" size="sm" className="shrink-0">
               <Link to="/financeiro/recibo/$paymentId" params={{ paymentId: payment.id! }} preload={false} aria-label={`Recibo de ${currency(payment.amountCents)}, ${shortDate(payment.receivedAt!)}`}><ReceiptText aria-hidden="true" /> Recibo</Link>
             </Button>

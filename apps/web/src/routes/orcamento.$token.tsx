@@ -94,7 +94,7 @@ function OpenQuote({ quote, pending, error, onAccept }: { quote: PublicQuote; pe
         <QuoteClinic name={quote.clinicName} logoUrl={quote.logoUrl} />
         <div className="grid gap-1.5">
           <h1 className={title}>{quote.patientFirstName}, este é o seu orçamento</h1>
-          <p className="m-0 text-[15px] text-[#5b6862]">Vale até {longDate(quote.validUntil)}</p>
+          <p className="m-0 text-[15px] text-foreground-quiet">Vale até {longDate(quote.validUntil)}</p>
         </div>
       </header>
       <QuoteDocument quote={quote} />
@@ -115,7 +115,7 @@ function OpenQuote({ quote, pending, error, onAccept }: { quote: PublicQuote; pe
         />
         {failure && <p role="alert" className="m-0 text-[15px] leading-relaxed text-destructive"><strong>{failure.title}.</strong> {failure.body} Pode tocar de novo em aceitar: o aceite não se repete.</p>}
         <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={pending}>{pending ? 'Enviando…' : 'Aceitar orçamento'}</Button>
-        <p className="m-0 text-sm text-[#5b6862]">Aceitar não cobra nada na hora. Ficou com dúvida? Responda a mensagem que você recebeu no WhatsApp.</p>
+        <p className="m-0 text-sm text-foreground-quiet">Aceitar não cobra nada na hora. Ficou com dúvida? Responda a mensagem que você recebeu no WhatsApp.</p>
       </form>
     </Card>
   );
@@ -166,7 +166,7 @@ const Message = ({ title: text, children }: { title: string; children: ReactNode
 function Card({ children }: { children: ReactNode }) {
   return (
     <div className="grid min-h-dvh place-items-center bg-background px-4 py-6 sm:py-10">
-      <main className="grid w-full max-w-[480px] min-w-0 gap-6 rounded-xl border border-solid border-border bg-white p-5 shadow-xs sm:p-8">{children}</main>
+      <main className="grid w-full max-w-[480px] min-w-0 gap-6 rounded-xl border border-solid border-border bg-card p-5 shadow-xs sm:p-8">{children}</main>
     </div>
   );
 }

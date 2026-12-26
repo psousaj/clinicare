@@ -40,7 +40,7 @@ function ForgotPasswordPage() {
       {sentTo ? (
         <div className="grid gap-5">
           {/* A mesma resposta com ou sem conta: a tela não revela quem está cadastrado. */}
-          <div role="status" className="grid gap-3 text-[15px] leading-relaxed text-[#25312d]">
+          <div role="status" className="grid gap-3 text-[15px] leading-relaxed text-foreground">
             <p className="m-0">Se houver uma conta com <strong className="break-words">{sentTo}</strong>, o link para criar uma nova senha chega em instantes. Ele vale por 1 hora e só pode ser usado uma vez.</p>
             <p className="m-0">Não chegou? Olhe a caixa de spam ou lixo eletrônico e confira se o e-mail está escrito certo.</p>
           </div>

@@ -12,7 +12,7 @@ import { usePermissions } from '@/lib/permissions';
 
 export const Route = createFileRoute('/_app/pacientes/$patientId/relacionamento')({ staticData: { access: 'clinical' }, component: Relationship });
 
-const GREEN = '#26785f', AMBER = '#e0a94a', BLUE = '#5b8def';
+const GREEN = 'var(--chart-1)', AMBER = 'var(--chart-2)', BLUE = 'var(--chart-6)';
 
 function Card({ heading, icon: Icon, tone, value, foot }: { heading: string; icon: typeof Clock; tone: string; value: string; foot?: string }) {
   return (
@@ -69,7 +69,7 @@ function Relationship() {
         {subscription.isPending && <p className="section-note" role="status">Verificando recursos do plano…</p>}
         {subscription.isError && subscription.data === undefined && <p className="section-note" role="alert">Não foi possível verificar os recursos do plano.</p>}
         {subscription.data && !canSeeRelationship && <p className="section-note" role="status">Os indicadores de relacionamento estão disponíveis no Pró. <PlansLink /></p>}
-        {totals && !hasContent && <p className="m-0 text-sm text-[#5b6862]" role="status">Este paciente ainda não tem acompanhamentos nem atendimentos. Os indicadores aparecem depois do primeiro.</p>}
+        {totals && !hasContent && <p className="m-0 text-sm text-foreground-quiet" role="status">Este paciente ainda não tem acompanhamentos nem atendimentos. Os indicadores aparecem depois do primeiro.</p>}
       </section>
       {data && totals && hasContent && (
         <>
@@ -125,7 +125,7 @@ function Relationship() {
                 <div className="procedure-row" key={row.id}>
                   <Hourglass size={18} />
                   <span className="procedure-info"><strong>{row.offerName}</strong><small>{row.sessionsPerformed}/{row.sessionsTotal} sessões · pago {currency(row.paidCents ?? 0)} de {currency(row.priceCents)}</small></span>
-                  <strong className={row.pendingCents ? 'text-amber-700' : 'text-primary'}>{row.pendingCents ? `Pendente ${currency(row.pendingCents)}` : 'Quitado'}</strong>
+                  <strong className={row.pendingCents ? 'text-warning' : 'text-primary'}>{row.pendingCents ? `Pendente ${currency(row.pendingCents)}` : 'Quitado'}</strong>
                 </div>
               ))}
             </section>}

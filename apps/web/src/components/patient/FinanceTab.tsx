@@ -19,7 +19,7 @@ export function FinanceTab({ patientId, readOnly }: PatientTabProps) {
   return (
     <>
       <QueryError query={query} />
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando cobranças…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando cobranças…</p>}
       {query.isSuccess && charges.length === 0 && (
         <div className="panel patient-empty"><p>Nada para receber deste paciente. {readOnly ? '' : canSeeClinical ? 'Inicie um acompanhamento ou registre um atendimento avulso, e a cobrança aparece aqui.' : 'A cobrança aparece aqui quando quem atende iniciar um acompanhamento ou realizar um atendimento avulso.'}</p></div>
       )}
@@ -29,7 +29,7 @@ export function FinanceTab({ patientId, readOnly }: PatientTabProps) {
           <div><dt>Já recebido</dt><dd>{total(charges, receivedOf)}</dd></div>
         </dl>
       )}
-      {readOnly && charges.some((charge) => dueOf(charge) > 0) && <p role="note" className="m-0 text-sm text-[#5b6862]">Enquanto o paciente estiver arquivado, o que falta receber não entra no a receber da clínica.</p>}
+      {readOnly && charges.some((charge) => dueOf(charge) > 0) && <p role="note" className="m-0 text-sm text-foreground-quiet">Enquanto o paciente estiver arquivado, o que falta receber não entra no a receber da clínica.</p>}
       {standalone.length > 0 && (
         <section className="panel" aria-labelledby="ficha-avulsos">
           <div className="panel-header"><h2 id="ficha-avulsos">Atendimentos avulsos</h2></div>

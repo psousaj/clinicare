@@ -52,14 +52,14 @@ function ClinicalNotesPrint() {
             <Field label="Até" type="date" max={clinicToday()} value={ate ?? ''} onChange={(event) => setPeriod({ ate: event.target.value || undefined })} className="min-w-0 flex-[0_1_11rem]" />
             {(de || ate) && <button type="button" className="text-button min-h-9" onClick={() => setPeriod({ de: undefined, ate: undefined })}>Todo o período</button>}
           </div>
-          {missing.length > 0 && <p role="status" className="m-0 text-sm text-[#5b6862]">A folha vai sair sem {new Intl.ListFormat('pt-BR').format(missing)} da clínica. {can('clinic.manage') ? <Link to="/configuracoes" search={{ tab: 'clinic' }} className="underline">Completar os dados</Link> : 'Um administrador pode completar em Configurações.'}</p>}
+          {missing.length > 0 && <p role="status" className="m-0 text-sm text-foreground-quiet">A folha vai sair sem {new Intl.ListFormat('pt-BR').format(missing)} da clínica. {can('clinic.manage') ? <Link to="/configuracoes" search={{ tab: 'clinic' }} className="underline">Completar os dados</Link> : 'Um administrador pode completar em Configurações.'}</p>}
           {clinic.isError && <p role="alert" className="m-0 text-sm text-destructive">Os dados da clínica não carregaram: a folha vai sair só com o nome. <button type="button" className="text-button inline-flex" onClick={() => void clinic.refetch()}>Tentar novamente</button></p>}
         </>
       )}
     >
-      {(record.isPending || query.isPending) && <p role="status" className="m-0 text-sm text-[#5b6862]">Montando a folha…</p>}
+      {(record.isPending || query.isPending) && <p role="status" className="m-0 text-sm text-foreground-quiet">Montando a folha…</p>}
       {(record.isError || query.isError) && <section className="panel"><QueryError query={record.isError ? record : query} /></section>}
-      {query.isSuccess && shown.length === 0 && <section role="status" className="panel"><p className="m-0 text-sm text-[#5b6862]">{inverted ? 'A data inicial vem depois da final.' : numbered.length === 0 ? 'Nenhuma evolução registrada para este paciente.' : 'Nenhuma evolução neste período.'}</p></section>}
+      {query.isSuccess && shown.length === 0 && <section role="status" className="panel"><p className="m-0 text-sm text-foreground-quiet">{inverted ? 'A data inicial vem depois da final.' : numbered.length === 0 ? 'Nenhuma evolução registrada para este paciente.' : 'Nenhuma evolução neste período.'}</p></section>}
       {patient && query.isSuccess && shown.length > 0 && <Sheet patient={patient} clinic={clinic.data} notes={shown} numberOf={new Map(numbered.map(({ note, number }) => [note.id, number]))} period={{ de, ate }} />}
     </PrintPage>
   );
@@ -82,7 +82,7 @@ function Sheet({ patient, clinic, notes, numberOf, period }: { patient: Patient;
   if (patient.cpf) data.push(['CPF', formatCpf(patient.cpf)]);
   data.push(['Período', periodText(period, notes)]);
   return (
-    <article data-sheet="statement" aria-label={`Evolução clínica de ${patient.fullName}`} className="print-sheet grid min-w-0 gap-6 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
+    <article data-sheet="statement" aria-label={`Evolução clínica de ${patient.fullName}`} className="print-sheet paper grid min-w-0 gap-6 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <h2 className="m-0 font-display text-2xl leading-tight font-extrabold tracking-tight">Evolução clínica</h2>
         {tenant && (
@@ -98,12 +98,12 @@ function Sheet({ patient, clinic, notes, numberOf, period }: { patient: Patient;
         )}
       </header>
       <dl className="keep-together m-0 flex flex-wrap gap-x-10 gap-y-3 border-0 border-y-2 border-solid border-foreground py-4 text-sm">
-        {data.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-[#5b6862]">{label}</dt><dd className="m-0 mt-0.5 font-semibold">{value}</dd></div>)}
+        {data.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-foreground-quiet">{label}</dt><dd className="m-0 mt-0.5 font-semibold">{value}</dd></div>)}
       </dl>
       <ol className="patient-printed-notes">
         {notes.map(({ note, number }) => <PrintedNote key={note.id} note={note} number={number} numberOf={numberOf} />)}
       </ol>
-      <footer className="keep-together text-xs text-[#5b6862]">
+      <footer className="keep-together text-xs text-foreground-quiet">
         {count(notes.length, 'evolução', 'evoluções')}, com as retificadas e anuladas identificadas. Impresso em {dateAndTime(new Date().toISOString())}{account.data && ` por ${account.data.user.name}`}.
       </footer>
       {/* Uma folha solta continua dizendo de quem é. O navegador que não imprime margens com texto só não mostra. */}

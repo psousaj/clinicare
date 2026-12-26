@@ -16,7 +16,7 @@ export function CrmDialog({ title, description, submitLabel, pendingLabel = 'Sal
         <form ref={form} noValidate className="grid min-w-0 gap-5" onSubmit={(event: FormEvent) => { event.preventDefault(); if (!pending) onSubmit(); }}>
           <DialogHeader className="text-left">
             <DialogTitle className="pr-6 font-display text-xl leading-tight font-bold tracking-tight wrap-anywhere">{title}</DialogTitle>
-            <DialogDescription className={description ? 'leading-relaxed text-[#5b6862] wrap-anywhere' : 'sr-only'}>{description ?? title}</DialogDescription>
+            <DialogDescription className={description ? 'leading-relaxed text-foreground-quiet wrap-anywhere' : 'sr-only'}>{description ?? title}</DialogDescription>
           </DialogHeader>
           {children}
           {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}

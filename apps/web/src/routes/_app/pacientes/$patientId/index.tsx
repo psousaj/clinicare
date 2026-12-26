@@ -35,7 +35,7 @@ function PatientDetail() {
       {patient && archived && <ArchivedBanner patient={patient} />}
       <TabsContent key={active.id} value={active.id} className="patient-tab">
         <QueryError query={query} />
-        {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando a ficha…</p>}
+        {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando a ficha…</p>}
         {patient && <Content key={patientId} patientId={patientId} patient={patient} readOnly={archived} openDialog={setDialog} />}
       </TabsContent>
       {patient && <PatientDialogs key={patientId} patientId={patientId} patient={patient} dialog={dialog} onDialog={setDialog} />}

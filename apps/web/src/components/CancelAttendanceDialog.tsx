@@ -24,7 +24,7 @@ export function CancelAttendanceDialog({ attendance, charge, onClose }: { attend
             <DialogDescription>{attendance.procedureName} fica no histórico como cancelado, sem poder ser alterado nem reaberto.</DialogDescription>
           </DialogHeader>
           {attendance.followupId && charge?.priceCents !== 0 && (
-            <div className="grid gap-2 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <div className="grid gap-2 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
               <p className="m-0"><strong className="font-semibold">A cobrança deste atendimento também será cancelada.</strong> Ela não poderá mais receber pagamento.</p>
               {canSeePayments && received !== 0 && (
                 <p className="m-0">{received ? `Os ${currency(received)} já pagos continuam` : 'Se já houve pagamento, ele continua'} no recebido da clínica. Se for devolver ao paciente, faça a devolução por fora: o sistema não devolve dinheiro.</p>

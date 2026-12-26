@@ -24,7 +24,7 @@ function CommissionStatement() {
   const query = useQuery(commissionDetailQuery(userId, month));
   return (
     <PrintPage margin="14mm" title={query.data && `Repasse ${query.data.name} ${month}`} back={{ to: '/financeiro', search: { tab: 'commissions', month } }} backLabel="Voltar ao repasse" ready={!!query.data?.lines.length}>
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando as sessões…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando as sessões…</p>}
       {query.isError && <section className="panel"><QueryError query={query} /></section>}
       {query.data && <Sheet detail={query.data} />}
     </PrintPage>
@@ -51,7 +51,7 @@ function Sheet({ detail: { month, name, summary, lines } }: { detail: Commission
   const withoutRate = lines.filter((line) => line.basisPoints === null).length;
   const earlier = lines.filter((line) => line.date.slice(0, 7) < month), own = lines.filter((line) => line.date.slice(0, 7) >= month);
   return (
-    <article data-sheet="statement" aria-label={`Repasse de ${name} em ${monthName(month)}`} className="print-sheet grid min-w-0 gap-6 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
+    <article data-sheet="statement" aria-label={`Repasse de ${name} em ${monthName(month)}`} className="print-sheet paper grid min-w-0 gap-6 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 flex-[1_1_16rem]">
           <h2 className="m-0 font-display text-2xl leading-tight font-extrabold tracking-tight">{name}</h2>
@@ -62,7 +62,7 @@ function Sheet({ detail: { month, name, summary, lines } }: { detail: Commission
       {lines.length === 0 ? (
         <div className="grid max-w-[60ch] gap-1">
           <h3 className="m-0 text-base font-semibold">Nada para repassar em {monthName(month)}</h3>
-          <p className="m-0 text-sm text-[#5b6862]">{name} não fez sessão no mês, e nenhum paciente pagou sessão já feita por {name}.</p>
+          <p className="m-0 text-sm text-foreground-quiet">{name} não fez sessão no mês, e nenhum paciente pagou sessão já feita por {name}.</p>
         </div>
       ) : (
         <>
@@ -74,7 +74,7 @@ function Sheet({ detail: { month, name, summary, lines } }: { detail: Commission
           </dl>
           <table className="w-full border-collapse text-left text-sm">
             <caption className="sr-only">{capitalize(monthName(month))}: cada sessão, quanto foi recebido, quanto falta pagar, o percentual e o repasse</caption>
-            <thead className="text-xs text-[#5b6862]">
+            <thead className="text-xs text-foreground-quiet">
               <tr className="[overflow-wrap:normal]">
                 <th scope="col" className="py-2 pr-3 align-bottom font-medium">Data</th><th scope="col" className="w-full py-2 pr-3 align-bottom font-medium">Sessão</th>
                 {['Valor da sessão', 'Recebido no mês', 'Falta pagar', 'Percentual'].map((label) => <th key={label} scope="col" className={`${wide} py-2 pl-3 text-right align-bottom font-medium`}>{label}</th>)}
@@ -86,7 +86,7 @@ function Sheet({ detail: { month, name, summary, lines } }: { detail: Commission
           </table>
         </>
       )}
-      <footer className="keep-together grid gap-1 text-xs text-[#5b6862]">
+      <footer className="keep-together grid gap-1 text-xs text-foreground-quiet">
         <span>{COMMISSION_RULE} {COMMISSION_NOTE}</span>
         {summary.pendingCents > 0 && <span>“Falta pagar” é só das sessões desta lista, {current ? 'até hoje' : `como estava no fim de ${monthOnly}`}.</span>}
         {summary.withoutValue > 0 && <span>{count(summary.withoutValue, 'sessão não tem', 'sessões não têm')} preço gravado e não {summary.withoutValue === 1 ? 'entra' : 'entram'} no repasse.</span>}
@@ -104,7 +104,7 @@ function Lines({ title, month, lines }: { title?: string; month: string; lines: 
   return (
     <tbody>
       {title && (
-        <tr className="break-after-avoid border-0 border-t border-solid border-border bg-[#e8f2ed] print:bg-transparent">
+        <tr className="break-after-avoid border-0 border-t border-solid border-border bg-accent print:bg-transparent">
           <th scope="rowgroup" colSpan={3} className="px-2 py-2 text-[13px] font-semibold print:px-0">{title}</th>
           <td colSpan={4} className={wide} />
         </tr>
@@ -118,9 +118,9 @@ function Lines({ title, month, lines }: { title?: string; month: string; lines: 
           <tr key={line.attendanceId} className="border-0 border-t border-solid border-border">
             <td className={`${cell} whitespace-nowrap tabular-nums`}><time dateTime={line.date}>{line.date.slice(8)}/{line.date.slice(5, 7)}{line.date.slice(0, 4) !== month.slice(0, 4) && `/${line.date.slice(2, 4)}`}</time></td>
             <td className={cell}>
-              <strong className="font-semibold">{line.patientName}</strong><span className="block text-[#5b6862]">{line.procedureName}</span>
+              <strong className="font-semibold">{line.patientName}</strong><span className="block text-foreground-quiet">{line.procedureName}</span>
               <span className={`mt-1 block text-[13px] tabular-nums ${narrow}`}>{paidText(line)}.</span>
-              {paidBefore && <span className="block text-xs text-[#5b6862]">Outra parte já tinha sido paga antes.</span>}
+              {paidBefore && <span className="block text-xs text-foreground-quiet">Outra parte já tinha sido paga antes.</span>}
             </td>
             <td className={`${amount} ${wide}`}>{line.valueCents === null ? 'sem preço' : currency(line.valueCents)}</td>
             <td className={`${amount} ${wide}`}>{money(line.releasedCents)}</td>
@@ -128,7 +128,7 @@ function Lines({ title, month, lines }: { title?: string; month: string; lines: 
             <td className={`${amount} ${wide}`}>{percent}</td>
             <td className={`${amount} font-semibold`}>
               {line.commissionCents === null ? <><span aria-hidden="true">–</span><span className="sr-only">Sem repasse</span></> : currency(line.commissionCents)}
-              <span className={`block text-xs font-normal text-[#5b6862] ${narrow}`}>{percent}</span>
+              <span className={`block text-xs font-normal text-foreground-quiet ${narrow}`}>{percent}</span>
             </td>
           </tr>
         );

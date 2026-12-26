@@ -27,7 +27,7 @@ function ClinicPolicy({ clinic }: { clinic: string }) {
     <LegalPage
       document={data ? privacyPolicy(data) : PRIVACY_POLICY}
       notice={failed && (
-        <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-solid border-border bg-white p-4 text-[15px]">
+        <div role="alert" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-solid border-border bg-card p-4 text-[15px]">
           <p className="min-w-0 flex-1 basis-60">Não conseguimos carregar os dados da clínica agora. Esta é a versão geral da política.</p>
           <Button type="button" variant="outline" disabled={isFetching} onClick={() => { void refetch(); }}>{isFetching ? 'Tentando…' : 'Tentar de novo'}</Button>
         </div>

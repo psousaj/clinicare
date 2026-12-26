@@ -56,9 +56,9 @@ export function OpportunityDetails({ id, card, onMove, onClose, onCloseAutoFocus
       <SheetContent className="crm-details" onCloseAutoFocus={onCloseAutoFocus}>
         <SheetHeader className="pr-14">
           <SheetTitle className="font-display text-xl leading-tight font-bold tracking-tight wrap-anywhere">{head?.name ?? 'Oportunidade'}</SheetTitle>
-          <SheetDescription className="text-[#5b6862]">{head ? `${stageLabels[head.stage]}, ${idleDays(head) === 0 ? 'desde hoje' : idleLabel(idleDays(head))}` : 'Detalhe da oportunidade'}</SheetDescription>
+          <SheetDescription className="text-foreground-quiet">{head ? `${stageLabels[head.stage]}, ${idleDays(head) === 0 ? 'desde hoje' : idleLabel(idleDays(head))}` : 'Detalhe da oportunidade'}</SheetDescription>
         </SheetHeader>
-        {query.isPending && <section><p role="status" className="m-0 text-sm text-[#5b6862]">Carregando os dados…</p></section>}
+        {query.isPending && <section><p role="status" className="m-0 text-sm text-foreground-quiet">Carregando os dados…</p></section>}
         {query.isError && !opportunity && (
           <section className="grid justify-items-start gap-3">
             <p role="alert" className="m-0 text-sm">{gone ? 'Esta oportunidade não está mais no quadro. Alguém pode tê-la excluído.' : query.error.message}</p>

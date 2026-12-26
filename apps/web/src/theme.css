@@ -1,0 +1,269 @@
+/* ============================================================
+   Cores do Clínicare: tema claro e tema escuro (ADR 0031)
+   ============================================================
+   Toda cor da interface sai daqui. Fora deste arquivo não se escreve #hex, `bg-white` nem cor da paleta do
+   Tailwind (`amber-50`, `gray-200`…): o teste `theme-guard.test.ts` recusa. No CSS use `var(--nome)`; nas
+   classes, o mesmo nome: `bg-card`, `text-foreground-quiet`, `border-border`, `bg-warning-soft`.
+   Não use a variante `dark:`: se um tom não serve no escuro, o ajuste é no token.
+
+   SUPERFÍCIES, da mais funda para a mais alta
+     background         fundo da página e áreas recuadas dentro de um cartão
+     card               cartões, painéis, barra lateral e topo
+     raised             diálogos, gavetas, botão de contorno, aba ativa
+     popover            menus, listas suspensas e a peça destacada sobre `muted` ou `track`
+     muted              faixa ou bloco discreto dentro de um cartão
+     track              trilho de botões agrupados, de progresso e esqueletos
+     hover              linha sob o mouse
+     overlay            véu atrás de diálogos (usar com opacidade: `bg-overlay/40`)
+
+   TEXTO, do mais forte para o mais apagado
+     foreground         títulos e texto principal
+     foreground-soft    texto corrido secundário e rótulos
+     foreground-quiet   texto de apoio que precisa ser lido
+     subtle             ícones, menu parado e legendas miúdas
+     muted-foreground   dicas, exemplos dentro do campo, rodapé
+
+   LINHAS
+     border             divisória e contorno de cartão
+     border-strong      contorno que precisa aparecer mais
+     border-accent      contorno esverdeado: sob o mouse, escolhido, área de soltar
+     input              contorno de campo, seletor e botão de contorno
+     ring               foco do teclado
+
+   MARCA
+     primary            ação, link e ícone ativo;   primary-foreground: texto sobre ele
+     accent             fundo verde claro;          accent-foreground: texto sobre ele
+     accent-strong      o bloco que chama atenção, com o mesmo accent-foreground
+     brand              verde fundo, em bloco;      brand-foreground: texto sobre ele
+
+   SITUAÇÃO: success, warning, danger e info
+     X-soft             fundo suave
+     X-ink              texto sobre X-soft
+     success, warning, destructive, info     texto ou ícone direto no cartão
+     warning-solid, warning-border, danger-border, destructive-foreground
+     A cor nunca é o único sinal: acompanhe de texto ou ícone.
+
+   CATEGORIAS E GRÁFICOS
+     violet, orange     X-soft e X-ink, para separar tipos (não situações)
+     chart-1 a chart-6  séries, pontos e marcadores; texto sobre elas: primary-foreground
+
+   PAPEL (sempre claro)
+     A classe `paper` devolve o tema claro a um trecho: contrato, recibo, página de PDF, área de assinatura.
+     paper, paper-ink   a folha e a tinta, iguais nos dois temas (placa clara atrás de assinatura ou logo)
+     plate-deep, plate-mid   placas da logo que some no papel branco (lib/logoPlate.ts)
+     Na impressão o tema é sempre o claro.
+   ============================================================ */
+
+@theme inline {
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-raised: var(--raised);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-track: var(--track);
+  --color-hover: var(--hover);
+  --color-overlay: var(--overlay);
+
+  --color-foreground: var(--foreground);
+  --color-foreground-soft: var(--foreground-soft);
+  --color-foreground-quiet: var(--foreground-quiet);
+  --color-subtle: var(--subtle);
+  --color-muted-foreground: var(--muted-foreground);
+
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-border-accent: var(--border-accent);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-strong: var(--accent-strong);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-ink: var(--success-ink);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-ink: var(--warning-ink);
+  --color-warning-border: var(--warning-border);
+  --color-warning-solid: var(--warning-solid);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-border: var(--danger-border);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-ink: var(--info-ink);
+
+  --color-violet-soft: var(--violet-soft);
+  --color-violet-ink: var(--violet-ink);
+  --color-orange-soft: var(--orange-soft);
+  --color-orange-ink: var(--orange-ink);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
+
+  --color-paper: var(--paper);
+  --color-paper-ink: var(--paper-ink);
+}
+
+/* ----- Claro ----- */
+
+:root,
+.paper {
+  color-scheme: light;
+
+  --background: #f7f8f5;
+  --card: #ffffff;
+  --raised: #f7f8f5;
+  --popover: #ffffff;
+  --muted: #f1f5f1;
+  --track: #e8ede8;
+  --hover: #f7faf8;
+  --overlay: #000000;
+
+  --foreground: #25312d;
+  --foreground-soft: #40524a;
+  --foreground-quiet: #5b6862;
+  --subtle: #6f7d76;
+  --muted-foreground: #85908b;
+
+  --border: #e5ebe5;
+  --border-strong: #d3ddd6;
+  --border-accent: #b5cfbf;
+  --input: #dfe7e1;
+  --ring: #26785f;
+
+  --primary: #26785f;
+  --primary-foreground: #ffffff;
+  --accent: #e8f2ed;
+  --accent-foreground: #194d40;
+  --accent-strong: #dfece4;
+  --brand: #194d40;
+  --brand-foreground: #ffffff;
+
+  --success: #1d6b53;
+  --success-soft: #cfe7dc;
+  --success-ink: #124132;
+  --warning: #8a5a00;
+  --warning-soft: #fcf3dc;
+  --warning-ink: #6b4a08;
+  --warning-border: #efd489;
+  --warning-solid: #c68a16;
+  --destructive: #c0392b;
+  --destructive-foreground: #ffffff;
+  --danger-soft: #f8e4e1;
+  --danger-ink: #8a2a1f;
+  --danger-border: #e6b0a9;
+  --info: #2f5c9e;
+  --info-soft: #e4effc;
+  --info-ink: #2f5c9e;
+
+  --violet-soft: #ece6f8;
+  --violet-ink: #5b449b;
+  --orange-soft: #f9e9de;
+  --orange-ink: #a3521f;
+  --chart-1: #26785f;
+  --chart-2: #e0a94a;
+  --chart-3: #2a659c;
+  --chart-4: #985317;
+  --chart-5: #6b46b0;
+  --chart-6: #5b8def;
+
+  --paper: #ffffff;
+  --paper-ink: #25312d;
+  --plate-deep: #194d40;
+  --plate-mid: #6b7f76;
+
+  /* Nomes antigos, só para as telas ainda não convertidas. Não use em código novo. */
+  --ink: var(--foreground);
+  --line: var(--border);
+  --green: var(--primary);
+  --deep: var(--accent-foreground);
+  --soft: var(--muted);
+}
+
+@layer legacy {
+  .paper {
+    background-color: var(--paper);
+    color: var(--paper-ink);
+  }
+}
+
+/* ----- Escuro ----- */
+
+/* Só em tela: o papel sai sempre no tema claro. */
+@media screen {
+  .dark {
+    color-scheme: dark;
+
+    --background: #0f1714;
+    --card: #17221d;
+    --raised: #1e2b25;
+    --popover: #24322b;
+    --muted: #202e28;
+    --track: #2b3b33;
+    --hover: #1c2923;
+
+    --foreground: #e4ece7;
+    --foreground-soft: #c6d2cb;
+    --foreground-quiet: #a9b8b0;
+    --subtle: #98a89f;
+    --muted-foreground: #92a29a;
+
+    --border: #2b3a33;
+    --border-strong: #3c4e45;
+    --border-accent: #4a7561;
+    --input: #6a7d73;
+    --ring: #7fd0b0;
+
+    --primary: #74c7a6;
+    --primary-foreground: #0a211a;
+    --accent: #1f3b31;
+    --accent-foreground: #b4e2ce;
+    --accent-strong: #26483b;
+    --brand: #1d5444;
+    --brand-foreground: #f1f8f4;
+
+    --success: #7fd0b0;
+    --success-soft: #1f4a3a;
+    --success-ink: #b9ead5;
+    --warning: #e6b75c;
+    --warning-soft: #372c14;
+    --warning-ink: #f2d596;
+    --warning-border: #6e5724;
+    --warning-solid: #d9a441;
+    --destructive: #f2917f;
+    --destructive-foreground: #2c0d08;
+    --danger-soft: #43211c;
+    --danger-ink: #f8bfb5;
+    --danger-border: #7c4036;
+    --info: #8cb8f0;
+    --info-soft: #1f324a;
+    --info-ink: #b3d0f6;
+
+    --violet-soft: #342b4c;
+    --violet-ink: #cfc0f4;
+    --orange-soft: #43301f;
+    --orange-ink: #f3bd98;
+    --chart-1: #5fb593;
+    --chart-2: #e0b05a;
+    --chart-3: #7eb0ea;
+    --chart-4: #e0a070;
+    --chart-5: #b9a0ee;
+    --chart-6: #7ea6f2;
+  }
+}

@@ -73,7 +73,7 @@ function DeliveredInvitation({ delivery, onClose }: { delivery: InvitationDelive
         </DialogDescription>
       </DialogHeader>
       {!delivery.emailSent && (
-        <p role="alert" className="m-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <p role="alert" className="m-0 rounded-lg border border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
           <strong>O e-mail não saiu.</strong> O convite vale mesmo assim: copie o link abaixo e envie por outro canal, ou reenvie mais tarde.
         </p>
       )}

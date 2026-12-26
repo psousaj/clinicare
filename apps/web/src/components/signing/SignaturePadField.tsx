@@ -157,12 +157,12 @@ export const SignaturePadField = forwardRef<SignaturePadHandle, {
   }, [initialImage]);
 
   return (
-    <div ref={fieldRef} className={`relative ${expanded ? 'fixed inset-0 z-50 flex h-dvh max-h-[100dvh] flex-col gap-3 overflow-hidden bg-[#f2f4f1] p-4' : ''}`} style={expanded ? { paddingTop: 'max(1rem, env(safe-area-inset-top))', paddingRight: 'max(1rem, env(safe-area-inset-right))', paddingBottom: 'max(1rem, env(safe-area-inset-bottom))', paddingLeft: 'max(1rem, env(safe-area-inset-left))' } : undefined}>
+    <div ref={fieldRef} className={`relative ${expanded ? 'fixed inset-0 z-50 flex h-dvh max-h-[100dvh] flex-col gap-3 overflow-hidden bg-muted p-4' : ''}`} style={expanded ? { paddingTop: 'max(1rem, env(safe-area-inset-top))', paddingRight: 'max(1rem, env(safe-area-inset-right))', paddingBottom: 'max(1rem, env(safe-area-inset-bottom))', paddingLeft: 'max(1rem, env(safe-area-inset-left))' } : undefined}>
       <div className={expanded ? 'relative flex min-h-0 flex-1 flex-col' : 'relative'}>
       <canvas
         ref={canvasRef}
         tabIndex={0}
-        className={`w-full touch-none rounded-xl border border-[#cbd8d0] bg-[#fbfcfb] shadow-inner transition-[border-color,box-shadow] duration-150 focus-visible:border-[#26785f] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#26785f]/15 ${tall ? 'h-64 sm:h-72' : 'h-48 sm:h-56'} ${className ?? ''} ${expanded ? 'min-h-0 flex-1' : ''}`}
+        className={`w-full paper touch-none rounded-xl border border-border-strong shadow-inner transition-[border-color,box-shadow] duration-150 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-primary/15 ${tall ? 'h-64 sm:h-72' : 'h-48 sm:h-56'} ${className ?? ''} ${expanded ? 'min-h-0 flex-1' : ''}`}
         style={{ touchAction: 'none', ...(expanded ? { height: 'auto', minHeight: 0 } : {}) }}
         aria-label={label}
         onPointerDownCapture={(event) => {
@@ -178,8 +178,8 @@ export const SignaturePadField = forwardRef<SignaturePadHandle, {
         }}
       />
       {!hasStroke && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center" aria-hidden="true">
-          <span className="flex w-[76%] items-center gap-2 border-b border-dotted border-[#9db8ab] pb-2 text-sm font-medium text-[#9db8ab]">
+        <div className="paper pointer-events-none absolute inset-0 grid place-items-center bg-transparent" aria-hidden="true">
+          <span className="flex w-[76%] items-center gap-2 border-b border-dotted border-border-accent pb-2 text-sm font-medium text-muted-foreground">
             <span className="text-base" aria-hidden="true">×</span>
             <span>Assine aqui</span>
           </span>
@@ -187,8 +187,8 @@ export const SignaturePadField = forwardRef<SignaturePadHandle, {
       )}
       {expanded && (
         <div className="flex flex-none items-center justify-end gap-3 pt-1">
-          <button type="button" className="min-h-11 rounded-lg border border-[#d8e2dc] bg-white px-4 text-sm font-semibold text-[#26785f]" onClick={() => { clearField(); onClear?.(); }}>Limpar</button>
-          <button type="button" className="min-h-11 rounded-lg bg-[#26785f] px-5 text-sm font-semibold text-white" onClick={closeExpanded}>Fechar modo ampliado</button>
+          <button type="button" className="min-h-11 rounded-lg border border-border-strong bg-card px-4 text-sm font-semibold text-primary" onClick={() => { clearField(); onClear?.(); }}>Limpar</button>
+          <button type="button" className="min-h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-primary-foreground" onClick={closeExpanded}>Fechar modo ampliado</button>
         </div>
       )}
       </div>

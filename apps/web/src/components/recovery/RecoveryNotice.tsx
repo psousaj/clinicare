@@ -28,7 +28,7 @@ export function RecoveryNotice() {
       </div>
       {reason === 'plan' && (
         <figure className="m-0">
-          <figcaption className="text-xs text-[#5b6862]">Exemplo, com nomes fictícios</figcaption>
+          <figcaption className="text-xs text-foreground-quiet">Exemplo, com nomes fictícios</figcaption>
           <ul className="radar-list">
             {sample.map(([type, name, why, cents]) => (
               <li key={type} className="radar-item"><div className="radar-who"><h3>{name}</h3><p>{why}</p><p className="radar-last">{radarViews[type].label}</p></div><p className="radar-value"><strong>{currency(cents)}</strong> <span>em jogo</span></p></li>

@@ -12,11 +12,11 @@ type GroupedEntry = Entry & { sessions?: number };
 
 const RECENT = 10;
 const kinds: Record<string, { label: string; icon: LucideIcon; tone: string }> = {
-  followup: { label: 'Acompanhamento', icon: FileText, tone: 'bg-[#e6eefb] text-[#2f5c9e]' },
-  appointment: { label: 'Agendamento', icon: CalendarDays, tone: 'bg-[#fbf1d9] text-[#7a5610]' },
+  followup: { label: 'Acompanhamento', icon: FileText, tone: 'bg-info-soft text-info-ink' },
+  appointment: { label: 'Agendamento', icon: CalendarDays, tone: 'bg-warning-soft text-warning-ink' },
   attendance: { label: 'Atendimento', icon: Sparkles, tone: 'bg-accent text-accent-foreground' },
-  payment: { label: 'Pagamento', icon: Wallet, tone: 'bg-[#e9e4f7] text-[#5b449b]' },
-  anamnesis: { label: 'Anamnese', icon: ClipboardList, tone: 'bg-[#f7e8df] text-[#a3521f]' },
+  payment: { label: 'Pagamento', icon: Wallet, tone: 'bg-violet-soft text-violet-ink' },
+  anamnesis: { label: 'Anamnese', icon: ClipboardList, tone: 'bg-orange-soft text-orange-ink' },
 };
 const appointmentOf = (entry: Entry) => entry.type === 'attendance' ? (entry.details as { appointmentId?: string | null } | undefined)?.appointmentId ?? null : null;
 
@@ -36,7 +36,7 @@ function group(events: Entry[]): GroupedEntry[] {
 /** Tudo o que aconteceu com o paciente, do mais recente ao mais antigo. Fotos e mapas ficam na lista de atendimentos. */
 export function PatientTimeline({ events, patientId }: { events: Entry[]; patientId: string }) {
   const [all, setAll] = useState(false);
-  if (!events.length) return <p className="m-0 text-sm text-[#5b6862]">Nada aconteceu ainda. Agendamentos, atendimentos e anamneses aparecem aqui em ordem.</p>;
+  if (!events.length) return <p className="m-0 text-sm text-foreground-quiet">Nada aconteceu ainda. Agendamentos, atendimentos e anamneses aparecem aqui em ordem.</p>;
   const entries = group(events), hidden = entries.length - RECENT;
   return (
     <>

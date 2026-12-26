@@ -51,13 +51,13 @@ export function DocumentViewer({
   downloadUrl?: string | null;
 }) {
   return (
-    <div className="min-h-0 overflow-hidden rounded-2xl border border-[#e3e9e4] bg-white shadow-[0_1px_2px_rgba(20,40,30,0.04),0_16px_40px_-24px_rgba(20,40,30,0.25)]">
-      <div className="flex items-center gap-3 border-b border-[#eef1ed] px-4 py-3 sm:px-5">
-        <span className="flex-none whitespace-nowrap text-sm font-semibold tabular-nums text-[#1f2a26]" role="status">
+    <div className="min-h-0 overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(20,40,30,0.04),0_16px_40px_-24px_rgba(20,40,30,0.25)]">
+      <div className="flex items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
+        <span className="flex-none whitespace-nowrap text-sm font-semibold tabular-nums text-foreground" role="status">
           Página {Math.min(currentPage + 1, Math.max(pageCount, 1))} de {pageCount || '…'}
         </span>
         <span
-          className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-[#eef1ed]"
+          className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-muted"
           role="progressbar"
           aria-valuenow={Math.round(progress * 100)}
           aria-valuemin={0}
@@ -65,13 +65,13 @@ export function DocumentViewer({
           aria-label="Progresso de leitura"
         >
           <span
-            className="block h-full rounded-full bg-[#26785f] transition-[width] duration-300 ease-out"
+            className="block h-full rounded-full bg-primary transition-[width] duration-300 ease-out"
             style={{ width: `${Math.round(progress * 100)}%` }}
           />
         </span>
         {downloadUrl && (
           <a
-            className="-mr-2 inline-flex h-10 flex-none items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-[#26785f] no-underline transition-colors duration-150 hover:bg-[#eef5f1] hover:text-[#194d40]"
+            className="-mr-2 inline-flex h-10 flex-none items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-primary no-underline transition-colors duration-150 hover:bg-accent hover:text-accent-foreground"
             href={downloadUrl}
             download
           >
@@ -79,14 +79,14 @@ export function DocumentViewer({
           </a>
         )}
       </div>
-      <div ref={viewerScrollRef} className="min-h-0 bg-[#f2f4f1] px-3 py-4 sm:px-8 sm:py-6">
+      <div ref={viewerScrollRef} className="min-h-0 bg-muted px-3 py-4 sm:px-8 sm:py-6">
         <div className="mx-auto grid max-w-[720px] gap-4">
           {pdfError && (
-            <p className="m-0 rounded-xl bg-white p-3 text-sm text-[#b3261e]" role="alert">
+            <p className="m-0 rounded-xl bg-card p-3 text-sm text-destructive" role="alert">
               {pdfError}
             </p>
           )}
-          {pageCount === 0 && !pdfError && <div className="aspect-[1/1.414] animate-pulse rounded-md bg-white/70" aria-hidden="true" />}
+          {pageCount === 0 && !pdfError && <div className="aspect-[1/1.414] animate-pulse rounded-md bg-paper/70" aria-hidden="true" />}
           {Array.from({ length: pageCount }, (_, index) => (
             <div
               key={index}
@@ -94,7 +94,7 @@ export function DocumentViewer({
                 pageWrapperRefs.current[index] = el;
               }}
               data-page-index={index}
-              className="overflow-hidden rounded-md bg-white shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]"
+              className="overflow-hidden rounded-md paper shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]"
             >
               <canvas
                 ref={(el) => {
@@ -108,11 +108,11 @@ export function DocumentViewer({
           {pageGeometries.length > 0 && <span ref={viewerEndRef} aria-hidden="true" />}
         </div>
       </div>
-      <div className="flex flex-col gap-1 border-t border-[#eef1ed] px-4 py-4 sm:px-5">
-        <p className={`m-0 text-sm ${hint ? 'font-semibold text-[#8a5a00]' : 'text-[#5b6b64]'}`} role="status">
+      <div className="flex flex-col gap-1 border-t border-border px-4 py-4 sm:px-5">
+        <p className={`m-0 text-sm ${hint ? 'font-semibold text-warning' : 'text-foreground-quiet'}`} role="status">
           {hint ?? readLabel}
         </p>
-        {pdfUrl && <p className="m-0 text-xs text-[#85908b]">Posição automática: sua assinatura entra no rodapé da última página.</p>}
+        {pdfUrl && <p className="m-0 text-xs text-muted-foreground">Posição automática: sua assinatura entra no rodapé da última página.</p>}
       </div>
     </div>
   );

@@ -32,7 +32,7 @@ function ManagementReportPage() {
       // Trocar de mês não empilha no histórico: o Voltar sai do relatório.
       notice={<MonthNavigator month={month} until={current} onChange={(next) => { void navigate({ search: { month: next === current ? undefined : next }, replace: true }); }} />}
     >
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Somando {monthName(month)}…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Somando {monthName(month)}…</p>}
       {query.isError && <section className="panel"><QueryError query={query} /></section>}
       {report && <Sheet report={report} />}
     </PrintPage>
@@ -46,7 +46,7 @@ function Sheet({ report }: { report: ManagementReport }) {
   const tenant = usePermissions().account.data?.tenant;
   const { attendances, newPatients, noShows, cancellations, production, receivedCents, position } = report;
   return (
-    <article data-sheet="statement" aria-label={`Relatório gerencial de ${monthName(report.month)}`} className="print-sheet grid min-w-0 gap-7 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
+    <article data-sheet="statement" aria-label={`Relatório gerencial de ${monthName(report.month)}`} className="print-sheet paper grid min-w-0 gap-7 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 flex-[1_1_16rem]">
           <h2 className="m-0 font-display text-2xl leading-tight font-extrabold tracking-tight">Relatório gerencial</h2>
@@ -59,7 +59,7 @@ function Sheet({ report }: { report: ManagementReport }) {
           <Figure label="Produção" cents={production.totalCents} />
           <Figure label="Recebido" cents={receivedCents} />
         </dl>
-        <p className="m-0 max-w-[68ch] text-sm text-[#5b6862]">Produção é o valor das sessões realizadas no mês; recebido é o dinheiro que entrou no mês, mesmo de sessões de outros meses ou que ainda vão acontecer.</p>
+        <p className="m-0 max-w-[68ch] text-sm text-foreground-quiet">Produção é o valor das sessões realizadas no mês; recebido é o dinheiro que entrou no mês, mesmo de sessões de outros meses ou que ainda vão acontecer.</p>
       </div>
       <dl className="keep-together m-0 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4 print:grid-cols-4">
         <Total label="Atendimentos" amount={whole(attendances)} />
@@ -67,7 +67,7 @@ function Sheet({ report }: { report: ManagementReport }) {
         <Total label="Faltas" amount={whole(noShows)} />
         <Total label="Cancelados" amount={whole(cancellations)} />
       </dl>
-      {attendances === 0 ? <p className="m-0 text-sm text-[#5b6862]">Nenhum atendimento realizado em {monthName(report.month)}.</p> : (
+      {attendances === 0 ? <p className="m-0 text-sm text-foreground-quiet">Nenhum atendimento realizado em {monthName(report.month)}.</p> : (
         <>
           <ProductionTable title="Produção por profissional" column="Profissional" rows={professionalRows(report)} report={report} />
           <ProductionTable title="Produção por serviço" column="Serviço" rows={serviceRows(report)} report={report} />
@@ -75,7 +75,7 @@ function Sheet({ report }: { report: ManagementReport }) {
       )}
       <section aria-labelledby="report-today" className="keep-together rounded-[14px] bg-accent p-4 print:rounded-none print:border-0 print:border-t print:border-solid print:border-border print:bg-transparent print:px-0">
         <h3 id="report-today" className="m-0 font-display text-base font-bold tracking-tight">Como está hoje, {civil(position.date)}</h3>
-        <p className="m-0 mt-1 text-sm text-[#4d5a54]">Não muda com o mês escolhido. O em atraso já está dentro do a receber.</p>
+        <p className="m-0 mt-1 text-sm text-foreground-soft">Não muda com o mês escolhido. O em atraso já está dentro do a receber.</p>
         <dl className="m-0 mt-3 grid grid-cols-2 gap-x-6">
           <Total label="A receber" amount={currency(position.receivableCents)} />
           <Total label="Em atraso" amount={currency(position.overdueCents)} />
@@ -94,12 +94,12 @@ const Total = ({ label, amount }: { label: string; amount: string }) => (
 
 const number = 'py-2 pl-3 sm:pl-6 print:pl-6 text-right align-top whitespace-nowrap tabular-nums';
 /** No celular a quantidade vai para baixo do nome, que costuma ser comprido. */
-const wide = 'hidden sm:table-cell print:table-cell', narrow = 'block text-[13px] text-[#5b6862] sm:hidden print:hidden';
+const wide = 'hidden sm:table-cell print:table-cell', narrow = 'block text-[13px] text-foreground-quiet sm:hidden print:hidden';
 function ProductionTable({ title, column, rows, report: { attendances, production } }: { title: string; column: string; rows: ProductionRow[]; report: ManagementReport }) {
   return (
     <table className="w-full border-collapse text-left text-sm">
       <caption className="pb-1 text-left font-display text-base font-bold tracking-tight">{title}</caption>
-      <thead className="text-xs text-[#5b6862]">
+      <thead className="text-xs text-foreground-quiet">
         <tr className="[overflow-wrap:normal]">
           <th scope="col" className="w-full py-2 pr-3 font-medium">{column}</th>
           <th scope="col" className={`${wide} py-2 pl-6 text-right font-medium`}>Atendimentos</th>

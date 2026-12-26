@@ -34,7 +34,7 @@ export function ScheduleDialog({ followup, onClose }: { followup: Followup; onCl
       <DialogContent>
         <DialogHeader className="text-left">
           <DialogTitle className="pr-6 font-display text-xl leading-tight font-bold tracking-tight">Definir vencimentos</DialogTitle>
-          <DialogDescription className="text-[#5b6862]">Combine com o paciente em quantas vezes e em que dias ele paga, e veja quem está em atraso.</DialogDescription>
+          <DialogDescription className="text-foreground-quiet">Combine com o paciente em quantas vezes e em que dias ele paga, e veja quem está em atraso.</DialogDescription>
         </DialogHeader>
         <StandardPlanNotice feature={INSTALLMENTS_FEATURE} upsell="Parcelas com vencimento estão disponíveis no Standard e no Pró." />
         <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Fechar</Button></DialogFooter>
@@ -113,7 +113,7 @@ function ScheduleForm({ followup, onClose }: { followup: Followup; onClose: () =
         <Button type="button" variant={rows.length ? 'outline' : 'default'} onClick={split}>{rows.length ? 'Gerar de novo' : 'Gerar'}</Button>
         {splitError && <p id={`${id}-split`} role="alert" className="text-destructive">{splitError}</p>}
       </div>
-      {received > 0 && !rows.length && <p className="m-0 text-sm text-[#5b6862]">Já foram recebidos {currency(received)}. As parcelas dividem o que falta: {currency(total - received)}.</p>}
+      {received > 0 && !rows.length && <p className="m-0 text-sm text-foreground-quiet">Já foram recebidos {currency(received)}. As parcelas dividem o que falta: {currency(total - received)}.</p>}
       {rows.length > 0 && (
         <>
           <ol className="schedule-rows" aria-label="Datas e valores">

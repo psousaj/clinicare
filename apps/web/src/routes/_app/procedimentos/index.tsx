@@ -95,7 +95,7 @@ function Catalog() {
         <div className="mb-3 flex flex-wrap items-center gap-3 max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto]">
           <div role="tablist" aria-label="Catálogo" className="inline-flex rounded-lg bg-muted p-1 max-md:col-span-2 max-md:[&>button]:flex-1">
             {([['procedimentos', `Procedimentos (${procedureList.length})`], ['combos', `Combos (${comboList.length})`]] as const).map(([value, label]) => (
-              <button key={value} type="button" role="tab" aria-selected={aba === value} onClick={() => setSearch({ aba: value })} className={cn('cursor-pointer rounded-lg border-0 px-3.5 py-2 text-sm font-medium transition-[background-color,color,box-shadow] duration-[200ms] ease-[cubic-bezier(0.23,1,0.32,1)]', aba === value ? 'bg-background text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground')}>{label}</button>
+              <button key={value} type="button" role="tab" aria-selected={aba === value} onClick={() => setSearch({ aba: value })} className={cn('cursor-pointer rounded-lg border-0 px-3.5 py-2 text-sm font-medium transition-[background-color,color,box-shadow] duration-[200ms] ease-[cubic-bezier(0.23,1,0.32,1)]', aba === value ? 'bg-raised text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground')}>{label}</button>
             ))}
           </div>
           <label className="search-box m-0 min-w-56 flex-1 max-md:min-w-0">

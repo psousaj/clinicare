@@ -28,8 +28,8 @@ const outcomeByCode: Record<string, Exclude<Outcome['kind'], 'accepted'>> = {
   INVITATION_ACCOUNT_HAS_CLINIC: 'other-clinic',
   TEAM_ALREADY_MEMBER: 'already-member',
 };
-const notice = 'm-0 text-[15px] leading-relaxed text-[#25312d]';
-const highlight = 'm-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]';
+const notice = 'm-0 text-[15px] leading-relaxed text-foreground';
+const highlight = 'm-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-accent-foreground';
 const HEADLINE = 'Agenda, pacientes e contratos da clínica, com o acesso certo para cada pessoa.';
 const sameEmail = (a: string | null | undefined, b: string) => a?.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -150,8 +150,8 @@ function OpenInvitation({ token, invitation, sessionEmail, onOutcome }: { token:
       <form onSubmit={(event) => { void submit(event); }} className="grid gap-5">
         <div className="grid gap-1 rounded-lg border border-border p-4 text-sm">
           <strong>Perfil: {roleLabels[invitation.role]}</strong>
-          <span className="text-[#5b6862]">{roleDescriptions[invitation.role]}</span>
-          <span className="text-[#5b6862]">Convite válido até {shortDate(invitation.expiresAt)}.</span>
+          <span className="text-foreground-quiet">{roleDescriptions[invitation.role]}</span>
+          <span className="text-foreground-quiet">Convite válido até {shortDate(invitation.expiresAt)}.</span>
         </div>
         {mode === 'other-account' && (
           <p role="status" className={notice}>Você está conectado como <strong>{sessionEmail}</strong>, mas o convite é para <strong>{invitation.email}</strong>. Saia desta conta para continuar; o convite permanece aberto aqui.</p>

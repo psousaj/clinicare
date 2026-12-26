@@ -36,7 +36,7 @@ export function PendingRequirements({ followups, patientId }: { followups: Follo
             <div className="flex flex-wrap items-center gap-2">
               {canSendLink
                 ? <Button variant="outline" size="sm" onClick={() => copyLink(form.id).catch(() => undefined)}><Copy aria-hidden="true" /> Copiar link</Button>
-                : <span className="text-sm text-[#5b6862]" role="status">O envio por link exige Standard.</span>}
+                : <span className="text-sm text-foreground-quiet" role="status">O envio por link exige Standard.</span>}
               <Button size="sm" asChild><Link to="/pacientes/$patientId/anamneses/$formId" params={{ patientId, formId: form.id }}>Preencher agora</Link></Button>
             </div>
           </li>
