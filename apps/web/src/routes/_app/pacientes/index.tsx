@@ -42,8 +42,8 @@ function Patients() {
         {canArchive && <FilterPills label="Situação do cadastro" options={[['active', 'Ativos'], ['archived', 'Arquivados']] as const} value={archived ? 'archived' : 'active'} onChange={(value) => { void navigate({ search: (current) => ({ ...current, archived: value === 'archived' ? true : undefined }) }); }} />}
       </div>
       <QueryError query={patients} />
-      {patients.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando pacientes…</p>}
-      {patients.isSuccess && found.length === 0 && <p role="status" className="m-0 text-sm text-[#5b6862]">{q ? `Nada encontrado para “${q}”.` : archived ? 'Nenhum paciente arquivado.' : 'Nenhum paciente cadastrado ainda.'}</p>}
+      {patients.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando pacientes…</p>}
+      {patients.isSuccess && found.length === 0 && <p role="status" className="m-0 text-sm text-foreground-quiet">{q ? `Nada encontrado para “${q}”.` : archived ? 'Nenhum paciente arquivado.' : 'Nenhum paciente cadastrado ainda.'}</p>}
       {found.map((patient) => (
         <div key={patient.id} className="flex items-center gap-2 border-b border-border last:border-b-0 [&>.patient-row]:min-w-0 [&>.patient-row]:flex-1 [&>.patient-row]:border-b-0">
           <PatientRow patient={patient} />

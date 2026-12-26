@@ -115,7 +115,7 @@ export function ConvertDialog({ opportunity, onClose }: { opportunity: Opportuni
         <DialogContent>
           <DialogHeader className="text-left">
             <DialogTitle className="pr-6 font-display text-xl leading-tight font-bold tracking-tight wrap-anywhere">{created || outcome === 'created' ? `${patient.fullName} agora é paciente` : outcome === 'linked' ? `Vinculada a ${patient.fullName}` : `Já estava vinculada a ${patient.fullName}`}</DialogTitle>
-            <DialogDescription className="leading-relaxed text-[#5b6862]" role="status">
+            <DialogDescription className="leading-relaxed text-foreground-quiet" role="status">
               {created || outcome === 'created' ? 'O cadastro foi criado e vinculado à oportunidade.' : outcome === 'linked' ? 'Usamos o cadastro que já existia, sem criar outro.' : 'Alguém já tinha feito o vínculo, então nada mudou.'}
               {' '}A etapa no quadro continua a mesma.
             </DialogDescription>

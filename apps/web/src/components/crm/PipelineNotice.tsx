@@ -28,7 +28,7 @@ export function PipelineNotice() {
       </div>
       {reason === 'plan' && (
         <figure className="crm-sample m-0">
-          <figcaption className="mb-2 text-xs text-[#5b6862]">Exemplo de quadro, com nomes fictícios</figcaption>
+          <figcaption className="mb-2 text-xs text-foreground-quiet">Exemplo de quadro, com nomes fictícios</figcaption>
           <div className="crm-stages" aria-hidden="true">
             {stages.map((stage) => <div key={stage} className="crm-stage" data-stage={stage}><span>{stageLabels[stage]}</span> <strong>{sample[stage]?.length ?? 0}</strong></div>)}
           </div>

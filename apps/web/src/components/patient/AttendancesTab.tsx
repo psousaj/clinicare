@@ -36,7 +36,7 @@ function AttendanceList({ attendances, patientId, onRegister }: { attendances: A
       {attendances.length === 0 && (
         <div className="patient-empty"><p>Nenhum atendimento registrado.{onRegister && ' O registro guarda observações, fotos e o mapa de aplicações.'}</p>{onRegister && <Button type="button" size="sm" variant="outline" onClick={onRegister}>Registrar o primeiro</Button>}</div>
       )}
-      {attendances.length > 0 && !isPending && !canUsePhotos && <p className="m-0 mb-2 text-sm text-[#5b6862]" role="status">As fotos existentes foram preservadas; consulta e envio de fotos exigem Standard.</p>}
+      {attendances.length > 0 && !isPending && !canUsePhotos && <p className="m-0 mb-2 text-sm text-foreground-quiet" role="status">As fotos existentes foram preservadas; consulta e envio de fotos exigem Standard.</p>}
       {attendances.length > 0 && (
         <ul className="patient-rows">
           {(all ? attendances : attendances.slice(0, RECENT)).map((entry) => <AttendanceRow key={entry.details!.id} entry={entry} patientId={patientId} canUsePhotos={canUsePhotos} readOnly={!onRegister} />)}

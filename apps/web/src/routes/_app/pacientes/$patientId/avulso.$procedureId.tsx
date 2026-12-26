@@ -24,7 +24,7 @@ function NewStandaloneAttendance() {
       </div>
       <QueryError query={procedures} />
       {procedures.isSuccess && !procedure && <p className="section-note" role="alert">Procedimento avulso não encontrado.</p>}
-      {archived && <p className="m-0 text-sm text-[#5b6862]" role="status">{ARCHIVED_TEXT}</p>}
+      {archived && <p className="m-0 text-sm text-foreground-quiet" role="status">{ARCHIVED_TEXT}</p>}
       {procedure && !archived && <AttendanceRecordForm patientId={patientId} procedureName={procedure.name} schema={(procedure.sessionSchema ?? { type: 'object', properties: {} }) as Record<string, unknown>} target={{ procedureId: procedure.id, priceCents: procedure.priceCents }} />}
     </section>
   );

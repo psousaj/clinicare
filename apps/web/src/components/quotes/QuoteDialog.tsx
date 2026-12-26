@@ -55,7 +55,7 @@ export function QuoteDialog({ owner, person, procedureId, start, onClose }: Quot
       <DialogContent className="max-h-[90dvh] overflow-y-auto max-sm:p-5">
         <DialogHeader className="text-left">
           <DialogTitle ref={title} tabIndex={-1} className="pr-6 font-display text-xl leading-tight font-bold tracking-tight outline-none">{heading}</DialogTitle>
-          <DialogDescription className="leading-relaxed text-[#5b6862] wrap-anywhere">{description}</DialogDescription>
+          <DialogDescription className="leading-relaxed text-foreground-quiet wrap-anywhere">{description}</DialogDescription>
         </DialogHeader>
         {!opened && <>
           <StandardPlanNotice feature={[QUOTES_FEATURE, 'followups']} upsell="O orçamento online está disponível no Pró." />
@@ -139,7 +139,7 @@ function SendLink({ quote, url, person, onClose }: { quote: Quote; url: string; 
           <Input id={id} readOnly value={url} className="min-w-0" onFocus={(event) => event.target.select()} />
           <CopyButton text={url} label="Copiar" />
         </div>
-        <p className="m-0 text-xs text-[#5b6862]">O link só aparece agora. Se precisar dele depois, use “Enviar de novo”.</p>
+        <p className="m-0 text-xs text-foreground-quiet">O link só aparece agora. Se precisar dele depois, use “Enviar de novo”.</p>
       </div>
       <DialogFooter><Button type="button" variant="outline" onClick={onClose}>Concluir</Button></DialogFooter>
     </>

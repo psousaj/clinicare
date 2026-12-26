@@ -28,8 +28,8 @@ export function PixQr({ payload, label }: { payload: string; label: string }) {
   const id = useId();
   return (
     <div className="grid min-w-0 justify-items-center gap-3">
-      <svg role="img" aria-label={`${label}. O mesmo código está em texto logo abaixo.`} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="h-auto w-full max-w-[260px] rounded-lg border border-border bg-white">
-        <path fill="#000" d={path} />
+      <svg role="img" aria-label={`${label}. O mesmo código está em texto logo abaixo.`} viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" className="h-auto w-full max-w-[260px] rounded-lg border border-border paper">
+        <path fill="black" d={path} />
       </svg>
       <div className="grid w-full gap-1.5">
         <Label htmlFor={id}>Pix copia e cola</Label>

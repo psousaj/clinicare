@@ -64,13 +64,13 @@ export function CurrentDocument({ history, loading, downloadUrl, selfId, classNa
     : loading ? 'Verificando quem já assinou…' : 'Não foi possível verificar quem já assinou.';
   return (
     <section
-      className={cn('flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#e3e9e4] bg-white px-4 py-3', className)}
+      className={cn('flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3', className)}
       aria-label="Documento atual"
     >
       <div className="min-w-40 flex-1">
-        <p className="m-0 text-sm font-bold text-[#1f2a26]">Documento atual</p>
-        {state && <p className="m-0 mt-0.5 text-sm leading-snug text-[#4a5a53]">{state}</p>}
-        {!downloadUrl && !loading && <p className="m-0 mt-0.5 text-sm leading-snug text-[#4a5a53]">O PDF ainda não está disponível.</p>}
+        <p className="m-0 text-sm font-bold text-foreground">Documento atual</p>
+        {state && <p className="m-0 mt-0.5 text-sm leading-snug text-foreground-soft">{state}</p>}
+        {!downloadUrl && !loading && <p className="m-0 mt-0.5 text-sm leading-snug text-foreground-soft">O PDF ainda não está disponível.</p>}
       </div>
       {downloadUrl && (
         <Button variant="outline" className="min-h-11 text-foreground" asChild>
@@ -81,7 +81,7 @@ export function CurrentDocument({ history, loading, downloadUrl, selfId, classNa
   );
 }
 
-const sectionTitle = 'm-0 mb-1.5 text-sm font-bold text-[#1f2a26]';
+const sectionTitle = 'm-0 mb-1.5 text-sm font-bold text-foreground';
 const plainList = 'm-0 grid list-none gap-1.5 p-0';
 
 type HistoryProps = { history?: DocumentHistory; loading: boolean; onRetry?: () => void };
@@ -96,7 +96,7 @@ export function RevisionHistoryContent({ history, loading, onRetry }: HistoryPro
     return label && label !== actor.name ? ` (${label})` : '';
   };
   return (
-    <div className="grid gap-4 text-sm text-[#40524a]">
+    <div className="grid gap-4 text-sm text-foreground-soft">
       {!history && (loading
         ? <p className="m-0" role="status">Carregando o histórico…</p>
         : (
@@ -113,15 +113,15 @@ export function RevisionHistoryContent({ history, loading, onRetry }: HistoryPro
               <p className="m-0 mb-2">Cada assinatura gera uma nova revisão do mesmo contrato. As anteriores ficam guardadas aqui.</p>
               <ul className="m-0 grid list-none p-0" aria-label="Revisões preservadas">
                 {revisions.map((revision) => (
-                  <li key={revision.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-0 border-b border-solid border-[#eef1ed] py-1 last:border-b-0">
+                  <li key={revision.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 border-0 border-b border-solid border-border py-1 last:border-b-0">
                     <span>
-                      <strong className="text-[#1f2a26]">Revisão {revision.version}</strong> · {revision.originLabel}
+                      <strong className="text-foreground">Revisão {revision.version}</strong> · {revision.originLabel}
                       {revision.promotedBy && revision.promotedBy.methodLabel !== revision.originLabel && ` · ${revision.promotedBy.methodLabel}`} · {dateTime(revision.createdAt)}
                     </span>
                     {revision.id === currentId
-                      ? <span className="font-semibold text-[#194d40]">Documento atual</span>
+                      ? <span className="font-semibold text-accent-foreground">Documento atual</span>
                       : revision.downloadUrl && (
-                        <a className="inline-flex min-h-11 items-center font-semibold text-[#26785f] underline underline-offset-4 md:min-h-9" href={revision.downloadUrl} download>
+                        <a className="inline-flex min-h-11 items-center font-semibold text-primary underline underline-offset-4 md:min-h-9" href={revision.downloadUrl} download>
                           Baixar PDF da revisão {revision.version}
                         </a>
                       )}
@@ -174,12 +174,12 @@ export function RevisionHistoryContent({ history, loading, onRetry }: HistoryPro
 export function RevisionHistory({ onOpen, ...content }: HistoryProps & { onOpen?: () => void }) {
   return (
     <details className="group min-w-0" onToggle={(event) => { if (event.currentTarget.open) onOpen?.(); }}>
-      <summary className="inline-flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-semibold text-[#5b6b64] outline-none transition-colors hover:text-[#1f2a26] focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-9 [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-11 w-fit cursor-pointer list-none items-center gap-1.5 rounded-md text-sm font-semibold text-foreground-quiet outline-none transition-colors hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-9 [&::-webkit-details-marker]:hidden">
         <History className="size-4" aria-hidden="true" />
         Ver histórico de revisões
         <ChevronDown className="size-4 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
       </summary>
-      <div className="mt-2 rounded-2xl border border-[#e3e9e4] bg-white p-4 sm:p-5">
+      <div className="mt-2 rounded-2xl border border-border bg-card p-4 sm:p-5">
         <RevisionHistoryContent {...content} />
       </div>
     </details>

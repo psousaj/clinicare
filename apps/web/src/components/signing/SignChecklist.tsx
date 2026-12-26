@@ -18,10 +18,10 @@ export function SignChecklist({ items, pendingId }: { items: ChecklistItem[]; pe
             data-checklist-item={item.id}
             className={`flex items-center gap-2 rounded-lg px-2.5 py-2 ring-1 ring-inset transition-colors duration-200 ${
               pending
-                ? 'bg-[#fef6e4] font-semibold text-[#7c4a03] ring-[#e8c87a]'
+                ? 'bg-warning-soft font-semibold text-warning-ink ring-warning-border'
                 : item.done
-                  ? 'bg-[#eef5f1] font-medium text-[#194d40] ring-transparent'
-                  : 'bg-white text-[#5b6b64] ring-[#e9ede8]'
+                  ? 'bg-accent font-medium text-accent-foreground ring-transparent'
+                  : 'bg-card text-foreground-quiet ring-border'
             }`}
             style={pending ? { animation: 'sign-shake 300ms ease-out' } : undefined}
             aria-current={pending ? 'true' : undefined}
@@ -29,7 +29,7 @@ export function SignChecklist({ items, pendingId }: { items: ChecklistItem[]; pe
             <span
               aria-hidden="true"
               className={`grid size-5 flex-none place-items-center rounded-full text-[11px] font-bold ${
-                item.done ? 'bg-[#26785f] text-white' : pending ? 'bg-[#e8a13d] text-white' : 'bg-[#eef1ed] text-[#85908b]'
+                item.done ? 'bg-primary text-primary-foreground' : pending ? 'bg-warning-solid text-primary-foreground' : 'bg-muted text-muted-foreground'
               }`}
               style={{ animationDelay: `${index * 40}ms` }}
             >
@@ -61,7 +61,7 @@ export function SigningSteps({ stepIndex, steps, onBackStep }: { stepIndex: numb
           >
             <span
               className={`grid size-7 flex-none place-items-center rounded-full text-[13px] font-bold transition-colors duration-200 ${
-                done || current ? 'bg-[#26785f] text-white' : 'bg-white text-[#85908b] ring-1 ring-inset ring-[#d5ddd7]'
+                done || current ? 'bg-primary text-primary-foreground' : 'bg-card text-muted-foreground ring-1 ring-inset ring-border-strong'
               }`}
               aria-hidden="true"
             >
@@ -70,7 +70,7 @@ export function SigningSteps({ stepIndex, steps, onBackStep }: { stepIndex: numb
             {index < stepIndex && onBackStep ? (
               <button
                 type="button"
-                className="flex-none border-0 bg-transparent p-0 text-sm font-semibold text-[#26785f] underline decoration-[#26785f]/30 underline-offset-4 hover:decoration-[#26785f]"
+                className="flex-none border-0 bg-transparent p-0 text-sm font-semibold text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary"
                 aria-label={`Voltar para ${item.label}`}
                 onClick={() => onBackStep(index)}
               >
@@ -79,14 +79,14 @@ export function SigningSteps({ stepIndex, steps, onBackStep }: { stepIndex: numb
             ) : (
               <span
                 className={`flex-none text-sm ${
-                  current ? 'font-bold text-[#1f2a26]' : done ? 'font-semibold text-[#26785f]' : 'text-[#85908b]'
+                  current ? 'font-bold text-foreground' : done ? 'font-semibold text-primary' : 'text-muted-foreground'
                 }`}
               >
                 {item.label}
               </span>
             )}
             {index < steps.length - 1 && (
-              <span className={`mx-1 h-0.5 min-w-3 flex-1 rounded-full ${done ? 'bg-[#26785f]' : 'bg-[#e3e9e4]'}`} aria-hidden="true" />
+              <span className={`mx-1 h-0.5 min-w-3 flex-1 rounded-full ${done ? 'bg-primary' : 'bg-track'}`} aria-hidden="true" />
             )}
           </li>
         );

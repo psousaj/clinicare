@@ -46,7 +46,7 @@ function typedSession(date: string, start: string, end: string) {
 }
 function OvernightNote({ date, start, end }: { date: string | undefined; start: string | undefined; end: string | undefined }) {
   const endsOn = date && start && end ? typedSession(date, start, end).endsOn : null;
-  return endsOn && <p role="status" className="m-0 -mt-2 text-sm text-[#5b6862]">Termina no dia seguinte, {civil(endsOn)}.</p>;
+  return endsOn && <p role="status" className="m-0 -mt-2 text-sm text-foreground-quiet">Termina no dia seguinte, {civil(endsOn)}.</p>;
 }
 const sessionText = (start: string, end: string) => `${new Date(start).toLocaleString('pt-BR')} – ${new Date(end).toLocaleTimeString('pt-BR')}${localDate(start) === localDate(end) ? '' : ' do dia seguinte'}`;
 
@@ -182,7 +182,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
     >
       {appointment ? (
         <>
-          {appointmentFrozen && <p role="status" className="m-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Agendamento congelado: alterações, exclusão e confirmação exigem Pró. O histórico foi preservado.</p>}
+          {appointmentFrozen && <p role="status" className="m-0 rounded-lg border border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">Agendamento congelado: alterações, exclusão e confirmação exigem Pró. O histórico foi preservado.</p>}
           {confirmed && <p role="status" className="m-0 rounded-lg border border-border bg-muted p-3 text-sm">O atendimento já foi confirmado. Horário, procedimentos e quem atende não podem mais ser alterados.</p>}
           <div role="group" aria-label="Situação do agendamento" className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <StatusBadge tone={statusTone(appointment.status)} icon={confirmed ? <CircleCheckBig className="size-3" aria-hidden="true" /> : undefined}>{statusLabel(appointment.status)}</StatusBadge>
@@ -200,8 +200,8 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
           </fieldset>
           <OvernightNote date={date} start={start} end={end} />
           <div className="rounded-lg border border-border p-3"><div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Procedimentos agendados</div><ul className="m-0 grid gap-1 text-sm">{appointment.items.map((item) => <li key={item.id} className="flex items-center gap-2">{canConfirm && <Checkbox checked={selectedItemIds.includes(item.id)} onCheckedChange={(checked) => setSelectedItemIds((current) => checked === true ? [...new Set([...current, item.id])] : current.filter((id) => id !== item.id))} disabled={locked || item.confirmationStatus === 'confirmed'} aria-label={`Selecionar ${item.procedureName}`} />} <span>{item.procedureName}{item.quantity > 1 ? ` ×${item.quantity}` : ''}</span> <StatusBadge tone={item.followupItemId ? 'neutral' : 'warning'}>{item.followupItemId ? 'Abate o plano' : 'Avulso'}</StatusBadge></li>)}</ul>
-            {!locked && paidCents > 0 && <p role="status" className="m-0 mt-3 rounded-lg border border-solid border-[#bfdccf] bg-[#e8f2ed] p-3 text-sm text-[#124132]"><strong>{currency(paidCents)} já entrou neste atendimento.</strong>{canConfirm && ' Falta só confirmar.'}{canConfirm && unpaidFollowups[0] && ` Ainda há ${currency(unpaidFollowups[0].due)} a receber de ${unpaidFollowups[0].followup.offerName}.`}</p>}
-            {canConfirm && !locked && (!paidCents || paymentStep) && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3"><strong className="text-sm">{paidCents ? 'Complemento do pagamento' : 'Pagamento do acompanhamento pendente'}</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><PaymentMethodOptions /></NativeSelect></Field></div></div>}
+            {!locked && paidCents > 0 && <p role="status" className="m-0 mt-3 rounded-lg border border-solid border-border-accent bg-accent p-3 text-sm text-success-ink"><strong>{currency(paidCents)} já entrou neste atendimento.</strong>{canConfirm && ' Falta só confirmar.'}{canConfirm && unpaidFollowups[0] && ` Ainda há ${currency(unpaidFollowups[0].due)} a receber de ${unpaidFollowups[0].followup.offerName}.`}</p>}
+            {canConfirm && !locked && (!paidCents || paymentStep) && unpaidFollowups.length > 0 && <div className="mt-3 grid gap-2 rounded-lg border border-warning-border bg-warning-soft p-3"><strong className="text-sm">{paidCents ? 'Complemento do pagamento' : 'Pagamento do acompanhamento pendente'}</strong><p className="m-0 text-xs text-muted-foreground">Saldo de {unpaidFollowups[0]!.followup.offerName}: {currency(unpaidFollowups[0]!.due)}. Informe o valor recebido agora ou deixe zero para registrar depois no Financeiro.</p><div className="grid gap-2 sm:grid-cols-2"><Field label="Valor recebido (R$)"><Input aria-label="Valor recebido do plano" inputMode="decimal" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder="0,00" /></Field><Field label="Forma de pagamento"><NativeSelect aria-label="Forma de pagamento da confirmação" value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as typeof paymentMethod)}><PaymentMethodOptions /></NativeSelect></Field></div></div>}
             {canConfirm && !locked && appointment.items.some((item) => !item.followupItemId && selectedItemIds.includes(item.id)) && <p className="m-0 mt-3 text-xs text-muted-foreground">Ao confirmar, cada avulso gera uma cobrança com o preço do procedimento.</p>}
             {!canConfirm && !locked && <p className="m-0 mt-3 text-xs text-muted-foreground">A confirmação do atendimento é feita por quem atende. Você pode remarcar, trocar quem atende ou excluir o agendamento.</p>}
             {canConfirm && !locked && <div className="mt-3 flex flex-wrap gap-2">{!paidCents && unpaidFollowups.length > 0 && !paymentStep ? <Button type="button" disabled={appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => setPaymentStep(true)}>Continuar para pagamento</Button> : <Button type="button" disabled={saving || appointment.status !== 'planned' && appointment.status !== 'rescheduled'} onClick={() => confirmAttendance()}>{paymentStep ? 'Registrar e confirmar atendimento' : 'Confirmar atendimento'}</Button>}{paidCents > 0 && unpaidFollowups.length > 0 && !paymentStep && <Button type="button" variant="outline" disabled={saving} onClick={() => setPaymentStep(true)}>Receber complemento</Button>}{paymentStep && <Button type="button" variant="outline" disabled={saving} onClick={() => { setPaymentAmount(''); setPaymentStep(false); }}>Voltar</Button>}</div>}</div>
@@ -213,7 +213,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
         </>
       )}
       {conflict && (
-        <div ref={showInView} role="alert" className="grid justify-items-start gap-3 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <div ref={showInView} role="alert" className="grid justify-items-start gap-3 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
           <p className="m-0"><strong>{conflict.message}</strong> Nada foi salvo. Escolha outro horário ou outro profissional, ou marque mesmo assim, como encaixe.</p>
           <Button type="button" variant="outline" disabled={saving} onClick={fitIn}>{conflict.retry ? 'Marcar como encaixe' : 'Marcar como encaixe e confirmar'}</Button>
         </div>
@@ -313,8 +313,8 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
         </div>
         <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted"><div className={left < 0 ? 'h-full rounded-full bg-destructive transition-[width] duration-300 ease-out' : 'h-full rounded-full bg-primary transition-[width] duration-300 ease-out'} style={{ width: `${capacity > 0 ? Math.min(100, (used / capacity) * 100) : 0}%` }} /></div>
       </div>
-      {pending.length > 0 && <p role="alert" className="m-0 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Procedimentos bloqueados por anamnese pendente ({pending.join(", ")}). Conclua na ficha do paciente para liberar o agendamento.</p>}
-      {blockedOffers.length > 0 && <p role="alert" className="m-0 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Ainda sem liberação para agendar: {blockedOffers.join(', ')}. Quem atende precisa concluir a anamnese ou a assinatura do contrato.</p>}
+      {pending.length > 0 && <p role="alert" className="m-0 rounded-lg bg-warning-soft p-3 text-sm text-warning-ink">Procedimentos bloqueados por anamnese pendente ({pending.join(", ")}). Conclua na ficha do paciente para liberar o agendamento.</p>}
+      {blockedOffers.length > 0 && <p role="alert" className="m-0 rounded-lg bg-warning-soft p-3 text-sm text-warning-ink">Ainda sem liberação para agendar: {blockedOffers.join(', ')}. Quem atende precisa concluir a anamnese ou a assinatura do contrato.</p>}
       <fieldset className="m-0 grid gap-2 border-0 border-l-4 border-primary p-3 pl-4">
         <legend className="px-1 text-sm font-semibold text-primary">Do acompanhamento <StatusBadge tone="success">ABATE SESSÕES</StatusBadge></legend>
         <p className="m-0 text-xs text-muted-foreground">Selecione aqui para usar uma sessão já contratada. A baixa acontece quando confirmar o atendimento.</p>
@@ -334,8 +334,8 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
           </div>
         ))}
       </fieldset>
-      <fieldset className="m-0 grid gap-2 border-0 border-l-4 border-amber-500 p-3 pl-4">
-        <legend className="px-1 text-sm font-semibold text-amber-900">Avulso <StatusBadge tone="warning">COBRADO À PARTE</StatusBadge></legend>
+      <fieldset className="m-0 grid gap-2 border-0 border-l-4 border-warning-solid p-3 pl-4">
+        <legend className="px-1 text-sm font-semibold text-warning-ink">Avulso <StatusBadge tone="warning">COBRADO À PARTE</StatusBadge></legend>
         <p className="m-0 text-xs text-muted-foreground">Selecione aqui para cobrar como avulso. A cobrança é criada quando o atendimento for confirmado. Isso <strong>não usa</strong> sessões do plano, mesmo que o procedimento tenha o mesmo nome.</p>
         {avulsos.length === 0 && <p className="m-0 text-sm text-muted-foreground">Nenhum procedimento avulso cadastrado.</p>}
         {avulsos.map((procedure) => {
@@ -345,7 +345,7 @@ function AppointmentFields({ selection, lockedPatientId, patients, followups, pr
             <Label key={procedure.id} className="cursor-pointer gap-3 rounded-lg border border-border px-3 py-2.5 transition-colors duration-150 hover:bg-muted/40">
               <Checkbox checked={checked} disabled={!checked && (!fits(minutes) || blockedStandalone.has(procedure.id))} onCheckedChange={(value) => change(key, value === true ? 1 : 0)} />
               <span className="flex-1 text-sm"><strong>{procedure.name}</strong> <span className="text-xs text-muted-foreground">· {minutes} min · avulso</span>
-                {contracted && <span className="mt-0.5 block text-xs font-medium text-amber-800">Também contratado no plano: marcar aqui faz avulso (não abate). Para abater, marque na seção do acompanhamento acima.</span>}
+                {contracted && <span className="mt-0.5 block text-xs font-medium text-warning-ink">Também contratado no plano: marcar aqui faz avulso (não abate). Para abater, marque na seção do acompanhamento acima.</span>}
               </span>
             </Label>
           );
@@ -415,9 +415,9 @@ export function NewFollowupDialog({ open, patientId, patients, combos, plans, ev
         </>
       )}
       <OfferFields lockedPatientId={patientId} patients={patients} combos={canApplyCombos ? combos : []} plans={canApplyPlans ? plans : []} events={canApplyEvents ? events : []} />
-      {refusal && <p role="alert" className="m-0 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>{refusal}</strong> Nada foi criado. Escolha outra oferta, ou peça para ajustar as datas do combo em Procedimentos.</p>}
+      {refusal && <p role="alert" className="m-0 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink"><strong>{refusal}</strong> Nada foi criado. Escolha outra oferta, ou peça para ajustar as datas do combo em Procedimentos.</p>}
       {profileRequired && (
-        <p role="alert" className="m-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <p role="alert" className="m-0 rounded-lg border border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
           Esta oferta gera contrato, e ele sai com o seu registro profissional. Nada foi criado ainda: complete o perfil e tente de novo.{' '}
           <Link to="/configuracoes" search={{ tab: 'identity' }} className="font-semibold underline">Completar meu perfil profissional</Link>
         </p>
@@ -453,7 +453,7 @@ function OfferFields({ lockedPatientId, patients, combos, plans, events }: { loc
           {events.filter((event) => event.active !== false).map((event) => <NativeSelectOption key={event.id} value={`event:${event.id}`}>{offerLabel('event', `${event.name} (${event.eventDate.split('-').reverse().join('/')})`)}</NativeSelectOption>)}
         </NativeSelect>
       </Field>
-      {hiddenCombos && <p className="m-0 -mt-2 text-sm text-[#5b6862]">{hiddenCombos}</p>}
+      {hiddenCombos && <p className="m-0 -mt-2 text-sm text-foreground-quiet">{hiddenCombos}</p>}
       {price !== undefined && <p className="m-0 text-sm text-muted-foreground">Valor: <strong className="text-foreground">{currency(price)}</strong></p>}
       {type === 'event' && <p className="m-0 text-xs text-muted-foreground">Entra com os Procedimentos do evento inteiros do dia; ajuste o que não for fazer pelo card de acompanhamento do paciente.</p>}
     </>
@@ -489,7 +489,7 @@ function PaymentForm({ followup, appointment, onClose }: { followup: Followup; a
       }}
     >
       <Field label="Valor recebido R$" name="amount" type="number" step="0.01" min="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required />
-      {suggestion.reason !== 'all' && <p className="m-0 -mt-3 text-sm text-[#5b6862]">Começa com {suggestion.reason === 'overdue' ? 'o que está em atraso' : 'a próxima parcela'}. Mude se o paciente pagar outro valor.</p>}
+      {suggestion.reason !== 'all' && <p className="m-0 -mt-3 text-sm text-foreground-quiet">Começa com {suggestion.reason === 'overdue' ? 'o que está em atraso' : 'a próxima parcela'}. Mude se o paciente pagar outro valor.</p>}
       <Field label="Forma de pagamento">
         <NativeSelect name="method" value={method} onChange={(event) => setMethod(event.target.value as typeof method)}><PaymentMethodOptions /></NativeSelect>
       </Field>
@@ -497,7 +497,7 @@ function PaymentForm({ followup, appointment, onClose }: { followup: Followup; a
       {method === 'cash' && (
         <div className="grid gap-2">
           <Field label="Valor entregue R$" inputMode="decimal" autoComplete="off" placeholder="Ex.: 200,00" value={handed} onChange={(event) => setHanded(event.target.value)} aria-invalid={typed && (change === null || change < 0)} aria-describedby={hint} />
-          <p id={hint} role="status" className="m-0 text-sm text-[#5b6862]">
+          <p id={hint} role="status" className="m-0 text-sm text-foreground-quiet">
             {!typed ? 'Digite quanto o paciente entregou para ver o troco. Se for o valor exato, deixe vazio.'
               : change === null ? <span className="text-destructive">Digite um valor, como 200,00.</span>
                 : change < 0 ? <span className="text-destructive">Faltam {currency(-change)} para o valor recebido.</span>

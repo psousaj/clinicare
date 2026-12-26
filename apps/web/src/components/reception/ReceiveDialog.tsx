@@ -27,9 +27,9 @@ export function ReceiveDialog({ patient, appointmentId, onClose }: { patient: { 
           <DialogTitle className="font-[Manrope] text-xl font-bold tracking-tight wrap-anywhere">Receber de {patient.name}</DialogTitle>
           <DialogDescription>{!data ? 'Cobranças em aberto' : due > 0 ? `Falta receber ${currency(due)}` : shown.length ? 'Tudo recebido' : 'Nada em aberto'}</DialogDescription>
         </DialogHeader>
-        {loading && !charges.isError && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando cobranças…</p>}
+        {loading && !charges.isError && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando cobranças…</p>}
         <QueryError query={charges} />
-        {data && shown.length === 0 && <p className="m-0 text-sm text-[#5b6862]">Este paciente não tem cobrança em aberto. Talvez já tenham recebido em outro computador.</p>}
+        {data && shown.length === 0 && <p className="m-0 text-sm text-foreground-quiet">Este paciente não tem cobrança em aberto. Talvez já tenham recebido em outro computador.</p>}
         {shown.length > 0 && <StandaloneCharges charges={shown} appointment={appointments.data?.find(({ id }) => id === appointmentId)} noun={['cobrança', 'cobranças']} />}
       </DialogContent>
     </Dialog>

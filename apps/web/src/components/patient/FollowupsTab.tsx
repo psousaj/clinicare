@@ -38,9 +38,9 @@ export function FollowupsTab({ patientId, readOnly, openDialog }: PatientTabProp
         {canStart && contracted.length > 0 && <Button type="button" size="sm" variant="outline" onClick={() => openDialog('followup')}>Novo acompanhamento</Button>}
       </div>
       <QueryError query={query} />
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando acompanhamentos…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando acompanhamentos…</p>}
       {!readOnly && unlinked.length > 0 && (
-        <p role="note" className="m-0 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+        <p role="note" className="m-0 rounded-lg bg-warning-soft p-3 text-sm text-warning-ink">
           {unlinked.length} {one ? 'atendimento avulso' : 'atendimentos avulsos'} com nome igual ao do plano ({[...new Set(unlinked.map(procedureOf))].join(', ')}): {one ? 'não abate' : 'não abatem'} as sessões contratadas. Para abater, marque a sessão dentro do acompanhamento, no agendamento ou em “Registrar atendimento”. O que for avulso nunca abate.
         </p>
       )}

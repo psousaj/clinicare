@@ -82,12 +82,12 @@ function LoginPage() {
       footer={<>Ainda não tem conta? <Link to="/cadastro" className="font-medium text-primary underline-offset-4 hover:underline">Criar conta grátis</Link></>}
     >
       <form onSubmit={submit} className="grid gap-5">
-        {emailWasVerified && !linkError && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">E-mail confirmado. Entre para continuar.</p>}
+        {emailWasVerified && !linkError && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-accent-foreground">E-mail confirmado. Entre para continuar.</p>}
         <AuthField label="E-mail" id="login-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" />
         <PasswordField id="login-password" value={password} onChange={(event) => setPassword(event.target.value)} required autoComplete="current-password" />
         <Link to="/esqueci-senha" className="-mt-2 justify-self-start text-sm font-medium text-primary underline-offset-4 hover:underline">Esqueci minha senha</Link>
-        {confirmationPending && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">Confira sua caixa de entrada para confirmar o e-mail. Você pode pedir um novo link abaixo.</p>}
-        {resentTo && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-[#194d40]">Enviamos um novo link para {resentTo}. Ele expira em 24 horas.</p>}
+        {confirmationPending && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-accent-foreground">Confira sua caixa de entrada para confirmar o e-mail. Você pode pedir um novo link abaixo.</p>}
+        {resentTo && <p role="status" className="m-0 rounded-lg bg-accent px-3 py-2.5 text-sm text-accent-foreground">Enviamos um novo link para {resentTo}. Ele expira em 24 horas.</p>}
         {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
         <div className="grid gap-3">
           <Button type="submit" size="lg" className="h-11 w-full" disabled={submitting}>{submitting ? 'Aguarde…' : 'Entrar'}</Button>

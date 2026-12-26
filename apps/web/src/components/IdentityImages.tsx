@@ -162,7 +162,7 @@ function LogoDialog({ source, clinicName, ...dialog }: EditorProps & { clinicNam
   }, [source]);
   return (
     <EditorDialog title="Conferir a logo" description="É assim que ela aparece no menu. A proporção e a transparência são mantidas." saveLabel="Salvar logo" prepare={async () => ready?.image ?? exportLogo(source)} {...dialog}>
-      <div className="grid min-h-32 place-items-center rounded-lg border border-border bg-white p-5">
+      <div className="grid min-h-32 place-items-center rounded-lg border border-border bg-card p-5">
         {ready ? <ClinicLogo name={clinicName} src={ready.url} alt={`Prévia da logo de ${clinicName}`} className="[--logo-height:72px]" />
           : error ? <p role="alert" className="m-0 text-sm text-destructive">{error}</p>
             : <p role="status" className="m-0 text-sm text-muted-foreground">Preparando a logo…</p>}

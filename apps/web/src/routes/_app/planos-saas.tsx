@@ -84,7 +84,7 @@ export function SaasPlansPage() {
 
   return (
     <div className="grid gap-5">
-      <section className="rounded-[14px] border border-border bg-white p-5 shadow-xs sm:p-6" aria-label="Sua assinatura">
+      <section className="rounded-[14px] border border-border bg-card p-5 shadow-xs sm:p-6" aria-label="Sua assinatura">
         <div className="section-kicker">SUA ASSINATURA</div>
         <h2 className="m-0 text-xl font-semibold">Planos da Clínicare</h2>
         <dl className="m-0 mt-4 grid gap-3 sm:grid-cols-2">
@@ -98,7 +98,7 @@ export function SaasPlansPage() {
           </div>
         </dl>
         {pendingRequest
-          ? <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+          ? <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning-border bg-warning-soft p-4 text-sm text-warning-ink" role="status">
               <span className="flex min-w-0 items-center gap-2"><Clock className="shrink-0" size={16} />
                 {pendingRequest.requestedPlanId === 'free' ? 'Você pediu para voltar ao Free.' : `Você solicitou o plano ${planNames[pendingRequest.requestedPlanId]}.`} A equipe Clínicare vai analisar; até lá seu acesso não muda.
               </span>
@@ -120,7 +120,7 @@ export function SaasPlansPage() {
           const actionLabel = plan.id === 'free' ? 'Voltar ao Free'
             : current?.status === 'paused' && current.planId === plan.id ? `Reativar ${plan.name}` : `Solicitar ${plan.name}`;
           return (
-            <article key={plan.id} className={`flex min-w-0 flex-col rounded-[14px] border bg-white p-5 shadow-xs sm:p-6 ${isEffective ? 'border-primary ring-1 ring-primary' : 'border-border'}`}>
+            <article key={plan.id} className={`flex min-w-0 flex-col rounded-[14px] border bg-card p-5 shadow-xs sm:p-6 ${isEffective ? 'border-primary ring-1 ring-primary' : 'border-border'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="m-0 text-lg font-semibold">{plan.name}</h3>
                 {isEffective

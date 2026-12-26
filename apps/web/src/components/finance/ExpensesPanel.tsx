@@ -51,30 +51,30 @@ export function ExpensesPanel({ month, openOnly, filter, onMonth, onOpenOnly, on
       <QueryError query={query} />
       {!openOnly && <QueryError query={open} />}
       {overdueElsewhere.length > 0 && (
-        <p role="status" className="m-0 flex items-start gap-2 rounded-lg bg-[#f8e4e1] p-3 text-sm text-[#8a2a1f]">
+        <p role="status" className="m-0 flex items-start gap-2 rounded-lg bg-danger-soft p-3 text-sm text-danger-ink">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <span><strong>{count(overdueElsewhere.length, 'conta vencida', 'contas vencidas')}</strong> de outros meses, {currency(total(overdueElsewhere))}.{' '}
-          <button type="button" className="text-button text-[13px] text-[#8a2a1f] underline" onClick={() => onOpenOnly(true)}>Ver todas em aberto</button></span>
+          <button type="button" className="text-button text-[13px] text-danger-ink underline" onClick={() => onOpenOnly(true)}>Ver todas em aberto</button></span>
         </p>
       )}
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando despesas…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando despesas…</p>}
       {query.isSuccess && all.length === 0 && (
         <div className="grid max-w-[60ch] gap-1 py-4">
           <h3 className="m-0 text-base font-semibold">{openOnly ? 'Nenhuma conta em aberto' : `Nenhuma despesa vence em ${monthName(month)}`}</h3>
-          <p className="m-0 text-sm text-[#5b6862]">{openOnly ? 'Tudo o que foi registrado está pago.' : 'Registre aluguel, materiais, equipe e outros gastos com a data de vencimento. As vencidas ficam em destaque até você marcar o pagamento.'}</p>
+          <p className="m-0 text-sm text-foreground-quiet">{openOnly ? 'Tudo o que foi registrado está pago.' : 'Registre aluguel, materiais, equipe e outros gastos com a data de vencimento. As vencidas ficam em destaque até você marcar o pagamento.'}</p>
         </div>
       )}
       {all.length > 0 && (
         <>
           <Totals expenses={all} openOnly={openOnly} />
           {!openOnly && <FilterPills label="Filtrar despesas do mês" options={filters} value={filter} onChange={onFilter} />}
-          {shown.length === 0 && <p role="status" className="m-0 text-sm text-[#5b6862]">{filter === 'paid' ? 'Nenhuma despesa deste mês foi paga.' : 'Todas as despesas deste mês estão pagas.'}</p>}
+          {shown.length === 0 && <p role="status" className="m-0 text-sm text-foreground-quiet">{filter === 'paid' ? 'Nenhuma despesa deste mês foi paga.' : 'Todas as despesas deste mês estão pagas.'}</p>}
           <ul aria-label="Lista de despesas" className="m-0 grid list-none p-0">
             {shown.map((expense) => <ExpenseRow key={expense.id} expense={expense} onAction={(kind) => setAction({ kind, expense })} />)}
           </ul>
         </>
       )}
-      {!openOnly && all.length > 0 && <p className="m-0 text-xs text-[#5b6862]">Esta lista segue o vencimento. Na Visão do mês, a despesa conta no dia em que foi paga.</p>}
+      {!openOnly && all.length > 0 && <p className="m-0 text-xs text-foreground-quiet">Esta lista segue o vencimento. Na Visão do mês, a despesa conta no dia em que foi paga.</p>}
 
       {creating && <ExpenseFormDialog month={openOnly ? undefined : month} onClose={() => setCreating(false)} />}
       {action?.kind === 'edit' && <ExpenseFormDialog expense={action.expense} onClose={close} />}
@@ -92,7 +92,7 @@ export function ExpensesPanel({ month, openOnly, filter, onMonth, onOpenOnly, on
 function Totals({ expenses, openOnly }: { expenses: Expense[]; openOnly: boolean }) {
   const paid = total(expenses.filter((expense) => expense.paidOn)), overdue = expenses.filter((expense) => expense.overdue);
   const rows: Array<[string, number, string?]> = openOnly
-    ? [['A pagar', total(expenses)], ...(overdue.length ? [[`${count(overdue.length, 'vencida', 'vencidas')}`, total(overdue), 'text-[#8a2a1f]'] as [string, number, string]] : [])]
+    ? [['A pagar', total(expenses)], ...(overdue.length ? [[`${count(overdue.length, 'vencida', 'vencidas')}`, total(overdue), 'text-danger-ink'] as [string, number, string]] : [])]
     : [['Total do mês', total(expenses)], ['Pago', paid], ['Em aberto', total(expenses) - paid]];
   return (
     <dl className="m-0 flex flex-wrap items-baseline gap-x-8 gap-y-2">
@@ -118,14 +118,14 @@ function ExpenseRow({ expense, onAction }: { expense: Expense; onAction: (kind: 
   const { tone, label } = deadline(expense);
   return (
     <li className="grid grid-cols-[2.75rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-0 border-t border-solid border-border py-3 md:grid-cols-[2.75rem_minmax(0,1fr)_auto_14.5rem]">
-      <time dateTime={expense.dueOn} className={cn('grid self-start rounded-lg py-1 text-center leading-tight', expense.overdue ? 'bg-[#f8e4e1] text-[#8a2a1f]' : 'bg-muted')}>
+      <time dateTime={expense.dueOn} className={cn('grid self-start rounded-lg py-1 text-center leading-tight', expense.overdue ? 'bg-danger-soft text-danger-ink' : 'bg-muted')}>
         <span className="sr-only">Vencimento: {civil(expense.dueOn)}</span>
         <strong aria-hidden="true" className="text-[15px] tabular-nums">{expense.dueOn.slice(8)}</strong>
         <span aria-hidden="true" className="text-[11px]">{monthAbbreviation(expense.dueOn.slice(0, 7))}</span>
       </time>
       <div className="grid min-w-0 justify-items-start gap-1">
         <strong className="text-sm font-semibold wrap-anywhere">{expense.description}</strong>
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#5b6862]">{expenseCategories[expense.category]} <StatusBadge tone={tone}>{label}</StatusBadge></span>
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground-quiet">{expenseCategories[expense.category]} <StatusBadge tone={tone}>{label}</StatusBadge></span>
       </div>
       <strong className="self-start pt-0.5 text-right text-[15px] whitespace-nowrap tabular-nums md:self-center md:pt-0">{currency(expense.amountCents)}</strong>
       <div className="col-start-2 col-end-4 flex items-center gap-1 md:col-start-auto md:col-end-auto md:justify-end">

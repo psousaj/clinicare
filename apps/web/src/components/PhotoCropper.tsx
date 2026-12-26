@@ -69,7 +69,7 @@ export function PhotoCropper({ source, crop, onChange, disabled }: { source: HTM
       >
         <canvas ref={view} width={VIEW_PIXELS} height={VIEW_PIXELS} className="block size-full" aria-hidden="true" />
         {/* A foto aparece redonda no sistema: o que fica fora do círculo é esmaecido. */}
-        <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_200px_rgb(255_255_255/0.65)] ring-2 ring-white" />
+        <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_200px_color-mix(in_srgb,var(--card)_65%,transparent)] ring-2 ring-card" />
       </div>
       <p id="crop-help" className="m-0 text-center text-xs text-muted-foreground">Arraste a imagem ou use as setas do teclado para enquadrar. Aparece no sistema o que está dentro do círculo.</p>
       <div className="flex items-center gap-2">

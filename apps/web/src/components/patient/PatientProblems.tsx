@@ -35,7 +35,7 @@ export function PatientProblems({ patientId, canWrite }: { patientId: string; ca
         {canWrite && query.isSuccess && <Button type="button" size="sm" variant="outline" onClick={() => setAdding(true)}><Plus aria-hidden="true" /> Adicionar</Button>}
       </div>
       <QueryError query={query} />
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando…</p>}
       {query.isSuccess && active.length === 0 && <div className="patient-empty"><p>Nada registrado.{canWrite && ' Uma alergia registrada aqui passa a aparecer no topo da ficha e em cada atendimento.'}</p></div>}
       {active.length > 0 && (
         <div className="patient-problems">
@@ -46,7 +46,7 @@ export function PatientProblems({ patientId, canWrite }: { patientId: string; ca
             return (
               <div key={kind} role="group" aria-labelledby={`${HEADING}-${kind}`}>
                 <h3 id={`${HEADING}-${kind}`}>{kinds[kind].many}</h3>
-                {items.length === 0 && <p className="m-0 text-sm text-[#5b6862]">Nenhuma registrada.</p>}
+                {items.length === 0 && <p className="m-0 text-sm text-foreground-quiet">Nenhuma registrada.</p>}
                 <ul className="patient-rows">
                   {items.map((problem) => (
                     <li key={problem.id}>
@@ -68,7 +68,7 @@ export function PatientProblems({ patientId, canWrite }: { patientId: string; ca
               {resolved.map((problem) => (
                 <li key={problem.id}>
                   <div className="patient-row-main">
-                    <p className="patient-clinical-text text-[#5b6862]">{problem.content}</p>
+                    <p className="patient-clinical-text text-foreground-quiet">{problem.content}</p>
                     <small>{kinds[problem.kind].one}, de {shortDate(problem.createdAt)}. Resolvido em {shortDate(problem.resolvedAt!)}{problem.resolvedBy ? ` por ${authorName(problem.resolvedBy)}` : ''}.</small>
                   </div>
                 </li>

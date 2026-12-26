@@ -17,7 +17,7 @@ type PickerProps = {
   className?: string;
 };
 
-const triggerClass = 'h-9 w-full justify-start gap-2 bg-white px-3 font-normal';
+const triggerClass = 'h-9 w-full justify-start gap-2 bg-card px-3 font-normal';
 
 // O valor trafega como yyyy-MM-dd, exibido como dd/MM/yyyy.
 export function DatePicker({ value, onChange, id, name, disabled, placeholder = 'Selecione a data', className }: PickerProps) {

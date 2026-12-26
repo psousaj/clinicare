@@ -23,7 +23,7 @@ function ReceiptPage() {
   const notFound = query.error instanceof ApiError && query.error.status === 404;
   return (
     <PrintPage margin="0" title={receipt && `Recibo ${receipt.number}`} back={{ to: '/financeiro' }} backLabel="Voltar aos recebimentos" ready={!!receipt && !query.isError} notice={!query.isError && missing.length > 0 && <MissingData fields={missing} />}>
-      {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Montando o recibo…</p>}
+      {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Montando o recibo…</p>}
       {code === 'PAYMENT_DELETED' && <Unavailable title="Este pagamento foi excluído">Um pagamento excluído não conta como recebido, então não tem recibo. Se o valor foi mesmo pago, registre-o de novo em Recebimentos.</Unavailable>}
       {notFound && <Unavailable title="Pagamento não encontrado">Confira o endereço ou abra o recibo pela lista de pagamentos, em Recebimentos.</Unavailable>}
       {query.isError && code !== 'PAYMENT_DELETED' && !notFound && <section className="panel"><QueryError query={query} /></section>}
@@ -35,7 +35,7 @@ function ReceiptPage() {
 const Unavailable = ({ title, children }: { title: string; children: ReactNode }) => (
   <section role="alert" className="panel grid gap-2">
     <h2 className="m-0 font-display text-[17px] font-bold tracking-tight">{title}</h2>
-    <p className="m-0 max-w-[60ch] text-sm text-[#5b6862]">{children}</p>
+    <p className="m-0 max-w-[60ch] text-sm text-foreground-quiet">{children}</p>
   </section>
 );
 
@@ -43,9 +43,9 @@ function MissingData({ fields }: { fields: string[] }) {
   const canManage = usePermissions().can('clinic.manage');
   const text = fields.length === 1 ? fields[0] : `${fields.slice(0, -1).join(', ')} e ${fields.at(-1)}`;
   return (
-    <p role="status" className="m-0 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+    <p role="status" className="m-0 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
       O recibo vai sair sem {text} da clínica.{' '}
-      {canManage ? <Link to="/configuracoes" search={{ tab: 'clinic' }} className="font-semibold text-amber-900 underline">Completar os dados da clínica</Link> : 'Peça a um administrador para completar em Configurações.'}
+      {canManage ? <Link to="/configuracoes" search={{ tab: 'clinic' }} className="font-semibold text-warning-ink underline">Completar os dados da clínica</Link> : 'Peça a um administrador para completar em Configurações.'}
     </p>
   );
 }
@@ -54,7 +54,7 @@ function Sheet({ receipt: { number, clinic, patient, offer, amountCents, amountI
   // "combo Combo Verão" repete a palavra: o tipo só entra quando o nome não começa por ele. No orçamento, o nome já é a lista de procedimentos.
   const kindName = offerKinds[offer.type].toLowerCase(), kind = offer.type === 'procedure' ? 'atendimento avulso de ' : offer.type === 'quote' || offer.name.toLowerCase().startsWith(kindName) ? '' : `${kindName} `;
   return (
-    <article data-sheet="receipt" aria-label={`Recibo ${number}`} className="print-sheet grid gap-8 rounded-[14px] border border-solid border-border p-5 shadow-xs sm:p-10">
+    <article data-sheet="receipt" aria-label={`Recibo ${number}`} className="print-sheet paper grid gap-8 rounded-[14px] border border-solid border-border p-5 shadow-xs sm:p-10">
       <header className="flex flex-wrap items-start justify-between gap-x-8 gap-y-5">
         <div className="grid min-w-0 flex-[1_1_16rem] gap-3">
           {clinic.logoUrl && <ClinicLogo name={clinic.name} src={clinic.logoUrl} className="max-w-[240px] [--logo-height:60px]" />}
@@ -75,11 +75,11 @@ function Sheet({ receipt: { number, clinic, patient, offer, amountCents, amountI
         Recebemos de <strong>{patient.name}</strong>{patient.cpf && <>, CPF <span className="whitespace-nowrap tabular-nums">{formatCpf(patient.cpf)}</span></>}, a quantia de <strong>{currency(amountCents)}</strong> ({amountInWords}), referente a {kind}<strong>{offer.name}</strong>.
       </p>
       <dl className="m-0 grid gap-3 text-sm sm:grid-cols-2">
-        <div><dt className="text-[#5b6862]">Forma de pagamento</dt><dd className="m-0 mt-0.5 font-semibold">{paymentMethodText(method, installments)}</dd></div>
-        <div><dt className="text-[#5b6862]">Data do pagamento</dt><dd className="m-0 mt-0.5 font-semibold">{longDate(date)}</dd></div>
+        <div><dt className="text-foreground-quiet">Forma de pagamento</dt><dd className="m-0 mt-0.5 font-semibold">{paymentMethodText(method, installments)}</dd></div>
+        <div><dt className="text-foreground-quiet">Data do pagamento</dt><dd className="m-0 mt-0.5 font-semibold">{longDate(date)}</dd></div>
       </dl>
       <div className="keep-together mt-10 grid w-full max-w-[340px] gap-1 border-0 border-t border-solid border-foreground pt-2 text-sm"><span>{clinic.name}</span></div>
-      <footer className="text-xs text-[#5b6862]">Este recibo não é documento fiscal.</footer>
+      <footer className="text-xs text-foreground-quiet">Este recibo não é documento fiscal.</footer>
     </article>
   );
 }

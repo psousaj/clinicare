@@ -1,32 +1,22 @@
 @import './fonts.css';
 /* Sem preflight: o styles.css legado depende dos resets do navegador. */
 @layer legacy, theme, base, components, utilities;
+@import './theme.css';
 @import './styles.css' layer(legacy);
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 @import 'tw-animate-css';
 
-@custom-variant dark (&:is(.dark *));
+/* Os componentes usam os tokens de theme.css. Isto só impede o `dark:` do Tailwind de seguir o sistema por conta própria. */
+@custom-variant dark {
+  @media screen {
+    &:is(.dark *):not(.paper, .paper *) {
+      @slot;
+    }
+  }
+}
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--ui-muted);
-  --color-muted-foreground: var(--ui-muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
   --font-display: Manrope, 'DM Sans', system-ui, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -36,25 +26,6 @@
 
 :root {
   --radius: 0.625rem;
-  --background: #f7f8f5;
-  --foreground: #25312d;
-  --card: #ffffff;
-  --card-foreground: #25312d;
-  --popover: #ffffff;
-  --popover-foreground: #25312d;
-  --primary: #26785f;
-  --primary-foreground: #ffffff;
-  --secondary: #f1f5f1;
-  --secondary-foreground: #194d40;
-  /* --muted é do styles.css legado (cor de texto); por isso o prefixo. */
-  --ui-muted: #f1f5f1;
-  --ui-muted-foreground: #85908b;
-  --accent: #e8f2ed;
-  --accent-foreground: #194d40;
-  --destructive: #c0392b;
-  --border: #e3eae4;
-  --input: #e3eae4;
-  --ring: #26785f;
 }
 
 @layer components {
@@ -100,4 +71,79 @@
     color: inherit;
     text-decoration: none;
   }
+}
+
+/* Avisos (sonner): no claro ficam as cores da biblioteca; no escuro, as nossas. */
+@media screen {
+  .dark [data-sonner-toaster][data-sonner-theme='dark'] {
+    --normal-bg: var(--popover);
+    --normal-border: var(--border-strong);
+    --normal-text: var(--foreground);
+    --success-bg: var(--success-soft);
+    --success-border: var(--border-accent);
+    --success-text: var(--success-ink);
+    --info-bg: var(--info-soft);
+    --info-border: var(--border-strong);
+    --info-text: var(--info-ink);
+    --warning-bg: var(--warning-soft);
+    --warning-border: var(--warning-border);
+    --warning-text: var(--warning-ink);
+    --error-bg: var(--danger-soft);
+    --error-border: var(--danger-border);
+    --error-text: var(--danger-ink);
+  }
+
+  /* Campo preenchido pelo navegador: o tom dele não combina com nenhuma superfície escura. */
+  .dark :is(input, select, textarea):autofill:not(.paper *) {
+    -webkit-text-fill-color: var(--foreground);
+    caret-color: var(--foreground);
+    box-shadow: inset 0 0 0 100px var(--accent);
+  }
+}
+
+/* A troca de tema é instantânea (lib/theme.ts). */
+.theme-switching * {
+  transition: none !important;
+}
+
+/* No escuro, a impressão volta ao claro: com transição, os botões sairiam no meio da troca. */
+@media print {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+  }
+}
+
+/* Gráficos do recharts, que escreve as cores dele direto no SVG e no balão. */
+.recharts-wrapper {
+  .recharts-cartesian-axis-tick-value { fill: var(--foreground-quiet); }
+  .recharts-cartesian-grid line { stroke: var(--border-strong); }
+  .recharts-tooltip-cursor { fill: var(--muted); }
+  .recharts-default-tooltip { border-color: var(--border-strong) !important; border-radius: 8px; background: var(--popover) !important; }
+}
+
+/* Escolha do tema em Configurações. */
+@layer components {
+  .theme-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; min-width: 0; max-width: 620px; margin: 0; padding: 0; border: 0; }
+  .theme-option { position: relative; display: grid; gap: 10px; padding: 8px 8px 12px; border: 1px solid var(--input); border-radius: 12px; cursor: pointer; }
+  .theme-option:hover { border-color: var(--border-accent); }
+  .theme-option:has(:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--hover); }
+  .theme-option:has(:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+  .theme-option input { position: absolute; right: 10px; bottom: 14px; width: 16px; height: 16px; margin: 0; outline: none; accent-color: var(--primary); }
+  .theme-option-text { display: grid; gap: 2px; padding: 0 26px 0 4px; }
+  .theme-option-text strong { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; }
+  .theme-option-text small { color: var(--foreground-quiet); font-size: 12px; line-height: 1.4; }
+  .theme-samples { display: flex; overflow: hidden; height: 72px; border: 1px solid var(--border); border-radius: 8px; }
+  .theme-sample { flex: 1; min-width: 0; padding: 12px 0 0 14px; background: var(--background); }
+  .theme-sample > span { display: grid; align-content: start; gap: 6px; height: 100%; padding: 10px; border: 1px solid var(--border); border-width: 1px 0 0 1px; border-radius: 7px 0 0; background: var(--card); }
+  .theme-sample i { height: 5px; width: 70%; border-radius: 3px; background: var(--foreground-quiet); }
+  .theme-sample i + i { width: 90%; background: var(--track); }
+  .theme-sample b { width: 34px; height: 10px; border-radius: 4px; background: var(--primary); }
+}
+@media (max-width: 560px) {
+  .theme-options { grid-template-columns: minmax(0, 1fr); }
+  .theme-option { grid-template-columns: 104px minmax(0, 1fr); align-items: center; padding: 8px; }
+  .theme-option input { bottom: auto; }
+  .theme-samples { height: 56px; }
 }

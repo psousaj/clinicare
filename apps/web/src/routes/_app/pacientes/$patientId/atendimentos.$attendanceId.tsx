@@ -67,10 +67,10 @@ function AttendanceFollowUp() {
         <section className="panel" aria-labelledby="cobranca-titulo">
           <div className="panel-header"><h2 id="cobranca-titulo">Cobrança</h2></div>
           {!attendance.data?.followupId
-            ? <p className="m-0 text-sm text-[#5b6862]">Este avulso foi feito antes de a cobrança ser criada junto com o atendimento, então não tem cobrança.</p>
+            ? <p className="m-0 text-sm text-foreground-quiet">Este avulso foi feito antes de a cobrança ser criada junto com o atendimento, então não tem cobrança.</p>
             : followup ? <StandaloneCharges charges={[followup]} readOnly={archived} />
               : followups.isError ? <QueryError query={followups} />
-                : <p role="status" className="m-0 text-sm text-[#5b6862]">{followups.isFetching ? 'Carregando a cobrança…' : 'Cobrança não encontrada.'}</p>}
+                : <p role="status" className="m-0 text-sm text-foreground-quiet">{followups.isFetching ? 'Carregando a cobrança…' : 'Cobrança não encontrada.'}</p>}
         </section>
       )}
       {attendance.data && (
@@ -96,7 +96,7 @@ function Record({ attendance, canUseStandardDetails, locked }: { attendance: Att
   return (
     <section className="panel grid gap-4">
       <div className="panel-header"><div><div className="section-kicker">REGISTRO</div><h2>Observações e dados</h2></div></div>
-      {locked && <p className="m-0 text-sm text-[#5b6862]" role="status">{locked}</p>}
+      {locked && <p className="m-0 text-sm text-foreground-quiet" role="status">{locked}</p>}
       {locked && (
         <div className="grid gap-3">
           {attendance.appointmentId && <p className="section-note">Duração: {attendance.durationMinutes ?? '—'} min</p>}

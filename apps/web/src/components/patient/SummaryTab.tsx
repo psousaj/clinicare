@@ -22,7 +22,7 @@ export function SummaryTab({ patientId, readOnly, openDialog }: PatientTabProps)
     return (
       <>
         {appointments}
-        <p role="note" className="m-0 text-sm text-[#5b6862]">Histórico clínico, anamneses, fotos e documentos ficam visíveis só para quem atende.</p>
+        <p role="note" className="m-0 text-sm text-foreground-quiet">Histórico clínico, anamneses, fotos e documentos ficam visíveis só para quem atende.</p>
       </>
     );
   }
@@ -38,7 +38,7 @@ export function SummaryTab({ patientId, readOnly, openDialog }: PatientTabProps)
             <h2 id="ficha-ultimos">Últimos atendimentos</h2>
             {attendances.length > 0 && <Link className="text-button" to="/pacientes/$patientId" params={{ patientId }} search={{ aba: 'atendimentos' }}>Ver todos</Link>}
           </div>
-          {attendances.length === 0 && <p className="m-0 text-sm text-[#5b6862]">Nenhum atendimento registrado.{!readOnly && ' Use “Registrar atendimento”, no topo da ficha.'}</p>}
+          {attendances.length === 0 && <p className="m-0 text-sm text-foreground-quiet">Nenhum atendimento registrado.{!readOnly && ' Use “Registrar atendimento”, no topo da ficha.'}</p>}
           {attendances.length > 0 && (
             <ul className="patient-rows">
               {attendances.slice(0, LATEST).map((entry) => (

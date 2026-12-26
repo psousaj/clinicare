@@ -33,7 +33,7 @@ export function ConsentField({ context, clinicName, privacyPath, checked, onChec
         <Checkbox
           ref={ref}
           id="consent"
-          className="mt-0.5 size-5 border-[#7c8a83] bg-white p-0"
+          className="mt-0.5 size-5 border-subtle bg-card p-0"
           checked={checked}
           onCheckedChange={(value) => onCheckedChange(value === true)}
           aria-required="true"

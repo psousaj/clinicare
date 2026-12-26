@@ -55,7 +55,7 @@ export function AttachmentsTab({ patientId, readOnly }: PatientTabProps) {
           </div>
         </div>
         <QueryError query={query} />
-        {query.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando os anexos…</p>}
+        {query.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando os anexos…</p>}
         {query.isSuccess && active.length === 0 && <div className="patient-empty"><p>Nenhum anexo.{canSend && ' Guarde aqui exames, receitas e documentos, em PDF ou imagem.'}</p></div>}
         {active.length > 0 && (
           <ul className="patient-rows" aria-label="Arquivos">
@@ -99,7 +99,7 @@ function AttachmentRow({ attachment, patientId, attendance, onDelete }: { attach
     <li className="!flex-nowrap">
       <div className="patient-row-main">
         <button type="button" className="group flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-md border-0 bg-transparent p-0 text-left text-inherit outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" aria-busy={opening} onClick={() => { void open(); }}>
-          <Icon className="mt-0.5 size-5 flex-none text-[#5b6862]" aria-hidden="true" />
+          <Icon className="mt-0.5 size-5 flex-none text-foreground-quiet" aria-hidden="true" />
           <span className="grid min-w-0 gap-[3px]">
             <strong className="underline-offset-[3px] group-hover:text-primary group-hover:underline">{title}</strong>
             <small>{opening ? 'Abrindo…' : `${ATTACHMENT_CATEGORIES[category]} · ${dayOf(attachment)} · ${fileSize(size)} · enviado por ${authorName(uploadedBy)}`}</small>
@@ -108,7 +108,7 @@ function AttachmentRow({ attachment, patientId, attendance, onDelete }: { attach
         </button>
         {attendanceId && <small className="pl-8">Atendimento: <Link className="text-button inline p-0 text-[13px]" to="/pacientes/$patientId/atendimentos/$attendanceId" params={{ patientId, attendanceId }}>{attendance ? `${procedureOf(attendance)}, ${shortDate(attendance.at)}` : 'abrir'}</Link></small>}
       </div>
-      {onDelete && <Button type="button" variant="ghost" size="icon" className="-my-1 bg-transparent text-[#5b6862]" aria-label={`Excluir ${title}`} onClick={onDelete}><Trash2 aria-hidden="true" /></Button>}
+      {onDelete && <Button type="button" variant="ghost" size="icon" className="-my-1 bg-transparent text-foreground-quiet" aria-label={`Excluir ${title}`} onClick={onDelete}><Trash2 aria-hidden="true" /></Button>}
     </li>
   );
 }
@@ -124,7 +124,7 @@ function DeletedAttachments({ attachments }: { attachments: Attachment[] }) {
         {open && attachments.map(({ id: key, title, category, deleted }) => (
           <li key={key}>
             <div className="patient-row-main">
-              <strong className="text-[#5b6862]">{title}</strong>
+              <strong className="text-foreground-quiet">{title}</strong>
               <small>{ATTACHMENT_CATEGORIES[category]} · excluído por {authorName(deleted!.by)} em {dateAndTime(deleted!.at)}</small>
               <small className="whitespace-pre-line">Motivo: {deleted!.reason}</small>
             </div>

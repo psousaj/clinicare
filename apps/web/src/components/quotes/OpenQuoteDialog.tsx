@@ -33,7 +33,7 @@ export function OpenQuoteDialog({ quote, personName, onConvert, onClose }: OpenQ
         <DialogContent>
           <DialogHeader className="text-left">
             <DialogTitle className="pr-6 font-display text-xl leading-tight font-bold tracking-tight">Acompanhamento aberto</DialogTitle>
-            <DialogDescription role="status" className="leading-relaxed text-[#5b6862]">{offer.name} já está na ficha de {personName}, com o valor e as datas do orçamento.{offer.kind === 'plan' && ' O contrato do plano está sendo preparado.'}</DialogDescription>
+            <DialogDescription role="status" className="leading-relaxed text-foreground-quiet">{offer.name} já está na ficha de {personName}, com o valor e as datas do orçamento.{offer.kind === 'plan' && ' O contrato do plano está sendo preparado.'}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Fechar</Button>

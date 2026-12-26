@@ -4,6 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f7f7f2" />
+    <meta name="color-scheme" content="light" />
+    <!-- Tema antes da primeira pintura, para não piscar. Mesma regra de src/lib/theme.ts (ADR 0031). -->
+    <script>
+      (function () {
+        var saved = null;
+        try { saved = localStorage.getItem('clinicare:tema'); } catch (error) {}
+        if (saved !== 'dark' && (saved === 'light' || !matchMedia('(prefers-color-scheme: dark)').matches)) return;
+        document.documentElement.classList.add('dark');
+        document.querySelector('meta[name="theme-color"]').content = '#0f1714';
+        document.querySelector('meta[name="color-scheme"]').content = 'dark';
+      })();
+    </script>
+    <!-- O servidor guarda estes arquivos em cache por um ano: ao mudar o desenho, suba o número do nome. -->
+    <link rel="icon" href="/icons/favicon-32-1.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/icons/favicon-1.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon-1.png" />
+    <link rel="manifest" href="/icons/manifest-1.webmanifest" />
     <meta name="description" content="Agenda, pacientes, anamnese e contratos para clínicas de estética." />
     <link rel="preload" href="/fonts/dm-sans-latin-1.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/manrope-latin-1.woff2" as="font" type="font/woff2" crossorigin />

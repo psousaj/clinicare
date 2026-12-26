@@ -394,14 +394,14 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
   }
 
   if (signature.status === 'signed') {
-    return <PublicShell><section className="public-form-card mx-auto max-w-xl text-center"><div className="mx-auto grid size-14 place-items-center rounded-full bg-[#e8f2ed] text-2xl text-[#26785f]" aria-hidden="true">✓</div><h1>Você já assinou este documento</h1><p>Não é preciso fazer nada — a clínica já recebeu o seu registro.</p></section></PublicShell>;
+    return <PublicShell><section className="public-form-card mx-auto max-w-xl text-center"><div className="mx-auto grid size-14 place-items-center rounded-full bg-accent text-2xl text-primary" aria-hidden="true">✓</div><h1>Você já assinou este documento</h1><p>Não é preciso fazer nada — a clínica já recebeu o seu registro.</p></section></PublicShell>;
   }
 
   if (submitted) {
     return (
       <PublicShell>
         <section className="public-form-card mx-auto max-w-xl text-center">
-          <div className="mx-auto grid size-14 place-items-center rounded-full bg-[#e8f2ed] text-2xl text-[#26785f]" aria-hidden="true">✓</div>
+          <div className="mx-auto grid size-14 place-items-center rounded-full bg-accent text-2xl text-primary" aria-hidden="true">✓</div>
           <h1>Documento assinado!</h1>
           <p>{signature.contract?.title ?? 'Contrato'} · {signedAt ? new Date(signedAt).toLocaleString('pt-BR') : ''}</p>
           <p>A clínica já foi avisada.</p>
@@ -421,13 +421,13 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
   return (
     <PublicShell>
       <main className="mx-auto grid max-w-4xl gap-5">
-        <header className="grid gap-4 border-b border-[#e3e9e4] pb-4">
+        <header className="grid gap-4 border-b border-border pb-4">
           <div className="grid gap-4 md:flex md:items-center md:justify-between md:gap-6">
             <div className="grid min-w-0 gap-2">
               <div className="section-kicker">ASSINATURA ELETRÔNICA</div>
-              <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-[#1f2a26] sm:text-[32px]">{signature.contract?.title ?? 'Contrato aplicado'}</h1>
-              <p className="m-0 text-base text-[#4a5a53]">Leia o documento abaixo e assine ao final. Leva menos de 2 minutos.</p>
-              {signature.hasExternalSignatures && <p className="m-0 rounded-xl bg-[#eef5f1] px-3 py-2 text-sm font-medium text-[#194d40]" role="note">Este documento já contém assinatura externa validada. A sua entra no rodapé, sem cobrir as assinaturas anteriores.</p>}
+              <h1 className="m-0 text-[28px] font-extrabold leading-tight tracking-tight text-foreground sm:text-[32px]">{signature.contract?.title ?? 'Contrato aplicado'}</h1>
+              <p className="m-0 text-base text-foreground-soft">Leia o documento abaixo e assine ao final. Leva menos de 2 minutos.</p>
+              {signature.hasExternalSignatures && <p className="m-0 rounded-xl bg-accent px-3 py-2 text-sm font-medium text-accent-foreground" role="note">Este documento já contém assinatura externa validada. A sua entra no rodapé, sem cobrir as assinaturas anteriores.</p>}
             </div>
             <CurrentDocument className="md:w-[26rem] md:flex-none" history={history.data} loading={history.isFetching} downloadUrl={signature.document?.url} selfId={signature.participantId} />
           </div>
@@ -437,26 +437,26 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
 
         {step === 'read' && (
           <section aria-label="Leitura do documento">
-            <div className="overflow-hidden rounded-2xl border border-[#e3e9e4] bg-white shadow-[0_1px_2px_rgba(20,40,30,0.04),0_16px_40px_-24px_rgba(20,40,30,0.25)] md:flex md:h-[calc(100dvh-18rem)] md:min-h-0 md:flex-col">
-              <div className="flex items-center gap-3 border-b border-[#eef1ed] px-4 py-3 sm:px-5">
-                <span className="flex-none whitespace-nowrap text-sm font-semibold tabular-nums text-[#1f2a26]" role="status">Página {Math.min(currentPage + 1, Math.max(pageCount, 1))} de {pageCount || '…'}</span>
-                <span className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-[#eef1ed]" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progresso de leitura">
-                  <span className="block h-full rounded-full bg-[#26785f] transition-[width] duration-300 ease-out" style={{ width: `${Math.round(progress * 100)}%` }} />
+            <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_1px_2px_rgba(20,40,30,0.04),0_16px_40px_-24px_rgba(20,40,30,0.25)] md:flex md:h-[calc(100dvh-18rem)] md:min-h-0 md:flex-col">
+              <div className="flex items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
+                <span className="flex-none whitespace-nowrap text-sm font-semibold tabular-nums text-foreground" role="status">Página {Math.min(currentPage + 1, Math.max(pageCount, 1))} de {pageCount || '…'}</span>
+                <span className="h-1.5 min-w-12 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={Math.round(progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progresso de leitura">
+                  <span className="block h-full rounded-full bg-primary transition-[width] duration-300 ease-out" style={{ width: `${Math.round(progress * 100)}%` }} />
                 </span>
               </div>
-              <div ref={viewerScrollRef} className="bg-[#f2f4f1] px-3 py-4 sm:px-8 sm:py-6 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
+              <div ref={viewerScrollRef} className="bg-muted px-3 py-4 sm:px-8 sm:py-6 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
                 <div className="mx-auto grid max-w-[720px] gap-4">
-                  {pdfError && <p className="m-0 rounded-xl bg-white p-3 text-sm text-[#b3261e]" role="alert">{pdfError}</p>}
-                  {pageCount === 0 && !pdfError && <div className="aspect-[1/1.414] animate-pulse rounded-md bg-white/70" aria-hidden="true" />}
+                  {pdfError && <p className="m-0 rounded-xl bg-card p-3 text-sm text-destructive" role="alert">{pdfError}</p>}
+                  {pageCount === 0 && !pdfError && <div className="aspect-[1/1.414] animate-pulse rounded-md bg-paper/70" aria-hidden="true" />}
                   {Array.from({ length: pageCount }, (_, index) => (
-                    <div key={index} ref={(el) => { pageWrapperRefs.current[index] = el; }} data-page-index={index} className="overflow-hidden rounded-md bg-white shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]">
+                    <div key={index} ref={(el) => { pageWrapperRefs.current[index] = el; }} data-page-index={index} className="overflow-hidden rounded-md paper shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]">
                       <canvas ref={(el) => { pageCanvasRefs.current[index] = el; }} className="block h-auto w-full" aria-label={`Página ${index + 1} de ${pageCount} do contrato`} />
                     </div>
                   ))}
                 </div>
               </div>
-              <div ref={viewerEndRef} className="flex flex-col gap-3 border-t border-[#eef1ed] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                <p className={`m-0 text-sm ${hint ? 'font-semibold text-[#8a5a00]' : 'text-[#5b6b64]'}`} role="status">
+              <div ref={viewerEndRef} className="flex flex-col gap-3 border-t border-border px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <p className={`m-0 text-sm ${hint ? 'font-semibold text-warning' : 'text-foreground-quiet'}`} role="status">
                   {hint ?? (pageCount > 0 && readPages.length >= pageCount ? 'Tudo lido. Pode seguir para a assinatura.' : `${readPages.length} de ${pageCount || '…'} páginas lidas`)}
                 </p>
                 <Button type="button" className="hidden min-h-12 px-8 text-base md:inline-flex" onClick={goToSign}>Continuar para assinatura</Button>
@@ -467,9 +467,9 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
 
         {step === 'sign' && (
           <section className="grid gap-4" aria-label="Desenho da assinatura">
-            <div className="grid gap-3 rounded-2xl border bg-white p-4 shadow-sm sm:p-5 border-[#e3e9e4]">
-              <p className="m-0 text-sm text-[#40524a]">Desenhe sua assinatura com o dedo ou o mouse. Se errar, toque em Limpar e tente de novo.</p>
-              <p className="m-0 rounded-xl bg-[#fef6e4] p-3 text-sm text-[#7c4a03] md:hidden">Gire o celular na horizontal para assinar com mais espaço (opcional).</p>
+            <div className="grid gap-3 rounded-2xl border bg-card p-4 shadow-sm sm:p-5 border-border">
+              <p className="m-0 text-sm text-foreground-soft">Desenhe sua assinatura com o dedo ou o mouse. Se errar, toque em Limpar e tente de novo.</p>
+              <p className="m-0 rounded-xl bg-warning-soft p-3 text-sm text-warning-ink md:hidden">Gire o celular na horizontal para assinar com mais espaço (opcional).</p>
               <SignaturePadField
                 ref={signaturePadRef}
                 initialImage={image}
@@ -477,13 +477,13 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
                 onClear={clear}
                 label="Área para desenhar sua assinatura"
                 tall
-                className="border-2 border-[#26785f] bg-white"
+                className="border-2 border-primary"
               />
-              {message && step === 'sign' && <p className="m-0 text-sm font-medium text-[#b3261e]" role="alert">{message}</p>}
+              {message && step === 'sign' && <p className="m-0 text-sm font-medium text-destructive" role="alert">{message}</p>}
               <div className="flex w-full flex-wrap items-center justify-between gap-3">
                 <button
                   type="button"
-                  className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-[#d8e2dc] bg-[#f7faf8] px-3.5 text-sm font-semibold text-[#26785f] transition-[background-color,border-color,color,transform] duration-150 ease-out hover:border-[#b9d3c0] hover:bg-[#eef5f1] hover:text-[#194d40] active:scale-[0.98]"
+                  className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-border-strong bg-hover px-3.5 text-sm font-semibold text-primary transition-[background-color,border-color,color,transform] duration-150 ease-out hover:border-border-accent hover:bg-accent hover:text-accent-foreground active:scale-[0.98]"
                   onClick={() => goBackToStep('read')}
                 >
                   <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 10H5m4-4-4 4 4 4" /></svg>
@@ -500,25 +500,25 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
 
         {step === 'confirm' && (
           <section className="grid gap-4" aria-label="Confirmação da assinatura">
-            <div className="grid gap-5 rounded-2xl border bg-white p-4 shadow-sm sm:p-6 border-[#e3e9e4] md:flex md:h-[calc(100dvh-18rem)] md:min-h-0 md:flex-col">
-              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-[#e3e9e4]">
-                <div className="flex items-center justify-between gap-3 border-b border-[#e9ede8] bg-[#f7f8f5] px-3.5 py-3">
-                  <p className="m-0 text-sm font-semibold text-[#25312d]">Prévia do documento final</p>
+            <div className="grid gap-5 rounded-2xl border bg-card p-4 shadow-sm sm:p-6 border-border md:flex md:h-[calc(100dvh-18rem)] md:min-h-0 md:flex-col">
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border">
+                <div className="flex items-center justify-between gap-3 border-b border-border bg-background px-3.5 py-3">
+                  <p className="m-0 text-sm font-semibold text-foreground">Prévia do documento final</p>
                 </div>
-                {previewBusy && !previewUrl && <p className="m-0 p-4 text-sm text-[#40524a]" role="status">Gerando a prévia do documento assinado…</p>}
+                {previewBusy && !previewUrl && <p className="m-0 p-4 text-sm text-foreground-soft" role="status">Gerando a prévia do documento assinado…</p>}
                 <PreviewPdf url={signature.document!.url} placement={placement} onPlacementChange={handlePlacementChange} />
               </div>
-              <p className="m-0 flex items-center gap-2 text-sm text-[#5b6b64]">
-                <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 flex-none text-[#26785f]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 7 3.5 9.5 6 12M14 7l2.5 2.5L14 12M11.5 5l-3 10" /></svg>
+              <p className="m-0 flex items-center gap-2 text-sm text-foreground-quiet">
+                <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 flex-none text-primary" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M6 7 3.5 9.5 6 12M14 7l2.5 2.5L14 12M11.5 5l-3 10" /></svg>
                 Arraste a assinatura diretamente na página para ajustar a posição.
               </p>
-              <label ref={consentRef} className="scroll-mt-28 flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-[#e3e9e4] bg-[#fbfcfb] px-3.5 text-sm text-[#25312d] transition-colors hover:bg-[#f7faf8]">
-                <input ref={consentInputRef} type="checkbox" className="size-5 flex-none accent-[#26785f]" checked={consentGiven} onChange={(event) => setConsentGiven(event.target.checked)} />
+              <label ref={consentRef} className="scroll-mt-28 flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-border bg-background px-3.5 text-sm text-foreground transition-colors hover:bg-hover">
+                <input ref={consentInputRef} type="checkbox" className="size-5 flex-none accent-primary" checked={consentGiven} onChange={(event) => setConsentGiven(event.target.checked)} />
                 <span>Li e concordo com o termo acima.</span>
               </label>
-              {message && <p className="m-0 text-sm font-medium text-[#b3261e]" role="alert">{message}</p>}
+              {message && <p className="m-0 text-sm font-medium text-destructive" role="alert">{message}</p>}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <button type="button" className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-[#d8e2dc] bg-white px-3.5 text-sm font-semibold text-[#5b6b64] transition-[background-color,border-color,color,transform] duration-150 ease-out hover:border-[#b9d3c0] hover:bg-[#f7faf8] hover:text-[#25312d] active:scale-[0.98]" onClick={() => goBackToStep('sign')}>
+                <button type="button" className="inline-flex min-h-11 w-fit items-center gap-2 rounded-lg border border-border-strong bg-card px-3.5 text-sm font-semibold text-foreground-quiet transition-[background-color,border-color,color,transform] duration-150 ease-out hover:border-border-accent hover:bg-hover hover:text-foreground active:scale-[0.98]" onClick={() => goBackToStep('sign')}>
                   <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 10H5m4-4-4 4 4 4" /></svg>
                   Refazer assinatura
                 </button>
@@ -529,22 +529,22 @@ function SigningWorkspace({ token, signature }: { token: string; signature: Sign
         )}
 
         <div className="sticky bottom-3 z-10 md:hidden">
-          <div className="grid gap-2 rounded-2xl border bg-white/95 p-3 shadow-lg backdrop-blur border-[#e3e9e4]" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+          <div className="grid gap-2 rounded-2xl border bg-card/95 p-3 shadow-lg backdrop-blur border-border" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
             {step === 'read' && <Button type="button" className="min-h-12 w-full text-base" onClick={goToSign}>Continuar para assinatura</Button>}
             {step === 'sign' && <Button type="button" className="min-h-12 w-full text-base" onClick={goToConfirm}>Continuar</Button>}
             {step === 'confirm' && <Button type="button" className="min-h-12 w-full text-base" disabled={confirmBusy} onClick={() => void confirm()}>{confirmBusy ? 'Gerando documento assinado…' : 'Assinar documento'}</Button>}
           </div>
         </div>
 
-        <footer className="grid gap-4 border-t border-[#e3e9e4] pt-5 md:gap-1 md:pt-2">
+        <footer className="grid gap-4 border-t border-border pt-5 md:gap-1 md:pt-2">
           {signature.canGovBr !== false && (
-            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 justify-self-start border-0 bg-transparent p-0 text-left text-sm text-[#5b6b64] md:min-h-9" aria-expanded={showGovBr} onClick={() => setShowGovBr((value) => !value)}>
-              Prefere o GOV.BR? <span className="font-semibold text-[#26785f] underline decoration-[#26785f]/30 underline-offset-4 transition-colors hover:decoration-[#26785f]">{showGovBr ? 'Ocultar GOV.BR' : 'Usar assinatura GOV.BR'}</span>
+            <button type="button" className="inline-flex min-h-11 items-center gap-1.5 justify-self-start border-0 bg-transparent p-0 text-left text-sm text-foreground-quiet md:min-h-9" aria-expanded={showGovBr} onClick={() => setShowGovBr((value) => !value)}>
+              Prefere o GOV.BR? <span className="font-semibold text-primary underline decoration-primary/30 underline-offset-4 transition-colors hover:decoration-primary">{showGovBr ? 'Ocultar GOV.BR' : 'Usar assinatura GOV.BR'}</span>
             </button>
           )}
           {signature.canGovBr !== false && showGovBr && <GovBrSection token={token} signature={signature} onAccepted={() => void history.refetch()} />}
           <RevisionHistory history={history.data} loading={history.isFetching} onOpen={() => void history.refetch()} onRetry={() => void history.refetch()} />
-          <p className="m-0 flex items-center gap-1.5 text-xs text-[#6b7a73]">
+          <p className="m-0 flex items-center gap-1.5 text-xs text-foreground-quiet">
             <svg aria-hidden="true" viewBox="0 0 20 20" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="9" width="12" height="8" rx="2" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></svg>
             Documento seguro · registro com data e hora
           </p>
@@ -624,14 +624,14 @@ function PreviewPdf({ url, placement, onPlacementChange }: { url: string; placem
     return () => window.clearTimeout(timer);
   }, [pageCount, placement.pageIndex]);
 
-  if (error) return <p className="m-0 bg-[#fff7f7] p-4 text-sm text-[#b3261e]" role="alert">{error}</p>;
-  if (pageCount === 0) return <div className="h-72 animate-pulse bg-[#f2f4f1]" aria-label="Carregando prévia" />;
+  if (error) return <p className="m-0 bg-danger-soft p-4 text-sm text-destructive" role="alert">{error}</p>;
+  if (pageCount === 0) return <div className="h-72 animate-pulse bg-muted" aria-label="Carregando prévia" />;
 
   return (
-    <div ref={viewerRef} className="max-h-[min(58vh,620px)] overflow-y-auto overscroll-contain bg-[#f2f4f1] px-3 py-4 sm:px-8 sm:py-6 md:min-h-0 md:flex-1 md:max-h-none">
+    <div ref={viewerRef} className="max-h-[min(58vh,620px)] overflow-y-auto overscroll-contain bg-muted px-3 py-4 sm:px-8 sm:py-6 md:min-h-0 md:flex-1 md:max-h-none">
       <div className="mx-auto grid max-w-[720px] gap-4">
         {Array.from({ length: pageCount }, (_, index) => (
-          <div key={index} ref={(page) => { pageRefs.current[index] = page; }} data-preview-page className="relative overflow-visible rounded-md bg-white shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]">
+          <div key={index} ref={(page) => { pageRefs.current[index] = page; }} data-preview-page className="relative overflow-visible rounded-md paper shadow-[0_0_0_1px_rgba(20,40,30,0.05),0_2px_8px_-2px_rgba(20,40,30,0.12)]">
             <canvas ref={(canvas) => { canvasRefs.current[index] = canvas; }} className="block h-auto w-full" aria-label={`Página ${index + 1} de ${pageCount} da prévia`} />
             {index === placement.pageIndex && <DraggableSignature placement={placement} onPlacementChange={onPlacementChange} />}
           </div>
@@ -696,13 +696,13 @@ function DraggableSignature({ placement, onPlacementChange }: { placement: Relat
       tabIndex={0}
       aria-label="Posição da assinatura"
       aria-valuetext="Arraste para ajustar a assinatura"
-      className="absolute z-10 grid cursor-grab touch-none place-items-center rounded-md border-2 border-dashed border-[#26785f] bg-[#e8f2ed]/85 px-2 text-center font-semibold text-[#194d40] shadow-sm [container-type:inline-size] active:cursor-grabbing"
+      className="absolute z-10 grid cursor-grab touch-none place-items-center rounded-md border-2 border-dashed border-primary bg-accent/85 px-2 text-center font-semibold text-accent-foreground shadow-sm [container-type:inline-size] active:cursor-grabbing"
       style={{ left: `${placement.x * 100}%`, top: `${placement.y * 100}%`, width: `${placement.width * 100}%`, height: `${placement.height * 100}%` }}
       onPointerDown={(event) => start(event, 'drag')}
     >
       <span className="pointer-events-none whitespace-nowrap text-[clamp(6px,6cqw,12px)]">Sua assinatura</span>
       {(['tl', 'tr', 'bl', 'br'] as const).map((corner) => (
-        <span key={corner} className={`absolute size-3 rounded-sm border-2 border-[#26785f] bg-white ${corner.includes('t') ? 'top-[-6px]' : 'bottom-[-6px]'} ${corner.includes('l') ? 'left-[-6px]' : 'right-[-6px]'} ${corner === 'tl' || corner === 'br' ? 'cursor-nwse-resize' : 'cursor-nesw-resize'}`} onPointerDown={(event) => start(event, 'resize', corner)} aria-hidden="true" />
+        <span key={corner} className={`absolute size-3 rounded-sm border-2 border-primary bg-card ${corner.includes('t') ? 'top-[-6px]' : 'bottom-[-6px]'} ${corner.includes('l') ? 'left-[-6px]' : 'right-[-6px]'} ${corner === 'tl' || corner === 'br' ? 'cursor-nwse-resize' : 'cursor-nesw-resize'}`} onPointerDown={(event) => start(event, 'resize', corner)} aria-hidden="true" />
       ))}
     </div>
   );
@@ -810,4 +810,4 @@ function GovBrSection({ token, signature, onAccepted }: { token: string; signatu
   </section>;
 }
 
-function PublicShell({ children }: { children: React.ReactNode }) { return <div className="min-h-screen bg-[#f7f8f5] px-5 py-8 text-[#25312d] md:px-8 md:py-6">{children}</div>; }
+function PublicShell({ children }: { children: React.ReactNode }) { return <div className="min-h-screen bg-background px-5 py-8 text-foreground md:px-8 md:py-6">{children}</div>; }

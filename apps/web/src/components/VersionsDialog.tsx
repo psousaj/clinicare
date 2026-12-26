@@ -35,7 +35,7 @@ export function VersionsDialog({ title, versions: all, detail, pending, onRestor
                 aria-checked={selected === version.version}
                 disabled={isCurrent}
                 onClick={() => setSelected(version.version)}
-                className={cn('flex items-center gap-3 rounded-lg border bg-white px-3 py-2 text-left', selected === version.version && 'border-primary ring-2 ring-primary/30', isCurrent && 'cursor-default bg-muted/40')}
+                className={cn('flex items-center gap-3 rounded-lg border bg-card px-3 py-2 text-left', selected === version.version && 'border-primary ring-2 ring-primary/30', isCurrent && 'cursor-default bg-muted/40')}
               >
                 <span className="grid size-9 place-items-center rounded-md bg-primary/10 text-sm font-semibold text-primary">v{version.version}</span>
                 <span className="grid flex-1 gap-0.5">

@@ -145,7 +145,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
           </div>
         )}
         <QueryError query={catalog} />
-        {catalog.isPending && <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando o catálogo…</p>}
+        {catalog.isPending && <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando o catálogo…</p>}
         {catalog.isSuccess && kind === 'procedures' && <>
           {lines.length > 0 && (
             <ul className="quote-picked" aria-label="Procedimentos do orçamento">
@@ -162,7 +162,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
             </ul>
           )}
           {activeProcedures.length === 0
-            ? <p className="m-0 text-sm text-[#5b6862]">Nenhum procedimento ativo no catálogo.</p>
+            ? <p className="m-0 text-sm text-foreground-quiet">Nenhum procedimento ativo no catálogo.</p>
             : remaining.length > 0 && lines.length < MAX_PROCEDURES && (
               <FormField label={lines.length ? 'Mais um procedimento (opcional)' : 'Procedimento'} name="offer" error={errors.offer}>
                 {(control) => (
@@ -176,7 +176,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
           {errors.offer && (remaining.length === 0 || lines.length >= MAX_PROCEDURES) && <p role="alert" className="m-0 text-sm text-destructive">{errors.offer}</p>}
         </>}
         {catalog.isSuccess && kind !== 'procedures' && (offers.length === 0
-          ? <p className="m-0 text-sm text-[#5b6862]">Nenhum {kind === 'combo' ? hiddenCombos ? 'combo dentro da vigência' : 'combo ativo' : 'plano ativo'} no catálogo.</p>
+          ? <p className="m-0 text-sm text-foreground-quiet">Nenhum {kind === 'combo' ? hiddenCombos ? 'combo dentro da vigência' : 'combo ativo' : 'plano ativo'} no catálogo.</p>
           : (
             <FormField label={kindLabels[kind]} name="offer" error={errors.offer}>
               {(control) => (
@@ -187,7 +187,7 @@ export function QuoteForm({ owner, from, draftId, procedureId, onSaved, onCancel
               )}
             </FormField>
           ))}
-        {hiddenCombos && <p className="m-0 text-sm text-[#5b6862]">{hiddenCombos}</p>}
+        {hiddenCombos && <p className="m-0 text-sm text-foreground-quiet">{hiddenCombos}</p>}
       </div>
 
       <FormField label="Desconto (opcional)" name="discount" error={errors.discount} hint="Em reais, ou em porcentagem, como 10%.">

@@ -64,7 +64,7 @@ function Radar() {
   const busy = act.isPending || undo.isPending;
   const { data } = radar;
 
-  if (!data) return <section className="panel">{radar.isError ? <QueryError query={radar} /> : <p role="status" className="m-0 text-sm text-[#5b6862]">Carregando o radar…</p>}</section>;
+  if (!data) return <section className="panel">{radar.isError ? <QueryError query={radar} /> : <p role="status" className="m-0 text-sm text-foreground-quiet">Carregando o radar…</p>}</section>;
 
   const { available, total, items, list } = viewOf(data, view);
   const focusTitle = () => requestAnimationFrame(() => title.current?.focus());

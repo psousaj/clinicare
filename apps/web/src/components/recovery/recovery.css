@@ -8,12 +8,12 @@
 }
 .radar-month p {
   margin: 0;
-  color: #5b6862;
+  color: var(--foreground-quiet);
   font-size: 14px;
 }
 .radar-month p strong {
   margin-right: 4px;
-  color: #194d40;
+  color: var(--accent-foreground);
   font: 800 28px/1.1 Manrope, sans-serif;
   font-variant-numeric: tabular-nums;
   letter-spacing: -1px;
@@ -34,14 +34,14 @@
   padding: 6px 12px;
   border: 0;
   border-radius: 8px;
-  background: #eaf0eb;
-  color: #40524a;
+  background: var(--track);
+  color: var(--foreground-soft);
   font: 500 13px/1.2 'DM Sans', sans-serif;
   text-align: left;
   transition: background-color 140ms ease-out;
 }
 .radar-view:hover {
-  background: #dfece4;
+  background: var(--accent-strong);
 }
 .radar-view strong {
   font: 700 17px Manrope, sans-serif;
@@ -51,11 +51,11 @@
   flex: 0 0 auto;
 }
 .radar-view[aria-pressed='true'] {
-  background: #194d40;
-  color: #fff;
+  background: var(--brand);
+  color: var(--brand-foreground);
 }
 .radar-view:focus-visible {
-  outline: 2px solid #26785f;
+  outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
 .radar-panel h2 {
@@ -67,7 +67,7 @@
 .radar-panel > p {
   max-width: 68ch;
   margin: 4px 0 0;
-  color: #5b6862;
+  color: var(--foreground-quiet);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -83,7 +83,7 @@
   padding: 16px 0;
 }
 .radar-item + .radar-item {
-  border-top: 1px solid #e9ede8;
+  border-top: 1px solid var(--border);
 }
 .radar-item:last-child {
   padding-bottom: 0;
@@ -119,7 +119,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  color: #8a5a00;
+  color: var(--warning);
   font-weight: 600;
 }
 .radar-missed svg {
@@ -127,7 +127,7 @@
   height: 14px;
 }
 .radar-who .radar-last {
-  color: #5b6862;
+  color: var(--foreground-quiet);
   font-size: 13px;
 }
 .radar-last .text-button {
@@ -143,7 +143,7 @@
   font-variant-numeric: tabular-nums;
 }
 .radar-value span {
-  color: #5b6862;
+  color: var(--foreground-quiet);
   font-size: 12px;
 }
 .radar-actions,
@@ -156,17 +156,17 @@
 }
 .radar-problem {
   width: 100%;
-  color: #5b6862;
+  color: var(--foreground-quiet);
   font-size: 13px;
 }
 .radar-problem a {
-  color: #26785f;
+  color: var(--primary);
   font-weight: 600;
 }
 .radar-ask {
   padding: 10px 12px;
   border-radius: 8px;
-  background: #e8f2ed;
+  background: var(--accent);
 }
 .radar-ask p {
   margin-right: auto;
@@ -235,7 +235,7 @@
 .radar-panel .radar-empty {
   max-width: 62ch;
   margin-top: 18px;
-  color: #25312d;
+  color: var(--foreground);
   font-size: 14px;
   line-height: 1.55;
 }
