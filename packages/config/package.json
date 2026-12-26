@@ -1,11 +1,12 @@
 {
   "name": "@clinicare/config",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "legal:check": "REQUIRE_LEGAL_COMPLETE=1 bun test src/legal.test.ts"
   },
   "devDependencies": {
     "@types/bun": "latest",
@@ -16,6 +17,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./application-map": "./src/application-map.ts",
+    "./legal": "./src/legal.ts",
     "./pix": "./src/pix.ts",
     "./whatsapp": "./src/whatsapp.ts"
   }

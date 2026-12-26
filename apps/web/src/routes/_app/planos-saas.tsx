@@ -52,6 +52,10 @@ const capabilityNames: Record<string, string> = {
   'crm.pipeline': 'Quadro de oportunidades, do primeiro contato ao fechamento',
   'crm.recovery': 'Radar de recuperação: quem chamar para não perder horário, orçamento, retorno ou pagamento',
   'appointments.patient_confirmation': 'Confirmação de presença pelo paciente e mensagens da clínica',
+  'finance.installments': 'Parcelas com vencimento: a vencer e atrasadas',
+  'patient.attachments': 'Anexos e exames na ficha do paciente',
+  'patient.clinical_notes': 'Evolução clínica, problemas e alergias no prontuário',
+  'sales.quotes': 'Orçamento com link para o paciente aceitar',
 };
 
 const formatPrice = (plan: { id: PlanId; priceCents: number | null; billingInterval: 'month' | 'year' | null }) => {

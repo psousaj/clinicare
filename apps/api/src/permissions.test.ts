@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { app } from './app';
+import { featureRoutes } from './feature-routes';
 import {
   authorizeApiRoutes, CLINIC_ROLES, PERMISSION_MATRIX, permissionsFor, PUBLIC_API_ROUTES, roleAllows, ROUTE_PERMISSIONS,
 } from './permissions';
@@ -16,7 +17,7 @@ describe('matriz de permissões', () => {
     expect(PERMISSION_MATRIX as Record<string, readonly string[]>).toEqual({
       'patients.read': all, 'patients.write': all, clinical: attending, documents: attending,
       'catalog.read': all, 'catalog.write': admin, schedule: all, payments: desk, finance: admin,
-      crm: desk, 'patients.export': admin, 'clinic.manage': admin,
+      crm: desk, 'patients.export': admin, 'patients.remove': admin, 'clinic.manage': admin,
     });
   });
 
@@ -24,6 +25,11 @@ describe('matriz de permissões', () => {
     expect(permissionsFor('admin')).toEqual(Object.keys(PERMISSION_MATRIX) as ReturnType<typeof permissionsFor>);
     expect(permissionsFor('professional')).toEqual(['patients.read', 'patients.write', 'clinical', 'documents', 'catalog.read', 'schedule']);
     expect(permissionsFor('reception')).toEqual(['patients.read', 'patients.write', 'catalog.read', 'schedule', 'payments', 'crm']);
+  });
+
+  it('evolução, problemas e alergias são só de quem tem dado clínico', () => {
+    const routes = Object.entries(ROUTE_PERMISSIONS).filter(([key]) => /clinical-notes|problems/.test(key));
+    expect(routes.map(([, requirement]) => requirement)).toEqual(Array(6).fill('clinical'));
   });
 
   it('perfil profissional e assinatura padrão são de quem atende', () => {
@@ -36,6 +42,11 @@ describe('negar por padrão', () => {
   it('toda rota /api/* declara a permissão ou está na lista de exceções', () => {
     const unmapped = [...new Set(apiRoutes().map(keyOf))].filter((key) => !PUBLIC_API_ROUTES.includes(key) && !ROUTE_PERMISSIONS[key]);
     expect(unmapped).toEqual([]);
+  });
+
+  it('enxerga as rotas montadas pelo agregador', () => {
+    const mounted = new Set(app.routes.map(keyOf));
+    expect(featureRoutes.routes.map(keyOf).filter((key) => !mounted.has(key))).toEqual([]);
   });
 
   it('não guarda mapeamento de rota que não existe', () => {

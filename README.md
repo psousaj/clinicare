@@ -41,6 +41,9 @@ docker compose exec app manage tenant create --name "Minha Clínica"
 docker compose exec -it app manage admin create --tenant-id <id> --name "Responsável" --email admin@clinica.com
 docker compose exec app manage tenant list
 docker compose exec app manage admin list
+docker compose exec app manage storage list                  # o que há no bucket, de que tipo e de quem
+docker compose exec app manage storage list --tenant <id>    # só de uma clínica
+docker compose exec app manage storage orphans               # arquivos que nada cita
 ```
 
 O `manage` está no PATH da imagem (wrapper em `/usr/local/bin/manage` → `dist/manage.js`); dentro do container é só `manage ...`, como `cd`/`pwd`.
@@ -71,6 +74,15 @@ Para gerar os segredos próprios do app no formato esperado, rode `bun run secre
 
 Se outra conexão segurar uma tabela, a migration espera no máximo 3 s por trava e tenta até cinco vezes, com intervalos de 1, 2, 4 e 8 s, registrando `Migration attempt N of 5`. Esgotadas as tentativas (cerca de 30 s), aparece `Migration failed` e a API não sobe. Encontre quem está usando o banco, pare e suba de novo. Outros erros de migration falham na primeira vez.
 
+## Atualizar da 2.0 para a 2.1
+
+1. **Pare a 2.0 e faça o backup**, como nos passos 1 e 2 acima. Quem vem da 1.x pode subir direto a 2.1, seguindo todos os passos acima.
+2. **Troque os dados provisórios da empresa** em `packages/config/src/legal.ts` (razão social, CNPJ, contato de privacidade, foro, hospedagem e prazo de eliminação das cópias de segurança) e passe os textos por revisão jurídica. `bun run --cwd packages/config legal:check` falha enquanto algo estiver pendente.
+3. **Suba a imagem da 2.1**, que leva API e web juntos: os formulários públicos passam a exigir o consentimento que só as telas novas enviam. Uma aba aberta com a versão antiga precisa ser recarregada.
+4. **Confira o envio de um anexo** na ficha de um paciente de teste. O navegador envia direto ao storage, então o bucket precisa aceitar `PUT` da origem do app (CORS).
+
+O que muda nos números: pacientes que já estavam desativados saem do “a receber”. O que foi recebido e o repasse não mudam.
+
 ## Desenvolvimento sem Docker
 
 Requer Bun 1.2+, Node 22.12+/24 (o `mise.toml` fixa o Node 24; rode `mise install`) e Docker. Suba a infra de dev (`dev-compose.yml`):
@@ -94,6 +106,12 @@ O `dev-compose.yml` cria os dois buckets isolados. Para validar upload/download,
 Portas do host configuráveis com `POSTGRES_PORT` e `MINISTACK_PORT`. O `docker-compose.yml` (produção) também usa a 5432; não suba os dois ao mesmo tempo.
 
 Web (Vite): http://localhost:5173 (configurado por `WEB_PORT`; o `routeTree.gen.ts` é gerado pelo plugin do router e deve ser versionado; novos componentes shadcn: `bunx shadcn@latest add <nome>` em `apps/web`); API: http://localhost:3000/api/health (configurada por `API_PORT`). No Compose de produção o contêiner tem duas portas internas: `WEB_PORT` (front, padrão `5173`) e `API_PORT` (API, padrão `3000`, não publicada). O front repassa `/api` e `/public` para a API, e `APP_PORT` (padrão `5173`) é a porta externa, publicada no host, que bate na `WEB_PORT`.
+
+## Limpeza de arquivos no storage
+
+O que sobra no storage (envio de anexo abandonado, cópia de PDF sem documento, exclusão que o storage recusou) fica na tabela `document_cleanup_jobs`. A própria API processa a fila, sem cron: a primeira rodada 30 s depois de subir e as seguintes a cada 15 minutos, sem sobrepor rodadas. Várias instâncias podem rodar juntas, porque cada trabalho é reservado por um só `update`. A falha numa clínica não para as outras, e o log `document_cleanup.round_failed` traz só as contagens; a mensagem de cada falha fica em `last_error`, na própria linha, que é tentada de novo.
+
+Na primeira subida com esta rotina, a fila acumulada é processada de uma vez, dez objetos por vez.
 
 ## Estrutura do monorepo
 

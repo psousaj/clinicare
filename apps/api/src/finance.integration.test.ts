@@ -279,7 +279,7 @@ integration('financeiro e repasse com PostgreSQL', () => {
     const desk = await addIntegrationMember(app, own.tenantId, 'reception');
     const list = await ok(desk.headers, 'GET', `/api/followups/${followup.id}/payments`);
     for (const item of list) {
-      expect(Object.keys(item).sort()).toEqual(['_id', 'amountCents', 'createdAt', 'deletedAt', 'deletionReason', 'followupId', 'id', 'installments', 'method', 'notes', 'receivedAt']);
+      expect(Object.keys(item).sort()).toEqual(['_id', 'amountCents', 'appointmentId', 'createdAt', 'deletedAt', 'deletionReason', 'followupId', 'id', 'installments', 'method', 'notes', 'receivedAt']);
     }
   });
 
@@ -492,6 +492,23 @@ integration('financeiro e repasse com PostgreSQL', () => {
     expect(await summary()).toEqual({ attendances: 3, withoutValue: 0, valueCents: 2700, releasedCents: 181 + 130 + 389, pendingCents: 519 + 370 + 1111, commissionCents: 700 });
     await pay(headers, followupId, 2000);
     expect(await summary()).toMatchObject({ valueCents: 2700, releasedCents: 2700, pendingCents: 0, commissionCents: 2700 });
+  });
+
+  it('quem já estava desativado com saldo deixa de contar no a receber, sem mudar o recebido', async () => {
+    const own = await clinic('archived');
+    const headers = own.headers();
+    const patientIds = [await newPatient(own, 'Ativa Devedora'), await newPatient(own, 'Desativada Devedora')];
+    for (const patientId of patientIds) {
+      const followup = await comboFollowup(own, patientId, 30_000, [{ priceCents: 30_000, sessions: 1 }]);
+      await pay(headers, followup.id, 10_000);
+    }
+    const month = civilDateOf(new Date()).slice(0, 7);
+    const read = () => ok(headers, 'GET', `/api/finance/report?month=${month}`);
+    const before = await read();
+    expect(before.receivableCents).toBe(40_000);
+    // Como a rota antiga de excluir deixava: só `deleted_at`, sem conferir saldo nem acompanhamento.
+    await getDatabase().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, patientIds[1]!));
+    expect(await read()).toEqual({ ...before, receivableCents: 20_000 });
   });
 
   it('repasse por pessoa: percentual no meio do mês, sem profissional, sem percentual e quem foi desativado', async () => {

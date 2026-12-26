@@ -14,7 +14,9 @@ import { Route as CadastroRouteImport } from './routes/cadastro'
 import { Route as EsqueciSenhaRouteImport } from './routes/esqueci-senha'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as PrivacidadeRouteImport } from './routes/privacidade'
 import { Route as RedefinirSenhaRouteImport } from './routes/redefinir-senha'
+import { Route as TermosRouteImport } from './routes/termos'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAgendaRouteImport } from './routes/_app/agenda'
 import { Route as AppConfiguracoesRouteImport } from './routes/_app/configuracoes'
@@ -22,17 +24,20 @@ import { Route as AppDocumentosRouteImport } from './routes/_app/documentos'
 import { Route as AppOportunidadesRouteImport } from './routes/_app/oportunidades'
 import { Route as AppPlanosSaasRouteImport } from './routes/_app/planos-saas'
 import { Route as AppRadarRouteImport } from './routes/_app/radar'
+import { Route as AppRecepcaoRouteImport } from './routes/_app/recepcao'
 import { Route as AppSiteDaClinicaRouteImport } from './routes/_app/site-da-clinica'
 import { Route as AssinaturaTokenRouteImport } from './routes/assinatura.$token'
 import { Route as ConfirmarTokenRouteImport } from './routes/confirmar.$token'
 import { Route as ConviteTokenRouteImport } from './routes/convite.$token'
 import { Route as FormularioTokenRouteImport } from './routes/formulario.$token'
+import { Route as OrcamentoTokenRouteImport } from './routes/orcamento.$token'
 import { Route as AppContratosIndexRouteImport } from './routes/_app/contratos/index'
 import { Route as AppContratosContractIdRouteImport } from './routes/_app/contratos/$contractId'
 import { Route as AppContratosNovoRouteImport } from './routes/_app/contratos/novo'
 import { Route as AppEventosIndexRouteImport } from './routes/_app/eventos/index'
 import { Route as AppEventosNovoRouteImport } from './routes/_app/eventos/novo'
 import { Route as AppFinanceiroIndexRouteImport } from './routes/_app/financeiro/index'
+import { Route as AppFinanceiroRelatorioRouteImport } from './routes/_app/financeiro/relatorio'
 import { Route as AppFormulariosAnamneseIndexRouteImport } from './routes/_app/formularios-anamnese/index'
 import { Route as AppFormulariosAnamneseAnamnesisIdRouteImport } from './routes/_app/formularios-anamnese/$anamnesisId'
 import { Route as AppFormulariosAnamneseNovaRouteImport } from './routes/_app/formularios-anamnese/nova'
@@ -47,6 +52,7 @@ import { Route as AppDocumentosFollowupContractIdAssinarRouteImport } from './ro
 import { Route as AppFinanceiroReciboPaymentIdRouteImport } from './routes/_app/financeiro/recibo.$paymentId'
 import { Route as AppFinanceiroRepasseUserIdRouteImport } from './routes/_app/financeiro/repasse.$userId'
 import { Route as AppPacientesPatientIdIndexRouteImport } from './routes/_app/pacientes/$patientId/index'
+import { Route as AppPacientesPatientIdProntuarioRouteImport } from './routes/_app/pacientes/$patientId/prontuario'
 import { Route as AppPacientesPatientIdRelacionamentoRouteImport } from './routes/_app/pacientes/$patientId/relacionamento'
 import { Route as AppProcedimentosCombosComboIdRouteImport } from './routes/_app/procedimentos/combos/$comboId'
 import { Route as AppProcedimentosCombosNovoRouteImport } from './routes/_app/procedimentos/combos/novo'
@@ -80,9 +86,19 @@ const OnboardingRoute = OnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PrivacidadeRoute = PrivacidadeRouteImport.update({
+  id: '/privacidade',
+  path: '/privacidade',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RedefinirSenhaRoute = RedefinirSenhaRouteImport.update({
   id: '/redefinir-senha',
   path: '/redefinir-senha',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TermosRoute = TermosRouteImport.update({
+  id: '/termos',
+  path: '/termos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppIndexRoute = AppIndexRouteImport.update({
@@ -120,6 +136,11 @@ const AppRadarRoute = AppRadarRouteImport.update({
   path: '/radar',
   getParentRoute: () => AppRoute,
 } as any)
+const AppRecepcaoRoute = AppRecepcaoRouteImport.update({
+  id: '/recepcao',
+  path: '/recepcao',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSiteDaClinicaRoute = AppSiteDaClinicaRouteImport.update({
   id: '/site-da-clinica',
   path: '/site-da-clinica',
@@ -143,6 +164,11 @@ const ConviteTokenRoute = ConviteTokenRouteImport.update({
 const FormularioTokenRoute = FormularioTokenRouteImport.update({
   id: '/formulario/$token',
   path: '/formulario/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrcamentoTokenRoute = OrcamentoTokenRouteImport.update({
+  id: '/orcamento/$token',
+  path: '/orcamento/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppContratosIndexRoute = AppContratosIndexRouteImport.update({
@@ -173,6 +199,11 @@ const AppEventosNovoRoute = AppEventosNovoRouteImport.update({
 const AppFinanceiroIndexRoute = AppFinanceiroIndexRouteImport.update({
   id: '/financeiro/',
   path: '/financeiro/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppFinanceiroRelatorioRoute = AppFinanceiroRelatorioRouteImport.update({
+  id: '/financeiro/relatorio',
+  path: '/financeiro/relatorio',
   getParentRoute: () => AppRoute,
 } as any)
 const AppFormulariosAnamneseIndexRoute =
@@ -253,6 +284,12 @@ const AppPacientesPatientIdIndexRoute =
     path: '/pacientes/$patientId/',
     getParentRoute: () => AppRoute,
   } as any)
+const AppPacientesPatientIdProntuarioRoute =
+  AppPacientesPatientIdProntuarioRouteImport.update({
+    id: '/pacientes/$patientId/prontuario',
+    path: '/pacientes/$patientId/prontuario',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppPacientesPatientIdRelacionamentoRoute =
   AppPacientesPatientIdRelacionamentoRouteImport.update({
     id: '/pacientes/$patientId/relacionamento',
@@ -308,21 +345,26 @@ export interface FileRoutesByFullPath {
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/privacidade': typeof PrivacidadeRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/termos': typeof TermosRoute
   '/agenda': typeof AppAgendaRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/documentos': typeof AppDocumentosRouteWithChildren
   '/oportunidades': typeof AppOportunidadesRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/radar': typeof AppRadarRoute
+  '/recepcao': typeof AppRecepcaoRoute
   '/site-da-clinica': typeof AppSiteDaClinicaRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
+  '/orcamento/$token': typeof OrcamentoTokenRoute
   '/contratos/$contractId': typeof AppContratosContractIdRoute
   '/contratos/novo': typeof AppContratosNovoRoute
   '/eventos/novo': typeof AppEventosNovoRoute
+  '/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
   '/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/pacientes/novo': typeof AppPacientesNovoRoute
@@ -339,6 +381,7 @@ export interface FileRoutesByFullPath {
   '/documentos/$followupContractId/assinar': typeof AppDocumentosFollowupContractIdAssinarRoute
   '/financeiro/recibo/$paymentId': typeof AppFinanceiroReciboPaymentIdRoute
   '/financeiro/repasse/$userId': typeof AppFinanceiroRepasseUserIdRoute
+  '/pacientes/$patientId/prontuario': typeof AppPacientesPatientIdProntuarioRoute
   '/pacientes/$patientId/relacionamento': typeof AppPacientesPatientIdRelacionamentoRoute
   '/procedimentos/combos/$comboId': typeof AppProcedimentosCombosComboIdRoute
   '/procedimentos/combos/novo': typeof AppProcedimentosCombosNovoRoute
@@ -354,22 +397,27 @@ export interface FileRoutesByTo {
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/privacidade': typeof PrivacidadeRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/termos': typeof TermosRoute
   '/agenda': typeof AppAgendaRoute
   '/configuracoes': typeof AppConfiguracoesRoute
   '/documentos': typeof AppDocumentosRouteWithChildren
   '/oportunidades': typeof AppOportunidadesRoute
   '/planos-saas': typeof AppPlanosSaasRoute
   '/radar': typeof AppRadarRoute
+  '/recepcao': typeof AppRecepcaoRoute
   '/site-da-clinica': typeof AppSiteDaClinicaRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
+  '/orcamento/$token': typeof OrcamentoTokenRoute
   '/': typeof AppIndexRoute
   '/contratos/$contractId': typeof AppContratosContractIdRoute
   '/contratos/novo': typeof AppContratosNovoRoute
   '/eventos/novo': typeof AppEventosNovoRoute
+  '/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
   '/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/pacientes/novo': typeof AppPacientesNovoRoute
@@ -386,6 +434,7 @@ export interface FileRoutesByTo {
   '/documentos/$followupContractId/assinar': typeof AppDocumentosFollowupContractIdAssinarRoute
   '/financeiro/recibo/$paymentId': typeof AppFinanceiroReciboPaymentIdRoute
   '/financeiro/repasse/$userId': typeof AppFinanceiroRepasseUserIdRoute
+  '/pacientes/$patientId/prontuario': typeof AppPacientesPatientIdProntuarioRoute
   '/pacientes/$patientId/relacionamento': typeof AppPacientesPatientIdRelacionamentoRoute
   '/procedimentos/combos/$comboId': typeof AppProcedimentosCombosComboIdRoute
   '/procedimentos/combos/novo': typeof AppProcedimentosCombosNovoRoute
@@ -403,22 +452,27 @@ export interface FileRoutesById {
   '/esqueci-senha': typeof EsqueciSenhaRoute
   '/login': typeof LoginRoute
   '/onboarding': typeof OnboardingRoute
+  '/privacidade': typeof PrivacidadeRoute
   '/redefinir-senha': typeof RedefinirSenhaRoute
+  '/termos': typeof TermosRoute
   '/_app/agenda': typeof AppAgendaRoute
   '/_app/configuracoes': typeof AppConfiguracoesRoute
   '/_app/documentos': typeof AppDocumentosRouteWithChildren
   '/_app/oportunidades': typeof AppOportunidadesRoute
   '/_app/planos-saas': typeof AppPlanosSaasRoute
   '/_app/radar': typeof AppRadarRoute
+  '/_app/recepcao': typeof AppRecepcaoRoute
   '/_app/site-da-clinica': typeof AppSiteDaClinicaRoute
   '/assinatura/$token': typeof AssinaturaTokenRoute
   '/confirmar/$token': typeof ConfirmarTokenRoute
   '/convite/$token': typeof ConviteTokenRoute
   '/formulario/$token': typeof FormularioTokenRoute
+  '/orcamento/$token': typeof OrcamentoTokenRoute
   '/_app/': typeof AppIndexRoute
   '/_app/contratos/$contractId': typeof AppContratosContractIdRoute
   '/_app/contratos/novo': typeof AppContratosNovoRoute
   '/_app/eventos/novo': typeof AppEventosNovoRoute
+  '/_app/financeiro/relatorio': typeof AppFinanceiroRelatorioRoute
   '/_app/formularios-anamnese/$anamnesisId': typeof AppFormulariosAnamneseAnamnesisIdRoute
   '/_app/formularios-anamnese/nova': typeof AppFormulariosAnamneseNovaRoute
   '/_app/pacientes/novo': typeof AppPacientesNovoRoute
@@ -435,6 +489,7 @@ export interface FileRoutesById {
   '/_app/documentos/$followupContractId/assinar': typeof AppDocumentosFollowupContractIdAssinarRoute
   '/_app/financeiro/recibo/$paymentId': typeof AppFinanceiroReciboPaymentIdRoute
   '/_app/financeiro/repasse/$userId': typeof AppFinanceiroRepasseUserIdRoute
+  '/_app/pacientes/$patientId/prontuario': typeof AppPacientesPatientIdProntuarioRoute
   '/_app/pacientes/$patientId/relacionamento': typeof AppPacientesPatientIdRelacionamentoRoute
   '/_app/procedimentos/combos/$comboId': typeof AppProcedimentosCombosComboIdRoute
   '/_app/procedimentos/combos/novo': typeof AppProcedimentosCombosNovoRoute
@@ -453,21 +508,26 @@ export interface FileRouteTypes {
     | '/esqueci-senha'
     | '/login'
     | '/onboarding'
+    | '/privacidade'
     | '/redefinir-senha'
+    | '/termos'
     | '/agenda'
     | '/configuracoes'
     | '/documentos'
     | '/oportunidades'
     | '/planos-saas'
     | '/radar'
+    | '/recepcao'
     | '/site-da-clinica'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
+    | '/orcamento/$token'
     | '/contratos/$contractId'
     | '/contratos/novo'
     | '/eventos/novo'
+    | '/financeiro/relatorio'
     | '/formularios-anamnese/$anamnesisId'
     | '/formularios-anamnese/nova'
     | '/pacientes/novo'
@@ -484,6 +544,7 @@ export interface FileRouteTypes {
     | '/documentos/$followupContractId/assinar'
     | '/financeiro/recibo/$paymentId'
     | '/financeiro/repasse/$userId'
+    | '/pacientes/$patientId/prontuario'
     | '/pacientes/$patientId/relacionamento'
     | '/procedimentos/combos/$comboId'
     | '/procedimentos/combos/novo'
@@ -499,22 +560,27 @@ export interface FileRouteTypes {
     | '/esqueci-senha'
     | '/login'
     | '/onboarding'
+    | '/privacidade'
     | '/redefinir-senha'
+    | '/termos'
     | '/agenda'
     | '/configuracoes'
     | '/documentos'
     | '/oportunidades'
     | '/planos-saas'
     | '/radar'
+    | '/recepcao'
     | '/site-da-clinica'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
+    | '/orcamento/$token'
     | '/'
     | '/contratos/$contractId'
     | '/contratos/novo'
     | '/eventos/novo'
+    | '/financeiro/relatorio'
     | '/formularios-anamnese/$anamnesisId'
     | '/formularios-anamnese/nova'
     | '/pacientes/novo'
@@ -531,6 +597,7 @@ export interface FileRouteTypes {
     | '/documentos/$followupContractId/assinar'
     | '/financeiro/recibo/$paymentId'
     | '/financeiro/repasse/$userId'
+    | '/pacientes/$patientId/prontuario'
     | '/pacientes/$patientId/relacionamento'
     | '/procedimentos/combos/$comboId'
     | '/procedimentos/combos/novo'
@@ -547,22 +614,27 @@ export interface FileRouteTypes {
     | '/esqueci-senha'
     | '/login'
     | '/onboarding'
+    | '/privacidade'
     | '/redefinir-senha'
+    | '/termos'
     | '/_app/agenda'
     | '/_app/configuracoes'
     | '/_app/documentos'
     | '/_app/oportunidades'
     | '/_app/planos-saas'
     | '/_app/radar'
+    | '/_app/recepcao'
     | '/_app/site-da-clinica'
     | '/assinatura/$token'
     | '/confirmar/$token'
     | '/convite/$token'
     | '/formulario/$token'
+    | '/orcamento/$token'
     | '/_app/'
     | '/_app/contratos/$contractId'
     | '/_app/contratos/novo'
     | '/_app/eventos/novo'
+    | '/_app/financeiro/relatorio'
     | '/_app/formularios-anamnese/$anamnesisId'
     | '/_app/formularios-anamnese/nova'
     | '/_app/pacientes/novo'
@@ -579,6 +651,7 @@ export interface FileRouteTypes {
     | '/_app/documentos/$followupContractId/assinar'
     | '/_app/financeiro/recibo/$paymentId'
     | '/_app/financeiro/repasse/$userId'
+    | '/_app/pacientes/$patientId/prontuario'
     | '/_app/pacientes/$patientId/relacionamento'
     | '/_app/procedimentos/combos/$comboId'
     | '/_app/procedimentos/combos/novo'
@@ -596,11 +669,14 @@ export interface RootRouteChildren {
   EsqueciSenhaRoute: typeof EsqueciSenhaRoute
   LoginRoute: typeof LoginRoute
   OnboardingRoute: typeof OnboardingRoute
+  PrivacidadeRoute: typeof PrivacidadeRoute
   RedefinirSenhaRoute: typeof RedefinirSenhaRoute
+  TermosRoute: typeof TermosRoute
   AssinaturaTokenRoute: typeof AssinaturaTokenRoute
   ConfirmarTokenRoute: typeof ConfirmarTokenRoute
   ConviteTokenRoute: typeof ConviteTokenRoute
   FormularioTokenRoute: typeof FormularioTokenRoute
+  OrcamentoTokenRoute: typeof OrcamentoTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -640,11 +716,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OnboardingRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/privacidade': {
+      id: '/privacidade'
+      path: '/privacidade'
+      fullPath: '/privacidade'
+      preLoaderRoute: typeof PrivacidadeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/redefinir-senha': {
       id: '/redefinir-senha'
       path: '/redefinir-senha'
       fullPath: '/redefinir-senha'
       preLoaderRoute: typeof RedefinirSenhaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/termos': {
+      id: '/termos'
+      path: '/termos'
+      fullPath: '/termos'
+      preLoaderRoute: typeof TermosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/': {
@@ -696,6 +786,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRadarRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/recepcao': {
+      id: '/_app/recepcao'
+      path: '/recepcao'
+      fullPath: '/recepcao'
+      preLoaderRoute: typeof AppRecepcaoRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/site-da-clinica': {
       id: '/_app/site-da-clinica'
       path: '/site-da-clinica'
@@ -729,6 +826,13 @@ declare module '@tanstack/react-router' {
       path: '/formulario/$token'
       fullPath: '/formulario/$token'
       preLoaderRoute: typeof FormularioTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/orcamento/$token': {
+      id: '/orcamento/$token'
+      path: '/orcamento/$token'
+      fullPath: '/orcamento/$token'
+      preLoaderRoute: typeof OrcamentoTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/contratos/': {
@@ -771,6 +875,13 @@ declare module '@tanstack/react-router' {
       path: '/financeiro'
       fullPath: '/financeiro/'
       preLoaderRoute: typeof AppFinanceiroIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/financeiro/relatorio': {
+      id: '/_app/financeiro/relatorio'
+      path: '/financeiro/relatorio'
+      fullPath: '/financeiro/relatorio'
+      preLoaderRoute: typeof AppFinanceiroRelatorioRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/formularios-anamnese/': {
@@ -871,6 +982,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPacientesPatientIdIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/pacientes/$patientId/prontuario': {
+      id: '/_app/pacientes/$patientId/prontuario'
+      path: '/pacientes/$patientId/prontuario'
+      fullPath: '/pacientes/$patientId/prontuario'
+      preLoaderRoute: typeof AppPacientesPatientIdProntuarioRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/pacientes/$patientId/relacionamento': {
       id: '/_app/pacientes/$patientId/relacionamento'
       path: '/pacientes/$patientId/relacionamento'
@@ -965,11 +1083,13 @@ interface AppRouteChildren {
   AppOportunidadesRoute: typeof AppOportunidadesRoute
   AppPlanosSaasRoute: typeof AppPlanosSaasRoute
   AppRadarRoute: typeof AppRadarRoute
+  AppRecepcaoRoute: typeof AppRecepcaoRoute
   AppSiteDaClinicaRoute: typeof AppSiteDaClinicaRoute
   AppIndexRoute: typeof AppIndexRoute
   AppContratosContractIdRoute: typeof AppContratosContractIdRoute
   AppContratosNovoRoute: typeof AppContratosNovoRoute
   AppEventosNovoRoute: typeof AppEventosNovoRoute
+  AppFinanceiroRelatorioRoute: typeof AppFinanceiroRelatorioRoute
   AppFormulariosAnamneseAnamnesisIdRoute: typeof AppFormulariosAnamneseAnamnesisIdRoute
   AppFormulariosAnamneseNovaRoute: typeof AppFormulariosAnamneseNovaRoute
   AppPacientesNovoRoute: typeof AppPacientesNovoRoute
@@ -985,6 +1105,7 @@ interface AppRouteChildren {
   AppProcedimentosIndexRoute: typeof AppProcedimentosIndexRoute
   AppFinanceiroReciboPaymentIdRoute: typeof AppFinanceiroReciboPaymentIdRoute
   AppFinanceiroRepasseUserIdRoute: typeof AppFinanceiroRepasseUserIdRoute
+  AppPacientesPatientIdProntuarioRoute: typeof AppPacientesPatientIdProntuarioRoute
   AppPacientesPatientIdRelacionamentoRoute: typeof AppPacientesPatientIdRelacionamentoRoute
   AppProcedimentosCombosComboIdRoute: typeof AppProcedimentosCombosComboIdRoute
   AppProcedimentosCombosNovoRoute: typeof AppProcedimentosCombosNovoRoute
@@ -1002,11 +1123,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppOportunidadesRoute: AppOportunidadesRoute,
   AppPlanosSaasRoute: AppPlanosSaasRoute,
   AppRadarRoute: AppRadarRoute,
+  AppRecepcaoRoute: AppRecepcaoRoute,
   AppSiteDaClinicaRoute: AppSiteDaClinicaRoute,
   AppIndexRoute: AppIndexRoute,
   AppContratosContractIdRoute: AppContratosContractIdRoute,
   AppContratosNovoRoute: AppContratosNovoRoute,
   AppEventosNovoRoute: AppEventosNovoRoute,
+  AppFinanceiroRelatorioRoute: AppFinanceiroRelatorioRoute,
   AppFormulariosAnamneseAnamnesisIdRoute:
     AppFormulariosAnamneseAnamnesisIdRoute,
   AppFormulariosAnamneseNovaRoute: AppFormulariosAnamneseNovaRoute,
@@ -1023,6 +1146,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProcedimentosIndexRoute: AppProcedimentosIndexRoute,
   AppFinanceiroReciboPaymentIdRoute: AppFinanceiroReciboPaymentIdRoute,
   AppFinanceiroRepasseUserIdRoute: AppFinanceiroRepasseUserIdRoute,
+  AppPacientesPatientIdProntuarioRoute: AppPacientesPatientIdProntuarioRoute,
   AppPacientesPatientIdRelacionamentoRoute:
     AppPacientesPatientIdRelacionamentoRoute,
   AppProcedimentosCombosComboIdRoute: AppProcedimentosCombosComboIdRoute,
@@ -1046,11 +1170,14 @@ const rootRouteChildren: RootRouteChildren = {
   EsqueciSenhaRoute: EsqueciSenhaRoute,
   LoginRoute: LoginRoute,
   OnboardingRoute: OnboardingRoute,
+  PrivacidadeRoute: PrivacidadeRoute,
   RedefinirSenhaRoute: RedefinirSenhaRoute,
+  TermosRoute: TermosRoute,
   AssinaturaTokenRoute: AssinaturaTokenRoute,
   ConfirmarTokenRoute: ConfirmarTokenRoute,
   ConviteTokenRoute: ConviteTokenRoute,
   FormularioTokenRoute: FormularioTokenRoute,
+  OrcamentoTokenRoute: OrcamentoTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

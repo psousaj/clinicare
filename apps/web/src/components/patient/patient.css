@@ -1,0 +1,192 @@
+/* Ficha do paciente. O topo encosta na barra da página e ocupa a largura toda: por isso repete, em negativo, o recuo do .content-wrap. */
+.patient-page {
+  --page-x: 40px;
+  --page-top: 36px;
+  --patient-text: #5b6862;
+  gap: 0;
+  min-width: 0;
+}
+.patient-page:first-child { margin-top: calc(-1 * var(--page-top)); }
+.patient-back,
+.patient-header {
+  margin-inline: calc(-1 * var(--page-x));
+  padding-inline: var(--page-x);
+  background: #fff;
+}
+.patient-back { padding-top: 14px; }
+.patient-back .text-button { display: inline-flex; align-items: center; gap: 6px; }
+
+.patient-header {
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px 24px;
+  padding-top: 10px;
+  border-bottom: 1px solid var(--line);
+}
+/* Em janela baixa (celular deitado, zoom alto) o topo fixo taparia o conteúdo. */
+@media (min-height: 560px) {
+  .patient-header { position: sticky; top: 0; }
+}
+.patient-identity { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.patient-identity .patient-initials { width: 44px; height: 44px; border-radius: 12px; font-size: 15px; }
+.patient-header h1 { margin: 0; font: 800 22px/1.2 Manrope, sans-serif; letter-spacing: -0.6px; overflow-wrap: anywhere; }
+.patient-header h1:focus { outline: none; }
+.patient-header h1 > span { margin-left: 4px; vertical-align: 3px; letter-spacing: normal; font-family: inherit; }
+.patient-contact { display: flex; flex-wrap: wrap; margin: 3px 0 0; color: var(--patient-text); font-size: 13px; line-height: 1.5; }
+.patient-contact > span { overflow-wrap: anywhere; }
+.patient-contact > span + span::before { content: '·'; margin-inline: 8px; }
+.patient-contact a { color: inherit; text-decoration: none; }
+.patient-contact a:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.patient-actions { display: flex; gap: 8px; }
+
+.patient-header .patient-tabs {
+  grid-column: 1 / -1;
+  position: relative;
+  gap: 12px;
+  margin-inline: calc(-1 * var(--page-x));
+  padding: 0 calc(var(--page-x) - 6px);
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  scrollbar-width: none;
+}
+.patient-header .patient-tabs::-webkit-scrollbar { display: none; }
+.patient-header .patient-tab-trigger {
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  border-block: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--patient-text);
+}
+.patient-header .patient-tab-trigger:hover { color: var(--ink); }
+.patient-header .patient-tab-trigger[data-state='active'] { border-bottom-color: var(--green); color: var(--deep); font-weight: 700; }
+.patient-header .patient-tabs:not([data-pointer]) .patient-tab-trigger:focus-visible { outline: 2px solid var(--green); outline-offset: -3px; border-radius: 6px; }
+
+.patient-pending .patient-link { justify-self: start; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.patient-archived { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 24px; padding: 14px 16px; border-radius: 14px; background: #e4e9e5; }
+.patient-archived > svg { flex: none; width: 20px; height: 20px; color: var(--patient-text); }
+.patient-archived > div { flex: 1 1 260px; min-width: 0; }
+.patient-archived strong { font-size: 14px; }
+.patient-archived p { margin: 2px 0 0; color: #46524c; font-size: 13px; line-height: 1.5; }
+
+.patient-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 24px; }
+.patient-tab:focus-visible { outline: 2px solid var(--green); outline-offset: 6px; border-radius: 6px; }
+/* O foco pelo teclado não pode parar debaixo do topo fixo nem dos atalhos do celular. */
+.patient-tab :is(a, button, input, select, textarea) { scroll-margin-block: 200px 100px; }
+
+.patient-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+.patient-stack { display: grid; min-width: 0; gap: 16px; }
+@media (min-width: 1024px) {
+  .patient-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .patient-columns[data-wide] { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+}
+
+/* Linhas separadas só por divisor. */
+.patient-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.patient-rows > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.patient-rows > li:first-child { padding-top: 0; border-top: 0; }
+.patient-rows > li:last-child { padding-bottom: 0; }
+.patient-row-main { display: grid; flex: 1; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.patient-row-main strong { font-size: 14px; font-weight: 600; }
+.patient-row-main small { color: var(--patient-text); font-size: 13px; line-height: 1.45; }
+.patient-row-main .amap-summary-button { justify-self: start; margin-top: 6px; }
+.patient-link { color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none; }
+.patient-link:hover { color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
+.patient-notes { display: -webkit-box; overflow: hidden; margin: 2px 0 0; font-size: 13px; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.patient-thumbs { display: flex; gap: 6px; margin-top: 6px; }
+.patient-thumbs > * { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
+.patient-thumbs > span { display: grid; place-items: center; background: var(--soft); color: var(--patient-text); font-size: 12px; font-weight: 600; }
+
+/* Prontuário. O texto clínico é sempre puro, com as quebras de linha de quem escreveu. */
+.patient-clinical-text { margin: 0; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.patient-clinical-header { flex-wrap: wrap; gap: 10px 16px; }
+.patient-problems { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 20px 28px; }
+.patient-problems h3 { margin: 0 0 2px; color: var(--patient-text); font: 700 13px/1.3 Manrope, sans-serif; }
+.patient-problems .patient-rows > li { flex-wrap: nowrap; padding: 8px 0; }
+.patient-note { scroll-margin-block: 220px 100px; }
+.patient-note:focus { outline: 2px solid var(--green); outline-offset: 4px; border-radius: 6px; }
+.patient-note .patient-clinical-text { margin-top: 8px; max-width: 72ch; }
+.patient-note[data-inactive] .patient-clinical-text { color: var(--patient-text); }
+.patient-note small .text-button { display: inline; padding: 0; font-size: 13px; line-height: inherit; }
+.patient-note-actions { display: flex; gap: 20px; }
+.patient-note-actions .text-button { min-height: 32px; }
+.patient-columns:has(> .patient-stack:empty) { grid-template-columns: minmax(0, 1fr); }
+
+.patient-allergies { display: flex; grid-column: 1 / -1; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px; border-radius: 10px; background: #f8e4e1; color: #7a2419; font-size: 13px; line-height: 1.45; }
+.patient-allergies svg { flex: none; width: 16px; height: 16px; margin-top: 1px; }
+.patient-allergies > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.patient-allergies strong { font-weight: 700; }
+.patient-allergies[data-compact] > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.patient-allergies :is(a, button) { flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Blocos, e não grid: o texto longo precisa quebrar de uma página para a outra. */
+.patient-printed-notes { margin: 0; padding: 0; list-style: none; }
+.patient-printed-notes > li:not(:last-child) { margin-bottom: 20px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.patient-printed-head { margin-bottom: 8px; break-inside: avoid; break-after: avoid; }
+.patient-printed-head h3 { margin: 0; font: 700 14px/1.4 Manrope, sans-serif; font-variant-numeric: tabular-nums; }
+.patient-printed-head p { margin: 2px 0 0; font-size: 13px; line-height: 1.45; }
+.patient-printed-notes .patient-clinical-text { orphans: 3; widows: 3; }
+
+.patient-empty { display: grid; justify-items: start; gap: 12px; }
+.patient-empty p { margin: 0; max-width: 60ch; color: var(--patient-text); font-size: 14px; line-height: 1.5; }
+
+.patient-timeline { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.patient-timeline > li { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; }
+.patient-timeline > li:not(:last-child)::before { content: ''; position: absolute; top: 32px; bottom: -12px; left: 13.5px; width: 1px; background: var(--line); }
+.patient-timeline-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; }
+.patient-timeline-icon svg { width: 14px; height: 14px; }
+.patient-timeline div { display: grid; justify-items: start; gap: 2px; overflow-wrap: anywhere; }
+.patient-timeline strong { font-size: 14px; font-weight: 600; }
+.patient-timeline small { color: var(--patient-text); font-size: 12px; line-height: 1.45; }
+
+.patient-followups { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.patient-section-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+.patient-section-header h2 { margin: 0; font: 700 17px/1.25 Manrope, sans-serif; letter-spacing: -0.4px; }
+.patient-followups h3 { margin: 8px 0 12px; color: var(--patient-text); font: 700 14px/1.3 Manrope, sans-serif; }
+
+.patient-balance { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0; }
+.patient-balance dt { color: var(--patient-text); font-size: 13px; }
+.patient-balance dd { margin: 2px 0 0; font: 800 24px/1.2 Manrope, sans-serif; letter-spacing: -0.6px; font-variant-numeric: tabular-nums; }
+.patient-balance div + div dd { font-weight: 600; }
+
+.patient-data { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 18px 24px; margin: 0; }
+.patient-data > [data-wide] { grid-column: 1 / -1; }
+.patient-data dt { color: var(--patient-text); font-size: 13px; }
+.patient-data dd { margin: 3px 0 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+
+.patient-choices { display: grid; margin: 0; padding: 0; list-style: none; }
+.patient-choices > li + li { border-top: 1px solid var(--line); }
+.patient-choices :is(a, button) { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 8px; border: 0; border-radius: 8px; background: none; color: inherit; text-align: left; text-decoration: none; }
+.patient-choices :is(a, button):hover { background: var(--soft); }
+.patient-choices :is(a, button):focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
+.patient-choices span { display: grid; flex: 1; min-width: 0; gap: 2px; overflow-wrap: anywhere; }
+.patient-choices strong { font-size: 14px; font-weight: 600; }
+.patient-choices small { color: var(--patient-text); font-size: 13px; }
+.patient-choices svg { flex: none; width: 16px; height: 16px; color: var(--patient-text); }
+
+@media (max-width: 1100px) { .patient-page { --page-x: 28px; } }
+@media (max-width: 850px) {
+  .patient-page { --page-x: 20px; --page-top: 28px; }
+  .patient-header:not([data-archived]) { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .patient-page { --page-x: 12px; --page-top: 20px; }
+  .patient-back { padding-top: 10px; }
+  .patient-header { gap: 10px; padding-top: 6px; }
+  .patient-identity .patient-initials { display: none; }
+  .patient-header h1 { font-size: 19px; }
+  .patient-contact > .patient-contact-phone + .patient-contact-email { display: none; }
+  .patient-actions > * { min-height: 40px; }
+  .patient-actions > :not(.patient-more) { flex: 1; }
+  .patient-more > span { display: none; }
+  .patient-header .patient-tabs { gap: 8px; }
+  .patient-tab { padding-top: 16px; }
+  .patient-archived { margin-top: 16px; }
+  .patient-rows > li { flex-wrap: wrap; }
+}

@@ -1,233 +1,21 @@
 import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
-import { createHash, randomUUID } from 'node:crypto';
+import { LEGAL_VERSION } from '@clinicare/config/legal';
+import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
-  anamneses, appliedAnamneses, appliedAnamnesisNotes, appliedDocumentRevisions, appliedDocuments, appointmentConfirmations, appointmentItems,
-  appointments, attendancePhotos, attendances, authUsers, buildPatientAad, buildProtectedAad, clinicAuditLog, closeDatabase,
-  contracts, contractVersions, crmOpportunities, crmOpportunityEvents, encryptValue, followupContracts, followupItems, followups, getDatabase, migrateDatabase,
-  patientPendingOperations, patients, paymentRelations, payments, procedures, recoveryActions, searchHmac, signatureEvents,
-  signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
-  signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, tenants, userTenantMemberships,
+  appointments, attendances, authUsers, clinicAuditLog, closeDatabase, getDatabase, migrateDatabase, patients, signatureRevisions,
+  userTenantMemberships,
 } from '@clinicare/db';
-import { provisionClinic } from './admin-commands';
+import { ATTACK, newClinic, pdf, newPatient, removeSeededClinics, seedFull, seedLegacyDocuments, sha, signedIn, storedSecrets, type SeededIds } from './clinic-fixtures';
 import { app } from './app';
 import type { ClinicSession } from './auth-routes';
-import { encryptMaterializationContext } from './contract-materialization';
-import { jpeg, png, webp } from './image-fixtures';
-import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, confirmIntegrationUser, grantIntegrationPlan, integration } from './integration-support';
+import { png } from './image-fixtures';
+import { addIntegrationMember, assertSafeIntegrationDatabase, grantIntegrationPlan, integration } from './integration-support';
 import { EXPORT_MAX_FILE_BYTES, exportPatient } from './patient-export';
 import { permissionsFor } from './permissions';
 import * as storageModule from './storage';
 import * as auditModule from './clinic-audit';
-
-const ATTACK = `<script>alert("x")</script> & 'aspas'`;
-const sha = (value: Uint8Array | string) => createHash('sha256').update(value).digest('hex');
-const pdf = (label: string) => new TextEncoder().encode(`%PDF-1.4\n% ${label}\n`);
-const protect = <Column extends string>(tenantId: string, table: string, id: string, column: Column, value: string, recordId = id) => {
-  const encrypted = encryptValue(value, buildProtectedAad(tenantId, table, recordId, column));
-  return { [`${column}Ciphertext`]: encrypted.ciphertext, [`${column}Nonce`]: encrypted.nonce, [`${column}KeyVersion`]: encrypted.keyVersion } as
-    Record<`${Column}Ciphertext` | `${Column}Nonce`, string> & Record<`${Column}KeyVersion`, number>;
-};
-
-/** Grava no storage real e devolve a chave opaca. */
-async function store(bytes: Uint8Array, contentType = 'application/octet-stream') {
-  const key = randomUUID();
-  await storageModule.uploadObjectBytes(key, bytes, contentType);
-  return key;
-}
-
-async function newClinic(label: string) {
-  const suffix = randomUUID();
-  const email = `integration-export-${label}-${suffix}@example.test`;
-  const { tenant, administrator } = await provisionClinic({
-    tenantId: randomUUID(), clinicName: `Clínica ${label} ${suffix.slice(0, 8)}`, administratorName: `Admin ${label}`, email, password: 'integration-password-123',
-  });
-  const actor: ClinicSession = {
-    userId: administrator.id, tenantId: tenant.id, role: 'admin', permissions: permissionsFor('admin'),
-    user: { id: administrator.id, name: administrator.name, email },
-    session: { id: 'session', token: 'session', expiresAt: new Date(Date.now() + 3_600_000) },
-  };
-  return { tenantId: tenant.id, name: tenant.name, email, actor };
-}
-
-/** Cabeçalhos com a sessão do administrador que criou a clínica. */
-async function signedIn(email: string) {
-  await confirmIntegrationUser(email);
-  const response = await app.request('/api/auth/sign-in/email', {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': `192.0.2.${Math.floor(Math.random() * 254) + 1}` },
-    body: JSON.stringify({ email, password: 'integration-password-123' }),
-  });
-  expect(response.status).toBe(200);
-  return { cookie: response.headers.get('set-cookie')!.split(';', 1)[0]! };
-}
-
-async function newPatient(tenantId: string, fullName: string, data: { email?: string; phone?: string; cpf?: string; notes?: string } = {}) {
-  const id = randomUUID();
-  const columns: Record<string, unknown> = {};
-  for (const [field, value] of Object.entries(data)) {
-    const encrypted = encryptValue(value, buildPatientAad(tenantId, id, field));
-    columns[`${field}Ciphertext`] = encrypted.ciphertext;
-    columns[`${field}Nonce`] = encrypted.nonce;
-    columns[`${field}KeyVersion`] = encrypted.keyVersion;
-    if (field !== 'notes') columns[`${field}SearchHash`] = searchHmac(tenantId, field, value);
-  }
-  await getDatabase().insert(patients).values({ id, tenantId, fullName, birthDate: '1990-04-05', ...columns });
-  return id;
-}
-
-const SCHEMA = {
-  type: 'object',
-  'x-propertyOrder': ['alergia', 'qual', 'turnos', 'aviso', 'detalhe'],
-  properties: {
-    turnos: { title: 'Turnos preferidos', type: 'array', items: { enum: ['manhã', 'tarde'] } },
-    alergia: { title: 'Tem alergia?', type: 'boolean' },
-    qual: { title: `Qual alergia? ${ATTACK}`, type: 'string' },
-    aviso: { title: 'Consentimento', description: 'Li e concordo com o procedimento.', type: 'string', 'x-kind': 'notice' },
-    detalhe: { title: 'Pergunta que não apareceu', type: 'string', 'x-visibleWhen': { field: 'alergia', equals: false } },
-  },
-};
-
-/** Um registro em cada seção, com um exemplo cancelado ou excluído de cada coisa. */
-async function seedFull(tenantId: string, patientId: string, professionalId: string, tag: string) {
-  const db = getDatabase();
-  const at = (value: string) => new Date(value);
-  const ids = {
-    procedure: randomUUID(), followup: randomUUID(), cancelledFollowup: randomUUID(), item: randomUUID(), appointment: randomUUID(), cancelledAppointment: randomUUID(),
-    attendance: randomUUID(), cancelledAttendance: randomUUID(), anamnesis: randomUUID(), submitted: randomUUID(), draft: randomUUID(), payment: randomUUID(), deletedPayment: randomUUID(),
-    contract: randomUUID(), applied: randomUUID(), cancelledContract: randomUUID(), document: randomUUID(), revision: randomUUID(), signedRevision: randomUUID(),
-    process: randomUUID(), participant: randomUUID(), representative: randomUUID(), operation: randomUUID(), attempt: randomUUID(), rejectedAttempt: randomUUID(),
-  };
-  await db.insert(procedures).values({ id: ids.procedure, tenantId, name: `Limpeza de Pele ${tag}`, durationMinutes: 60, priceCents: 15000, sessionSchema: SCHEMA });
-  await db.insert(followups).values([
-    { id: ids.followup, tenantId, patientId, offerType: 'procedure', offerId: ids.procedure, offerNameSnapshot: `Oferta ${tag}`, priceCents: 30000, createdAt: at('2026-03-01T12:00:00Z') },
-    { id: ids.cancelledFollowup, tenantId, patientId, offerType: 'procedure', offerId: randomUUID(), offerNameSnapshot: `Oferta desistida ${tag}`, priceCents: 100, status: 'cancelled', cancelledAt: at('2026-03-03T12:00:00Z'), cancellationReason: `Desistência ${tag}`, createdAt: at('2026-03-02T12:00:00Z') },
-  ]);
-  await db.insert(followupItems).values({ id: ids.item, tenantId, followupId: ids.followup, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, sessionsTotal: 2, sessionsPerformed: 1, durationMinutes: 60, priceCents: 15000, sessionSchema: SCHEMA });
-  await db.insert(patientPendingOperations).values({ tenantId, patientId, kind: `pendencia-${tag}`, resolvedAt: at('2026-03-09T12:00:00Z') });
-  await db.insert(appointments).values([
-    { id: ids.appointment, tenantId, patientId, professionalUserId: professionalId, startsAt: at('2026-03-10T17:00:00Z'), endsAt: at('2026-03-10T18:00:00Z'), status: 'confirmed', ...protect(tenantId, 'appointments', ids.appointment, 'notes', `Nota do agendamento ${tag} ${ATTACK}`) },
-    { id: ids.cancelledAppointment, tenantId, patientId, startsAt: at('2026-03-20T17:00:00Z'), endsAt: at('2026-03-20T18:00:00Z'), status: 'cancelled', deletedAt: at('2026-03-19T12:00:00Z') },
-  ]);
-  await db.insert(appointmentItems).values({ tenantId, appointmentId: ids.appointment, followupId: ids.followup, followupItemId: ids.item, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, minutesEach: 60, confirmationStatus: 'confirmed' });
-  const confirmation = { tenantId, appointmentId: ids.appointment, expiresAt: at('2026-03-10T17:00:00Z') };
-  await db.insert(appointmentConfirmations).values([
-    { ...confirmation, tokenHash: sha(`confirmation-old-${tag}-${patientId}`), createdAt: at('2026-03-08T12:00:00Z'), updatedAt: at('2026-03-09T11:00:00Z'), revokedAt: at('2026-03-09T11:00:00Z') },
-    { ...confirmation, tokenHash: sha(`confirmation-${tag}-${patientId}`), createdAt: at('2026-03-09T12:00:00Z'), updatedAt: at('2026-03-09T13:00:00Z'), confirmedAt: at('2026-03-09T15:00:00Z') },
-  ]);
-  await db.insert(attendances).values([
-    { id: ids.attendance, tenantId, patientId, followupId: ids.followup, followupItemId: ids.item, appointmentId: ids.appointment, performedByUserId: professionalId, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, performedAt: at('2026-03-10T17:05:00Z'), durationMinutes: 55, schemaSnapshot: SCHEMA, ...protect(tenantId, 'attendances', ids.attendance, 'data', JSON.stringify({ alergia: true, qual: `Látex ${tag}`, turnos: ['manhã', 'tarde'] })), ...protect(tenantId, 'attendances', ids.attendance, 'notes', `Evolução ${tag}`) },
-    { id: ids.cancelledAttendance, tenantId, patientId, procedureId: ids.procedure, procedureName: `Limpeza de Pele ${tag}`, performedAt: at('2026-03-11T17:00:00Z'), schemaSnapshot: {}, status: 'cancelled', cancellationReason: `Lançado por engano ${tag}` },
-  ]);
-  const photos = {
-    before: png(), after: jpeg(), during: webp(), large: png(16, 16, 2_100_000),
-  };
-  const photoKeys = { before: await store(photos.before), after: await store(photos.after), during: await store(photos.during), large: await store(photos.large), deleted: await store(png(8, 8)) };
-  const photoId = randomUUID();
-  await db.insert(attendancePhotos).values([
-    { id: photoId, tenantId, attendanceId: ids.attendance, objectKey: photoKeys.before, phase: 'before', createdAt: at('2026-03-10T17:10:00Z'), ...protect(tenantId, 'attendance_photos', photoId, 'notes', `Foto de entrada ${tag}`) },
-    { tenantId, attendanceId: ids.attendance, objectKey: photoKeys.large, phase: 'before', createdAt: at('2026-03-10T17:11:00Z') },
-    { tenantId, attendanceId: ids.attendance, objectKey: photoKeys.during, phase: 'during', createdAt: at('2026-03-10T17:30:00Z') },
-    { tenantId, attendanceId: ids.attendance, objectKey: photoKeys.after, phase: 'after', createdAt: at('2026-03-10T18:00:00Z') },
-    { tenantId, attendanceId: ids.attendance, objectKey: photoKeys.deleted, phase: 'after', createdAt: at('2026-03-10T18:01:00Z'), deletedAt: at('2026-03-10T19:00:00Z') },
-  ]);
-  await db.insert(anamneses).values({ id: ids.anamnesis, tenantId, title: `Ficha ${tag}` });
-  const applied = { tenantId, patientId, followupId: ids.followup, anamnesisId: ids.anamnesis, version: 1, titleSnapshot: `Ficha ${tag}`, schemaSnapshot: SCHEMA, requestTokenHash: null as string | null };
-  await db.insert(appliedAnamneses).values([
-    { ...applied, id: ids.submitted, requestTokenHash: sha(`anamnesis-${tag}-${patientId}`), submittedAt: at('2026-03-05T12:00:00Z'), validUntil: at('2027-03-05T12:00:00Z'), ...protect(tenantId, 'applied_anamneses', ids.submitted, 'answers', JSON.stringify({ alergia: true, qual: `Pólen ${tag}`, extra: 'campo antigo' })) },
-    { ...applied, id: ids.draft, ...protect(tenantId, 'applied_anamneses', ids.draft, 'draft', JSON.stringify({ alergia: false, detalhe: `Rascunho ${tag}` })) },
-  ]);
-  const noteId = randomUUID();
-  await db.insert(appliedAnamnesisNotes).values({ id: noteId, tenantId, appliedAnamnesisId: ids.submitted, ...protect(tenantId, 'applied_anamnesis_notes', noteId, 'content', `Observação da clínica ${tag}`) });
-  await db.insert(payments).values([
-    { id: ids.payment, tenantId, followupId: ids.followup, amountCents: 15000, method: 'pix', receivedAt: at('2026-03-10T18:00:00Z'), idempotencyKey: `idempotency-${tag}-${randomUUID()}`, ...protect(tenantId, 'payments', ids.payment, 'notes', `Comprovante ${tag}`) },
-    { id: ids.deletedPayment, tenantId, followupId: ids.followup, amountCents: 500, method: 'cash', receivedAt: at('2026-03-11T18:00:00Z'), deletedAt: at('2026-03-12T18:00:00Z'), deletionReason: `Lançado em dobro ${tag}` },
-  ]);
-  await db.insert(paymentRelations).values({ tenantId, paymentId: ids.deletedPayment, relatedPaymentId: ids.payment, relationType: 'refund' });
-
-  const original = pdf(`original ${tag}`), signed = pdf(`assinado ${tag}`);
-  const originalKey = await store(original, 'application/pdf'), signedKey = await store(signed, 'application/pdf');
-  await db.insert(contracts).values({ id: ids.contract, tenantId, title: `Termo de Consentimento ${tag}`, kind: 'standard' });
-  await db.insert(contractVersions).values({ tenantId, contractId: ids.contract, version: 1, content: 'Modelo' });
-  const context = encryptMaterializationContext(tenantId, ids.applied, {
-    patient: { name: `Nome no contrato ${tag}`, cpf: '52998224725', birthDate: '05/04/1990' },
-    professional: { name: 'Profissional', registration: `CREFITO-REGISTRO-${tag}` },
-    application: { date: '10/03/2026' },
-  } as never);
-  await db.insert(followupContracts).values([
-    { id: ids.applied, tenantId, followupId: ids.followup, contractId: ids.contract, contractVersion: 1, titleSnapshot: `Termo de Consentimento ${tag}`, status: 'signed', createdAt: at('2026-03-02T12:00:00Z'), materializationContextCiphertext: context.ciphertext, materializationContextNonce: context.nonce, materializationContextKeyVersion: context.keyVersion, materializationContextDigest: context.digest, ...protect(tenantId, 'followup_contracts', ids.applied, 'content', `Texto do contrato ${tag}`), renderedPdfObjectKey: originalKey, renderedPdfHash: sha(original), renderedPdfSize: original.byteLength, renderedPdfContentType: 'application/pdf' },
-    { id: ids.cancelledContract, tenantId, followupId: ids.cancelledFollowup, contractId: ids.contract, contractVersion: 1, titleSnapshot: `Termo de Consentimento ${tag}`, status: 'cancelled', createdAt: at('2026-03-02T13:00:00Z'), generationError: `erro interno ${originalKey}` },
-  ]);
-  await db.transaction(async (tx) => {
-    await tx.execute(sql`select set_config('app.constructing_applied_document', 'on', true)`);
-    await tx.insert(appliedDocuments).values({ id: ids.document, tenantId, followupContractId: ids.applied, originalObjectKey: originalKey, originalHash: sha(original), originalSize: original.byteLength });
-    await tx.insert(appliedDocumentRevisions).values({ id: ids.revision, tenantId, documentId: ids.document, version: 1, objectKey: originalKey, contentHash: sha(original), contentSize: original.byteLength });
-    await tx.update(appliedDocuments).set({ currentRevisionId: ids.revision }).where(eq(appliedDocuments.id, ids.document));
-  });
-  await db.insert(appliedDocumentRevisions).values({ id: ids.signedRevision, tenantId, documentId: ids.document, version: 2, parentRevisionId: ids.revision, objectKey: signedKey, contentHash: sha(signed), contentSize: signed.byteLength, origin: 'local_handwritten' });
-  await db.update(appliedDocuments).set({ currentRevisionId: ids.signedRevision }).where(eq(appliedDocuments.id, ids.document));
-
-  await db.insert(signatureProcesses).values({ id: ids.process, tenantId, followupContractId: ids.applied });
-  await db.insert(signatureParticipants).values([
-    { id: ids.participant, tenantId, processId: ids.process, role: 'patient', status: 'signed', signedAt: at('2026-03-02T14:00:00Z'), identitySnapshot: { role: 'patient', patientId, fullName: `Assinante ${tag}`, phoneLast4Hash: sha(`9999-${tag}`) } },
-    { id: ids.representative, tenantId, processId: ids.process, role: 'professional', status: 'signed', signedAt: at('2026-03-02T15:00:00Z'), identitySnapshot: { role: 'professional', name: 'Representante Sigiloso', email: `representante-${tag}@example.test` } },
-  ]);
-  await db.insert(signatureTokens).values([
-    { tenantId, participantId: ids.participant, tokenHash: sha(`token-${tag}-${patientId}`), expiresAt: at('2026-03-09T14:00:00Z'), phoneVerifiedAt: at('2026-03-02T13:30:00Z') },
-    { tenantId, participantId: ids.representative, tokenHash: sha(`token-representative-${tag}-${patientId}`), expiresAt: at('2031-01-01T00:00:00Z') },
-  ]);
-  const fingerprint = (who: string) => ({ version: 'fingerprintjs-oss-5', visitorId: `visitor-${who}-${tag}-${patientId}`, attributes: { platform: `Plataforma-${who}`, timezone: 'America/Sao_Paulo', languages: [['pt-BR']], screenResolution: [1080, 2400], canvas: { geometry: `canvas-${who}-${tag}-${patientId}` } } });
-  const candidateKey = await store(signed, 'application/pdf');
-  const imageKey = await store(png(), 'image/png');
-  const operation = { tenantId, documentId: ids.document, baseRevisionId: ids.revision, candidateObjectKey: candidateKey, candidateHash: sha(signed), candidateSize: signed.byteLength, signatureImageHash: sha(`imagem-${tag}-${patientId}`), acceptanceText: `Li e aceito ${tag}`, placement: { pageIndex: 0, x: 0.1, y: 0.2, width: 0.3, height: 0.1 } };
-  await db.insert(signatureOperations).values([
-    { ...operation, id: ids.operation, participantId: ids.participant, signatureImageObjectKey: imageKey, idempotencyKey: `operation-${tag}-${patientId}`, requestHash: sha(`request-${tag}-${patientId}`), fingerprint: fingerprint('paciente'), fingerprintDigest: sha(`digest-${tag}-${patientId}`), observedIp: '203.0.113.7', status: 'confirmed', confirmedAt: at('2026-03-02T14:00:00Z') },
-    { ...operation, participantId: ids.representative, signatureImageObjectKey: await store(png(4, 4), 'image/png'), idempotencyKey: `operation-representative-${tag}-${patientId}`, requestHash: sha(`request-representative-${tag}`), acceptanceText: 'ACEITE DO REPRESENTANTE', fingerprint: fingerprint('representante'), observedIp: '198.51.100.99' },
-  ]);
-  const evidence = protect(tenantId, 'signature_revisions', ids.participant, 'evidence', JSON.stringify({ acceptanceText: `Aceite registrado ${tag}`, candidateHash: sha(signed) }));
-  await db.insert(signatureRevisions).values({ tenantId, participantId: ids.participant, revision: 1, method: 'local_handwritten', operationId: ids.operation, documentRevisionId: ids.signedRevision, signatureImageHash: sha(`imagem-${tag}-${patientId}`), ...evidence });
-  await db.insert(signatureEvidence).values([
-    { tenantId, participantId: ids.participant, documentId: ids.document, eventType: 'local_confirmation', attributes: fingerprint('paciente').attributes, digest: sha(`evidence-${tag}-${patientId}`), observedIp: '203.0.113.7' },
-    { tenantId, participantId: ids.representative, documentId: ids.document, eventType: 'professional_confirmation', attributes: fingerprint('representante').attributes, observedIp: '198.51.100.99' },
-  ]);
-  const attempt = { tenantId, participantId: ids.participant, documentId: ids.document, baseRevisionId: ids.revision, exportObjectKey: originalKey, exportHash: sha(original), exportSize: original.byteLength, exportExpiresAt: at('2026-03-09T14:00:00Z'), exportFingerprint: fingerprint('paciente') };
-  await db.insert(signatureExternalAttempts).values([
-    { ...attempt, id: ids.attempt, idempotencyKey: `attempt-${tag}-${patientId}`, lifecycleStatus: 'completed' },
-    { ...attempt, id: ids.rejectedAttempt, idempotencyKey: `attempt-rejected-${tag}-${patientId}`, lifecycleStatus: 'return_received' },
-  ]);
-  const receipt = { tenantId, objectKey: await store(signed, 'application/pdf'), contentHash: sha(signed), contentSize: signed.byteLength };
-  await db.insert(signatureExternalReceipts).values([
-    { ...receipt, attemptId: ids.attempt, validationStatus: 'validated', signerIdentity: { commonName: `TITULAR ${tag}` }, certificateFingerprint: sha(`certificate-${tag}-${patientId}`) },
-    { ...receipt, attemptId: ids.rejectedAttempt, validationStatus: 'invalid', signerIdentity: { commonName: 'OUTRA PESSOA QUALQUER' }, validationReport: { reason: 'signer_mismatch OUTRA PESSOA QUALQUER' } },
-  ]);
-  await db.insert(signaturePreviewCandidates).values({ tenantId, participantId: ids.participant, documentId: ids.document, baseRevisionId: ids.revision, objectKey: candidateKey, contentHash: sha(signed), contentSize: signed.byteLength, signatureImageHash: sha(`imagem-${tag}-${patientId}`), placement: operation.placement, idempotencyKey: `preview-${tag}-${patientId}`, fingerprint: fingerprint('paciente'), expiresAt: at('2026-03-02T14:15:00Z') });
-  await db.insert(signatureEvents).values([
-    { tenantId, participantId: ids.participant, type: 'signed', metadata: { actor: { name: 'Representante Sigiloso' } } },
-    { tenantId, participantId: ids.representative, type: 'rejected' },
-  ]);
-  // Oportunidades: uma perdida, uma excluída e uma com o mesmo telefone mas sem vínculo, que não é do paciente.
-  const lost = randomUUID(), removed = randomUUID(), unlinked = randomUUID();
-  const lostNote = protect(tenantId, 'crm_opportunities', lost, 'lost_note', `Achou caro ${tag}`);
-  const opportunity = { tenantId, patientId, origin: 'instagram', createdByUserId: professionalId };
-  await db.insert(crmOpportunities).values([
-    { ...opportunity, id: lost, name: `Lead ${tag}`, stage: 'lost', position: 0, lostReason: 'price', procedureId: ids.procedure, valueCents: 45000, lostNoteCiphertext: lostNote.lost_noteCiphertext, lostNoteNonce: lostNote.lost_noteNonce, lostNoteKeyVersion: lostNote.lost_noteKeyVersion, createdAt: at('2026-02-01T12:00:00Z'), lastMovedAt: at('2026-02-03T12:00:00Z'), ...protect(tenantId, 'crm_opportunities', lost, 'phone', '5585977776666'), ...protect(tenantId, 'crm_opportunities', lost, 'interest', `Interesse ${tag}`), ...protect(tenantId, 'crm_opportunities', lost, 'notes', `Conversa ${tag}`) },
-    { ...opportunity, id: removed, name: `Lead excluído ${tag}`, position: 0, createdAt: at('2026-02-02T12:00:00Z'), lastMovedAt: at('2026-02-02T12:00:00Z'), deletedAt: at('2026-02-04T12:00:00Z') },
-    { ...opportunity, id: unlinked, patientId: null, name: `Terceiro sem vínculo ${tag}`, position: 1, ...protect(tenantId, 'crm_opportunities', unlinked, 'notes', `Terceiro ${tag}`) },
-  ]);
-  await db.insert(crmOpportunityEvents).values([
-    { tenantId, opportunityId: lost, type: 'created', toStage: 'new', actorUserId: professionalId, createdAt: at('2026-02-01T12:00:00Z') },
-    { tenantId, opportunityId: lost, type: 'stage_changed', fromStage: 'new', toStage: 'lost', actorUserId: professionalId, createdAt: at('2026-02-03T12:00:00Z') },
-  ]);
-  // Radar: um contato desfeito e uma recuperação pela oportunidade, registrada antes de ela virar paciente.
-  const radar = { tenantId, cycle: 'ciclo', actorUserId: professionalId };
-  await db.insert(recoveryActions).values([
-    { ...radar, type: 'no_show_risk', itemKey: `no_show_risk:${ids.appointment}`, patientId, appointmentId: ids.appointment, action: 'contacted', createdAt: at('2026-03-09T10:00:00Z'), undoneAt: at('2026-03-09T11:00:00Z'), undoneByUserId: professionalId },
-    { ...radar, type: 'stale_quote', itemKey: `stale_quote:${lost}`, opportunityId: lost, action: 'recovered', valueCents: 12345, createdAt: at('2026-03-20T10:00:00Z') },
-  ]);
-  return { ids, photos, photoKeys, original, signed, originalKey, signedKey };
-}
-
-type SeededIds = Awaited<ReturnType<typeof seedFull>>['ids'];
 
 async function download(actor: ClinicSession, patientId: string) {
   const result = await exportPatient(actor, patientId);
@@ -248,31 +36,6 @@ async function download(actor: ClinicSession, patientId: string) {
 
 const auditOf = (tenantId: string, patientId: string) => getDatabase().select().from(clinicAuditLog)
   .where(and(eq(clinicAuditLog.tenantId, tenantId), eq(clinicAuditLog.action, 'patient.export'), eq(clinicAuditLog.targetId, patientId)));
-
-/** Todo valor secreto que existe no banco, de qualquer clínica: chaves, hashes, ciphertexts, nonces e tokens. */
-async function storedSecrets() {
-  const db = getDatabase();
-  const columns = (await db.execute(sql`
-    select table_name, column_name from information_schema.columns
-    where table_schema = current_schema() and column_name ~ '(ciphertext|nonce|hash|object_key|token|digest|password|idempotency_key|certificate_fingerprint)'
-  `)).rows as Array<{ table_name: string; column_name: string }>;
-  const secrets = new Set<string>();
-  for (const { table_name, column_name } of columns) {
-    const rows = (await db.execute(sql`select ${sql.identifier(column_name)}::text as value from ${sql.identifier(table_name)} where ${sql.identifier(column_name)} is not null`)).rows as Array<{ value: string }>;
-    for (const { value } of rows) if (value.length >= 12) secrets.add(value);
-  }
-  return secrets;
-}
-
-const DATA_TABLES = [
-  'recovery_actions',
-  'crm_opportunity_events', 'crm_opportunities',
-  'signature_events', 'signature_preview_candidates', 'signature_evidence', 'signature_revisions', 'signature_external_receipts',
-  'signature_external_attempts', 'signature_operations', 'signature_tokens', 'signature_participants', 'signature_processes',
-  'applied_documents', 'applied_document_revisions', 'followup_contracts', 'contract_versions', 'contracts', 'payment_relations', 'payments',
-  'attendance_photos', 'attendances', 'appointment_confirmations', 'appointment_items', 'appointments', 'applied_anamnesis_notes', 'applied_anamneses', 'anamneses',
-  'followup_items', 'followups', 'procedures', 'patient_pending_operations', 'patients',
-];
 
 let clinic: Awaited<ReturnType<typeof newClinic>>;
 let other: Awaited<ReturnType<typeof newClinic>>;
@@ -306,12 +69,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
 
   afterAll(async () => {
     const tenantIds = [clinic?.tenantId, other?.tenantId].filter((id): id is string => !!id);
-    // Gatilhos de imutabilidade e a ordem das FKs não valem para a limpeza do teste.
-    await getDatabase().transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      for (const table of DATA_TABLES) for (const tenantId of tenantIds) await tx.execute(sql`delete from ${sql.identifier(table)} where tenant_id = ${tenantId}`);
-    });
-    await cleanupIntegrationClinics(tenantIds);
+    await removeSeededClinics(tenantIds);
     await closeDatabase();
   });
 
@@ -322,7 +80,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     const term = 'contratos/2026-03-02-termo-de-consentimento-titular';
     expect(zip.names).toEqual([
       `${base}-antes-1.png`, `${base}-antes-2.png`, `${base}-durante-1.webp`, `${base}-depois-1.jpg`,
-      `${term}-1-original.pdf`, `${term}-1-assinado.pdf`, 'dados.json', 'resumo.html',
+      `${term}-1-original.pdf`, `${term}-1-assinado.pdf`, 'anexos/2026-03-12-laudo-titular-1.pdf', 'dados.json', 'resumo.html',
     ]);
     for (const name of zip.names) expect(name).toMatch(/^([a-z0-9-]+\/)?[a-z0-9-]+\.[a-z]+$/);
     expect(zip.file(`${base}-antes-1.png`).equals(Buffer.from(seeded.photos.before))).toBe(true);
@@ -332,7 +90,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.file(`${term}-1-assinado.pdf`).equals(Buffer.from(seeded.signed))).toBe(true);
 
     const data = zip.data();
-    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']);
+    expect(Object.keys(data)).toEqual(['sobre', 'clínica', 'cadastro', 'pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'anexos', 'oportunidades', 'orçamentos', 'açõesDoRadar', 'consentimentos']);
     expect(data.sobre.geradoEm).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     expect(data.clínica.nome).toBe(clinic.name);
     expect(data.cadastro).toMatchObject({ nomeCompleto: `Joana Titular ${ATTACK}`, email: 'joana.titular@example.test', telefone: '5585988887777', cpf: '52998224725', dataDeNascimento: '1990-04-05', observações: `Observações do cadastro ${ATTACK}`, situação: 'ativo' });
@@ -340,6 +98,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(data.agendamentos).toHaveLength(2);
     expect(data.agendamentos[0]).toMatchObject({ número: 1, início: '2026-03-10T17:00:00.000Z', situação: 'atendimento realizado', profissional: 'Dra. Profissional', observações: `Nota do agendamento titular ${ATTACK}`, procedimentos: [{ nome: 'Limpeza de Pele titular', situação: 'realizado', acompanhamento: 1 }] });
     expect(data.agendamentos[1]).toMatchObject({ situação: 'cancelado', excluídoEm: '2026-03-19T12:00:00.000Z' });
+    expect(data.agendamentos.map((row: any) => row.marcadoComoEncaixe)).toEqual([true, undefined]);
 
     expect(data['confirmações']).toEqual([
       { agendamento: 1, primeiroLinkGeradoEm: '2026-03-08T12:00:00.000Z', válidoAté: '2026-03-10T17:00:00.000Z', confirmadoPeloPacienteEm: null, invalidadoEm: '2026-03-09T11:00:00.000Z' },
@@ -370,10 +129,24 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(draft.enviadaEm).toBeNull();
     expect(draft.rascunhoNãoEnviado).toContainEqual({ pergunta: 'Pergunta que não apareceu', resposta: 'Rascunho titular' });
 
+    expect(data['evolução']).toEqual([
+      { número: 1, data: '2026-03-10T18:00:00.000Z', situação: 'retificada', texto: `Texto da evolução titular ${ATTACK}`, profissional: 'Dra. Profissional', atendimento: 1, retificaANúmero: null, retificadaPelaNúmero: 2, anuladaEm: null, motivoDaAnulação: null, registradaEm: '2026-03-10T18:05:00.000Z' },
+      { número: 2, data: '2026-03-11T18:00:00.000Z', situação: 'anulada', texto: 'Retificação titular', profissional: 'Dra. Profissional', atendimento: null, retificaANúmero: 1, retificadaPelaNúmero: null, anuladaEm: '2026-03-12T12:00:00.000Z', motivoDaAnulação: 'Motivo da anulação titular', registradaEm: '2026-03-11T18:05:00.000Z' },
+    ]);
+    expect(data.problemasEAlergias).toEqual([
+      { tipo: 'alergia', descrição: 'Alergia titular', profissional: 'Dra. Profissional', registradoEm: '2026-03-01T12:00:00.000Z', resolvidoEm: null },
+      { tipo: 'problema', descrição: 'Problema titular', profissional: 'Dra. Profissional', registradoEm: '2026-03-02T12:00:00.000Z', resolvidoEm: '2026-03-05T12:00:00.000Z' },
+    ]);
+
     expect(data.acompanhamentos[0]).toMatchObject({ número: 1, oferta: 'Oferta titular', valor: { centavos: 30000, formatado: 'R$ 300,00' }, procedimentos: [{ sessõesContratadas: 2, sessõesRealizadas: 1, preçoDaSessão: { centavos: 15000 } }] });
+    expect(data.acompanhamentos[0].vencimentos).toEqual([
+      { número: 1, vencimento: '2026-03-15', valor: { centavos: 10000, formatado: 'R$ 100,00' }, emAberto: { centavos: 0, formatado: 'R$ 0,00' }, situação: 'quitada' },
+      { número: 2, vencimento: '2026-04-15', valor: { centavos: 20000, formatado: 'R$ 200,00' }, emAberto: { centavos: 15000, formatado: 'R$ 150,00' }, situação: 'atrasada' },
+    ]);
+    expect(data.acompanhamentos[1].vencimentos).toEqual([]);
     expect(data.acompanhamentos[1]).toMatchObject({ situação: 'cancelado', motivoDoCancelamento: 'Desistência titular' });
-    expect(data.pagamentos[0]).toMatchObject({ número: 1, forma: 'Pix', valor: { centavos: 15000, formatado: 'R$ 150,00' }, observações: 'Comprovante titular', situação: 'registrado' });
-    expect(data.pagamentos[1]).toMatchObject({ situação: 'excluído', motivoDaExclusão: 'Lançado em dobro titular', ajustes: [{ tipo: 'estorno', pagamentoRelacionado: 1 }] });
+    expect(data.pagamentos[0]).toMatchObject({ número: 1, agendamento: 1, forma: 'Pix', valor: { centavos: 15000, formatado: 'R$ 150,00' }, observações: 'Comprovante titular', situação: 'registrado' });
+    expect(data.pagamentos[1]).toMatchObject({ agendamento: null, situação: 'excluído', motivoDaExclusão: 'Lançado em dobro titular', ajustes: [{ tipo: 'estorno', pagamentoRelacionado: 1 }] });
 
     const [contract, replaced] = data.contratos;
     expect(contract).toMatchObject({ título: 'Termo de Consentimento titular', situação: 'assinado', texto: 'Texto do contrato titular', arquivoOriginal: `${term}-1-original.pdf`, arquivoAssinado: `${term}-1-assinado.pdf`, dadosDoPacienteNoDocumento: { nome: 'Nome no contrato titular', cpf: '52998224725', dataDeAplicação: '10/03/2026' } });
@@ -388,6 +161,12 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(signature.prévias).toHaveLength(1);
     expect(signature.eventos).toEqual([expect.objectContaining({ evento: 'assinatura confirmada' })]);
 
+    expect(zip.file('anexos/2026-03-12-laudo-titular-1.pdf').equals(Buffer.from(seeded.report))).toBe(true);
+    expect(data.anexos).toEqual([
+      { número: 1, título: 'Laudo titular', nomeDoArquivoEnviado: 'laudo-titular.pdf', categoria: 'exame', dataDoDocumento: '2026-03-12', atendimento: 1, profissional: 'Dra. Profissional', enviadoEm: '2026-03-12T13:00:00.000Z', situação: 'disponível', excluídoEm: null, motivoDaExclusão: null, arquivo: 'anexos/2026-03-12-laudo-titular-1.pdf' },
+      { número: 2, título: 'Exame trocado titular', nomeDoArquivoEnviado: null, categoria: 'exame', dataDoDocumento: null, atendimento: null, profissional: 'Dra. Profissional', enviadoEm: '2026-03-13T13:00:00.000Z', situação: 'excluído (o arquivo não é mais mantido)', excluídoEm: '2026-03-14T13:00:00.000Z', motivoDaExclusão: 'Paciente errado titular' },
+    ]);
+
     expect(data.oportunidades).toEqual([
       {
         número: 1, nome: 'Lead titular', telefone: '5585977776666', origem: 'Instagram', interesse: 'Interesse titular', procedimento: 'Limpeza de Pele titular',
@@ -401,6 +180,12 @@ integration('exportação dos dados do paciente (LGPD)', () => {
       expect.objectContaining({ número: 2, nome: 'Lead excluído titular', situação: 'excluída', excluídaEm: '2026-02-04T12:00:00.000Z', telefone: null, histórico: [] }),
     ]);
 
+    const accepted = { versãoDoTexto: LEGAL_VERSION, agendamento: null };
+    expect(data.consentimentos).toEqual([
+      { ...accepted, onde: 'formulário de interesse do site', aceitoEm: '2026-02-01T12:00:00.000Z' },
+      { ...accepted, onde: 'anamnese por link', aceitoEm: '2026-03-05T12:00:00.000Z' },
+      { ...accepted, onde: 'confirmação de presença', aceitoEm: '2026-03-09T15:00:00.000Z', agendamento: 1 },
+    ]);
     expect(data['açõesDoRadar']).toEqual([
       { tipo: 'risco de falta', ação: 'chamado', valorRecuperado: null, agendamento: 1, acompanhamento: null, procedimento: null, registradaEm: '2026-03-09T10:00:00.000Z', desfeitaEm: '2026-03-09T11:00:00.000Z' },
       { tipo: 'orçamento parado', ação: 'recuperado', valorRecuperado: { centavos: 12345, formatado: 'R$ 123,45' }, agendamento: null, acompanhamento: null, procedimento: null, registradaEm: '2026-03-20T10:00:00.000Z', desfeitaEm: null },
@@ -409,11 +194,11 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     const html = zip.text('resumo.html');
     expect(html).not.toContain('<script');
     expect(html).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;aspas&#39;');
-    for (const name of zip.names.slice(0, 6)) expect(html).toContain(`<a href="${name}">`);
+    for (const name of zip.names.slice(0, 7)) expect(html).toContain(`<a href="${name}">`);
 
     const [audit] = await auditOf(clinic.tenantId, patientId);
     expect(audit).toMatchObject({ actorUserId: clinic.actor.userId, targetType: 'patient' });
-    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, oportunidades: 2, açõesDoRadar: 2, arquivos: 6 });
+    expect(audit!.detail).toEqual({ pendênciasDoCadastro: 1, agendamentos: 2, confirmações: 2, atendimentos: 2, anamneses: 2, evolução: 2, problemasEAlergias: 2, acompanhamentos: 2, pagamentos: 2, contratos: 2, anexos: 2, oportunidades: 2, orçamentos: 0, açõesDoRadar: 2, consentimentos: 3, arquivos: 7 });
   }, 60_000);
 
   it('não leva segredo, e-mail da equipe, representante nem dado de outro paciente ou outra clínica', async () => {
@@ -498,7 +283,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     const archive = new PizZip(new Uint8Array(await response.arrayBuffer()), { checkCRC32: true });
     expect(JSON.parse(archive.files['dados.json']!.asText()).cadastro.nomeCompleto).toBe('Paciente Da Rota');
-    expect(Object.keys(archive.files)).toHaveLength(8);
+    expect(Object.keys(archive.files)).toHaveLength(9);
     expect(await auditOf(clinic.tenantId, patient)).toEqual([expect.objectContaining({ actorUserId: admin!.userId })]);
   });
 
@@ -508,10 +293,27 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     expect(zip.names).toEqual(['dados.json', 'resumo.html']);
     const data = zip.data();
     expect(data.cadastro).toMatchObject({ nomeCompleto: 'Paciente Sem Nada', email: null, telefone: null, cpf: null, observações: null, situação: 'desativado' });
-    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'acompanhamentos', 'pagamentos', 'contratos', 'oportunidades', 'açõesDoRadar']) expect(data[key]).toEqual([]);
+    for (const key of ['pendênciasDoCadastro', 'agendamentos', 'confirmações', 'atendimentos', 'anamneses', 'evolução', 'problemasEAlergias', 'acompanhamentos', 'pagamentos', 'contratos', 'anexos', 'oportunidades', 'orçamentos', 'açõesDoRadar', 'consentimentos']) expect(data[key]).toEqual([]);
     expect(zip.text('resumo.html')).toContain('Nenhum registro.');
     expect((await auditOf(clinic.tenantId, emptyId))[0]!.detail).toMatchObject({ arquivos: 0 });
   });
+
+  it('leva todos os documentos de um contrato com linhas legadas, e o PDF renderizado que for outro arquivo', async () => {
+    const patient = await newPatient(clinic.tenantId, 'Paciente Com Legado');
+    const data = await seedFull(clinic.tenantId, patient, professionalId, 'legado');
+    const legacy = await seedLegacyDocuments(clinic.tenantId, data.ids.cancelledContract, 'zip');
+    const zip = await download(clinic.actor, patient);
+    const contracts = zip.names.filter((name) => name.startsWith('contratos/'));
+    // Original e assinado do primeiro contrato, e os três do legado.
+    expect(contracts).toHaveLength(5);
+    const inZip = contracts.map((name) => sha(zip.file(name)));
+    for (const hash of legacy.hashes) expect(inZip).toContain(hash);
+    const [, entry] = zip.data().contratos;
+    const listed = [entry.arquivoOriginal, ...entry.outrosArquivos.map((item: any) => item.arquivo)];
+    expect(listed.map((name: string) => sha(zip.file(name))).sort()).toEqual([...legacy.hashes].sort());
+    for (const name of listed) expect(zip.text('resumo.html')).toContain(`href="${name}"`);
+    await getDatabase().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, patient));
+  }, 60_000);
 
   it('avisa o que não pôde ser lido ou não confere, sem derrubar o ZIP', async () => {
     const db = getDatabase();

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { ownsObjectKey } from './storage';
 import { and, eq } from 'drizzle-orm';
 import { app } from './app';
 import {
@@ -305,6 +306,13 @@ integration('Issue #23: Entregar assinatura manuscrita local do paciente', () =>
     const staleOperation = operations.find((operation) => operation.status === 'stale')!;
     expect(staleOperation).toBeDefined();
     expect(staleOperation.candidateObjectKey).toBeTruthy();
+    const signedKind = { tenantId, patientId, kind: 'contratos-assinados' } as const;
+    for (const operation of operations) {
+      expect(ownsObjectKey(signedKind, operation.candidateObjectKey)).toBe(true);
+      if (operation.signatureImageObjectKey) expect(ownsObjectKey({ tenantId, patientId, kind: 'assinaturas' }, operation.signatureImageObjectKey)).toBe(true);
+    }
+    expect(operations.some((operation) => operation.signatureImageObjectKey)).toBe(true);
+    expect(ownsObjectKey(signedKind, rev2.objectKey)).toBe(true);
     expect(staleOperation.candidateHash).toMatch(/^[0-9a-f]{64}$/);
     expect(staleOperation.candidateSize).toBeGreaterThan(0);
     expect(staleOperation.placement).toEqual(placement);

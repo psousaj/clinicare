@@ -5,22 +5,23 @@ import { cors } from 'hono/cors';
 import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { appliedAnamneses, appliedDocuments, appointmentItems, attendances, followupContracts, followupItems, followups, getDatabase, getDatabasePool, payments, procedures, signatureParticipants, signatureProcesses, signatureTokens } from '@clinicare/db';
 import { getTrustedOrigins } from './auth-config';
-import { createPatient, deactivatePatient, getPatient, isUuid, listPatients, updatePatient } from './patients';
+import { createPatient, getPatient, isUuid, listPatients, updatePatient } from './patients';
 import { catalogTenant, listProcedures, createProcedure, updateProcedure, listAnamneses, createAnamnesis, updateAnamnesis, addAnamnesisVersion, saveProcedureAnamneses, listCombos, saveCombo, listContracts, saveContract, addContractVersion, listPlans, savePlan, listEvents, saveEvent, presignContractVersionPdf, finalizeContractVersionPdf } from './catalog';
 import { getRelationalRelationship } from './relational-relationship';
 import { getRelationalHistory } from './relational-history';
 import { createFollowup, getFollowup, listFollowups, cancelFollowup, cancelFollowupItem, updateFollowupState } from './followups';
 import { cancelExternalAttempt, cancelExternalAttemptAsClinicRepresentative, confirmExternalReturn, confirmExternalReturnAsClinicRepresentative, downloadExternalExport, downloadExternalExportAsClinicRepresentative, exportExternalRevision, exportExternalRevisionAsClinicRepresentative, getSignatureHistory, importExternalReturn, importExternalReturnAsClinicRepresentative, listPendingSignatures, previewSignature, previewSignatureAsClinicRepresentative, readSignatureHistoryByToken, readSignaturePdf, readSignaturePdfForParticipant, readSignatureRevisionPdf, readSignatureToken, refreshSignatureToken, signAsClinicRepresentative, signWithToken, verifySignaturePhone } from './signatures';
 import { addAttendancePhoto, cancelAttendance, confirmAppointment, createAppointment, createAttendance, deleteAppointment, getAttendance, listAppointments, listAttendances, presignAttendancePhoto, removeAttendancePhoto, updateAppointment, updateAttendance } from './scheduling';
-import { createPayment, deletePayment, listPayments } from './payments';
+import { createPayment, deletePayment, listPayments, PAYMENT_METHODS } from './payments';
 import { createPixCharge, getPixSettings, removePixSettings, savePixSettings } from './pix-charges';
 import { listMessageTemplates, resetMessageTemplate, saveMessageTemplate } from './message-templates';
 import { confirmationClinicId, confirmPresence, createConfirmationLink, listTomorrowConfirmations, readConfirmation } from './appointment-confirmations';
 import { ipRateLimit } from './public-rate-limit';
+import { requireConsent } from './consents';
 import { deleteObject } from './storage';
 import { addAnamnesisNote, answerAppliedAnamnesis, createAnamnesisRequest, createAppliedAnamnesis, deleteAppliedDocument, getAppliedDocument, listAnamnesisNotes, listAppliedDocuments, materializeAppliedDocumentResult, presignAppliedDocument, readAppliedAnamnesis, readPublicAnamnesis, refreshAnamnesisRequest, retryDocumentCleanupJobs, saveAnamnesisDraft, submitPublicAnamnesis } from './clinical';
 import { authHandler, clinicSession, requireClinicSession } from './auth-routes';
-import { authorizeApiRoutes, roleAllows } from './permissions';
+import { authorizeApiRoutes, permissionError, roleAllows } from './permissions';
 import { applicationMapRoutes } from './application-map-routes';
 import { clinicLogoResponse, imageBodyLimit, setClinicLogo, setOwnPhoto, userPhotoResponse } from './identity-images';
 import { listProfessionals } from './professionals';
@@ -44,6 +45,7 @@ import { getDashboardToday } from './dashboard';
 import { getClinicProfile, updateClinicProfile } from './clinic-profile';
 import { clinicSiteEditor } from './clinic-site-editor';
 import { clinicSitePublic } from './clinic-site-public';
+import { featureRoutes } from './feature-routes';
 
 const fail = (c: Context, message: string, status: 400 | 401 | 403 | 404 | 409 | 410 | 429 | 503 = 400) => c.json({ error: message }, status);
 const isRecord = (value: unknown): value is Record<string, any> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -381,14 +383,16 @@ export const app = new Hono()
   .use('/public/appointment-confirmations/*', ipRateLimit({ limit: 60, windowMs: 60_000 }))
   .get('/public/appointment-confirmations/:token', async (c) => { noStore(c); return c.json(await readConfirmation(c.req.param('token'))); })
   .get('/public/appointment-confirmations/:token/logo', async (c) => clinicLogoResponse(c, await confirmationClinicId(c.req.param('token'))))
-  .post('/public/appointment-confirmations/:token/confirm', async (c) => { noStore(c); return c.json(await confirmPresence(c.req.param('token'))); })
+  .post('/public/appointment-confirmations/:token/confirm', async (c) => { noStore(c); return c.json(await confirmPresence(c.req.param('token'), requireConsent(await c.req.json().catch(() => null)))); })
   .get('/api/patients', async (c) => {
     const tenantId = authTenant(c);
-    return c.json(await listPatients(tenantId, c.req.query('query') ?? c.req.query('q'), clinicSession(c).userId, canSee(c, 'clinical')));
+    const archived = c.req.query('archived') === 'true';
+    if (archived && !clinicSession(c).permissions.includes('patients.remove')) throw permissionError();
+    return c.json(await listPatients(tenantId, c.req.query('query') ?? c.req.query('q'), clinicSession(c).userId, canSee(c, 'clinical'), archived));
   })
   .get('/api/patients/:id', async (c) => {
     const tenantId = authTenant(c);
-    const patient = await getPatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'));
+    const patient = await getPatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'), clinicSession(c).permissions.includes('patients.remove'));
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
   })
   .get('/api/patients/:id/export', async (c) => {
@@ -409,12 +413,6 @@ export const app = new Hono()
     const body = await c.req.json().catch(() => null);
     if (!body) return fail(c, 'Dados do paciente inválidos.');
     const patient = await updatePatient(tenantId, c.req.param('id'), body, clinicSession(c).userId, canSee(c, 'clinical'));
-    return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
-  })
-  .delete('/api/patients/:id', async (c) => {
-    const tenantId = authTenant(c);
-    const patient = await deactivatePatient(tenantId, c.req.param('id'), clinicSession(c).userId, canSee(c, 'clinical'));
-    if (patient && 'conflict' in patient) return fail(c, patient.conflict, 409);
     return patient ? c.json(patient) : fail(c, 'Paciente não encontrado.', 404);
   })
   .get('/api/procedures', async (c) => c.json(await listProcedures(await catalogTenant(c.req, authTenant(c)))))
@@ -473,7 +471,7 @@ export const app = new Hono()
     } catch (error) { return handleError(c, error); }
   })
   .get('/api/followups', async (c) => {
-    return c.json(await listFollowups(await catalogTenant(c.req, authTenant(c)), followupView(c)));
+    return c.json(await listFollowups(await catalogTenant(c.req, authTenant(c)), followupView(c), c.req.query('patientId')));
   })
   .get('/api/followups/:id', async (c) => {
     const tenantId = await catalogTenant(c.req, authTenant(c));
@@ -529,11 +527,12 @@ export const app = new Hono()
   })
   .post('/api/payments', async (c) => {
     const body = await c.req.json().catch(() => null);
-    if (!isRecord(body) || !isUuid(body.followupId) || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0 || !['cash', 'pix', 'credit_card'].includes(body.method)) return fail(c, 'Pagamento inválido.');
+    if (!isRecord(body) || !isUuid(body.followupId) || !Number.isSafeInteger(body.amountCents) || body.amountCents <= 0 || !PAYMENT_METHODS.includes(body.method)
+      || (body.appointmentId != null && !isUuid(body.appointmentId))) return fail(c, 'Pagamento inválido.');
     try {
       const tenantId = await catalogTenant(c.req, authTenant(c));
       await requireOfferMutationCapability(tenantId, body.followupId);
-      return c.json(await createPayment(tenantId, { followupId: body.followupId, amountCents: body.amountCents, method: body.method, installments: body.installments, notes: body.notes, receivedAt: body.receivedAt, idempotencyKey: body.idempotencyKey ?? c.req.header('idempotency-key') }), 201);
+      return c.json(await createPayment(tenantId, { followupId: body.followupId, amountCents: body.amountCents, method: body.method, installments: body.installments, notes: body.notes, receivedAt: body.receivedAt, idempotencyKey: body.idempotencyKey ?? c.req.header('idempotency-key'), appointmentId: body.appointmentId }, clinicSession(c).userId), 201);
     } catch (error) { return handleError(c, error); }
   })
   .delete('/api/payments/:id', async (c) => {
@@ -542,7 +541,7 @@ export const app = new Hono()
       const [payment] = await getDatabase().select({ followupId: payments.followupId }).from(payments)
         .where(and(eq(payments.tenantId, tenantId), eq(payments.id, c.req.param('id'))));
       if (payment) await requireOfferMutationCapability(tenantId, payment.followupId);
-      const result = await deletePayment(tenantId, c.req.param('id'), String((await c.req.json().catch(() => ({}))).reason ?? ''));
+      const result = await deletePayment(tenantId, c.req.param('id'), String((await c.req.json().catch(() => ({}))).reason ?? ''), clinicSession(c).userId);
       return result ? c.json(result) : fail(c, 'Pagamento não encontrado.', 404);
     } catch (error) { return handleError(c, error); }
   })
@@ -554,7 +553,7 @@ export const app = new Hono()
     } catch (error) { return handleError(c, error); }
   })
   .get('/api/appointments', async (c) => {
-    try { const tenantId = await catalogTenant(c.req, authTenant(c)); const from = c.req.query('from') ? new Date(c.req.query('from')!) : new Date(Date.now() - 7 * 86400000), to = c.req.query('to') ? new Date(c.req.query('to')!) : expiry(14); return c.json(await listAppointments(tenantId, from, to, canSee(c, 'clinical'))); } catch (error) { return handleError(c, error); }
+    try { const tenantId = await catalogTenant(c.req, authTenant(c)); const from = c.req.query('from') ? new Date(c.req.query('from')!) : new Date(Date.now() - 7 * 86400000), to = c.req.query('to') ? new Date(c.req.query('to')!) : expiry(14); return c.json(await listAppointments(tenantId, from, to, canSee(c, 'clinical'), canSee(c, 'payments'))); } catch (error) { return handleError(c, error); }
   })
   .post('/api/appointments', async (c) => {
     try {
@@ -613,9 +612,10 @@ export const app = new Hono()
   .post('/api/patient-anamneses', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); const body = await c.req.json(); if (!isUuid(body?.patientId) || !isUuid(body?.anamnesisId) || (!isUuid(body?.followupId) && !isUuid(body?.procedureId))) return fail(c, 'Paciente, procedimento ou acompanhamento e anamnese são obrigatórios.'); if (body.followupId) await requireOfferMutationCapability(tenantId, body.followupId); return c.json(await createAppliedAnamnesis(tenantId, body), 201); } catch (error) { return handleError(c, error); } })
   .post('/api/anamnesis-requests', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.public_links'); const body = await c.req.json(); if (!isUuid(body?.patientAnamnesisId)) return fail(c, 'Anamnese aplicada inválida.'); await requireAppliedAnamnesisFollowupCapability(tenantId, body.patientAnamnesisId); return c.json(await createAnamnesisRequest(tenantId, body.patientAnamnesisId), 201); } catch (error) { return handleError(c, error); } })
   .put('/api/anamnesis-requests/:id/refresh', async (c) => { try { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.public_links'); await requireAppliedAnamnesisFollowupCapability(tenantId, c.req.param('id')); return c.json(await refreshAnamnesisRequest(tenantId, c.req.param('id'))); } catch (error) { return handleError(c, error); } })
+  .use('/public/anamnesis/*', ipRateLimit({ limit: 60, windowMs: 60_000 }))
   .get('/public/anamnesis/:token', async (c) => { try { await requirePublicAnamnesisCapability(c.req.param('token')); const result = await readPublicAnamnesis(c.req.param('token')); return result ? c.json(result) : fail(c, 'Link inválido, expirado ou já enviado.', 404); } catch (error) { return handleError(c, error); } })
-  .put('/public/anamnesis/:token/draft', async (c) => { try { await requirePublicAnamnesisCapability(c.req.param('token'), true); const body = await c.req.json().catch(() => null); if (!isRecord(body?.draft)) return fail(c, 'Rascunho inválido.'); return await saveAnamnesisDraft(c.req.param('token'), body.draft) ? c.json({ saved: true }) : fail(c, 'Link inválido ou expirado.', 404); } catch (error) { return handleError(c, error); } })
-  .post('/public/anamnesis/:token/submit', async (c) => { try { await requirePublicAnamnesisCapability(c.req.param('token'), true); const body = await c.req.json().catch(() => null); if (!isRecord(body?.answers)) return fail(c, 'Respostas inválidas.'); const result = await submitPublicAnamnesis(c.req.param('token'), body.answers); return result ? c.json(result, 201) : fail(c, 'Link inválido, expirado ou já enviado.', 409); } catch (error) { return handleError(c, error); } })
+  .put('/public/anamnesis/:token/draft', async (c) => { try { await requirePublicAnamnesisCapability(c.req.param('token'), true); const body = await c.req.json().catch(() => null); if (!isRecord(body?.draft)) return fail(c, 'Rascunho inválido.'); return await saveAnamnesisDraft(c.req.param('token'), body.draft, requireConsent(body)) ? c.json({ saved: true }) : fail(c, 'Link inválido ou expirado.', 404); } catch (error) { return handleError(c, error); } })
+  .post('/public/anamnesis/:token/submit', async (c) => { try { await requirePublicAnamnesisCapability(c.req.param('token'), true); const body = await c.req.json().catch(() => null); if (!isRecord(body?.answers)) return fail(c, 'Respostas inválidas.'); const result = await submitPublicAnamnesis(c.req.param('token'), body.answers, requireConsent(body)); return result ? c.json(result, 201) : fail(c, 'Link inválido, expirado ou já enviado.', 409); } catch (error) { return handleError(c, error); } })
   .get('/api/patient-anamneses/:id', async (c) => { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); const result = await readAppliedAnamnesis(tenantId, c.req.param('id')); return result ? c.json(result) : fail(c, 'Anamnese não encontrada.', 404); })
   .post('/api/patient-anamneses/:id/answers', async (c) => { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); await requireAppliedAnamnesisFollowupCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => null); if (!isRecord(body?.answers)) return fail(c, 'Respostas inválidas.'); const result = await answerAppliedAnamnesis(tenantId, c.req.param('id'), body.answers); return result ? c.json({ submitted: true }, 201) : fail(c, 'Anamnese não encontrada ou já respondida.', 404); })
   .post('/api/anamnesis-responses/:id/notes', async (c) => { const tenantId = await catalogTenant(c.req, authTenant(c)); await requireEntitlement(tenantId, 'anamnesis.in_clinic'); await requireAppliedAnamnesisFollowupCapability(tenantId, c.req.param('id')); const body = await c.req.json().catch(() => null); const result = await addAnamnesisNote(tenantId, c.req.param('id'), body?.content ?? ''); return result ? c.json(result, 201) : fail(c, 'Resposta não encontrada ou ainda não enviada.', 404); })
@@ -651,3 +651,5 @@ app.route('/', clinicSiteEditor);
 app.route('/', clinicSitePublic);
 // Mapa de aplicações, montado do mesmo jeito. A exigência de plano para editar o atendimento é a mesma daqui.
 app.route('/', applicationMapRoutes(requireFollowupAttendanceCapability));
+// Itens da 2.1 em diante entram no agregador, não aqui.
+app.route('/', featureRoutes);

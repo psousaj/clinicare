@@ -3,6 +3,7 @@ import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { AuthField, AuthShell, PasswordField } from '@/components/auth/AuthShell';
 import { ClinicLogo } from '@/components/ClinicLogo';
+import { SignUpTerms } from '@/components/LegalPage';
 import { Button } from '@/components/ui/button';
 import { ApiError } from '@/lib/api';
 import { authErrorMessage, readAuthError, requestVerificationEmail } from '@/lib/auth';
@@ -169,6 +170,7 @@ function OpenInvitation({ token, invitation, sessionEmail, onOutcome }: { token:
         {unverified && <p role="status" className={highlight}>Esta conta ainda não confirmou o e-mail. Abra o link de confirmação que enviamos para {invitation.email} e depois volte a este convite.</p>}
         {resent && <p role="status" className={highlight}>Enviamos um novo link para {invitation.email}. Ele expira em 24 horas.</p>}
         {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
+        {mode === 'new-account' && <SignUpTerms />}
         <div className="grid gap-3">
           <Button type="submit" size="lg" className="h-11 w-full" disabled={busy}>{busy ? 'Aguarde…' : action}</Button>
           {unverified && <Button type="button" variant="outline" size="lg" className="h-11 w-full" disabled={busy} onClick={() => { void resend(); }}>Reenviar confirmação</Button>}

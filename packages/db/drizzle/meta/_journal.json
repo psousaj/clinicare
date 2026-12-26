@@ -379,6 +379,83 @@
       "when": 1795663000016,
       "tag": "0053_application_map",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1795663000017,
+      "tag": "0054_clinicare_2_1_features",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1795663000018,
+      "tag": "0055_reception_cash",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1795663000019,
+      "tag": "0056_schedule_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1795663000020,
+      "tag": "0057_followup_installments",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1795663000021,
+      "tag": "0058_patient_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1795663000022,
+      "tag": "0059_clinical_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795663000023,
+      "tag": "0060_public_consents",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795663000024,
+      "tag": "0061_quotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1795663000025,
+      "tag": "0062_payment_appointment",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1795663000026,
+      "tag": "0063_clinic_closures",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1795663000027,
+      "tag": "0064_object_key_folders",
+      "breakpoints": true
     }
   ]
 }

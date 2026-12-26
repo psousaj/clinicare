@@ -1,0 +1,87 @@
+/* Orçamento como o paciente lê: na página dele e na prévia da equipe. */
+.quote-document { display: grid; min-width: 0; gap: 20px; font-size: 15px; line-height: 1.5; }
+.quote-document :is(p, ul, ol, dl, dd) { margin: 0; padding: 0; }
+.quote-document :is(ul, ol) { list-style: none; }
+.quote-document .quote-message { padding: 14px 16px; border-radius: 10px; background: #edf5ef; color: #194d40; overflow-wrap: anywhere; white-space: pre-line; }
+.quote-lines li,
+.quote-lines dl > div,
+.quote-bundle,
+.quote-dates li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.quote-lines :is(li, dl > div, .quote-bundle) > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.quote-lines :is(li, dl > div, .quote-bundle) > :last-child:not(:first-child),
+.quote-dates li > :last-child { flex: none; font-variant-numeric: tabular-nums; }
+.quote-lines li { padding: 10px 0; border-top: 1px solid var(--line); }
+.quote-lines ul > li:first-child { padding-top: 0; border-top: 0; }
+.quote-lines small { display: block; color: #5b6862; font-size: 13px; }
+.quote-document ul[data-bundle] { margin-top: 4px; }
+.quote-lines ul[data-bundle] li { justify-content: flex-start; padding: 3px 0; border: 0; color: #5b6862; }
+.quote-lines ul[data-bundle] small { display: inline; margin-left: 8px; }
+.quote-document .quote-lines dl { display: grid; gap: 4px; margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
+.quote-lines dt { color: #5b6862; }
+.quote-lines [data-total] { margin-top: 2px; }
+.quote-lines [data-total] dt { color: var(--ink); font-weight: 600; }
+.quote-lines [data-total] dd { font: 800 26px/1.2 Manrope, sans-serif; letter-spacing: -0.6px; }
+.quote-payment { display: grid; gap: 4px; }
+.quote-payment strong { font-weight: 600; font-variant-numeric: tabular-nums; }
+.quote-payment summary { width: fit-content; padding: 6px 0; color: var(--green); cursor: pointer; font-weight: 600; font-size: 14px; }
+.quote-payment summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 4px; }
+.quote-document .quote-dates { display: grid; margin-top: 4px; }
+.quote-dates li { padding: 6px 0; border-top: 1px solid var(--line); color: #40524a; font-size: 14px; }
+
+/* Diálogo: montar, conferir e enviar. */
+.quote-form :is(select, textarea) { font-family: inherit; }
+.quote-form { display: grid; min-width: 0; gap: 18px; }
+.quote-picked { display: grid; margin: 0; padding: 0; list-style: none; }
+.quote-picked li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.quote-picked li > span { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.quote-picked small { display: block; color: #5b6862; font-size: 13px; font-weight: 400; }
+.quote-picked label { display: flex; align-items: center; gap: 8px; color: #5b6862; }
+.quote-picked label > span { min-width: 50px; }
+.quote-picked input { width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+.quote-conditions { min-width: 0; border-block: 1px solid var(--line); }
+.quote-conditions > button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; }
+.quote-conditions > button:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 6px; }
+.quote-conditions > button > span { min-width: 0; }
+.quote-conditions strong { font-weight: 600; }
+.quote-conditions small { display: block; margin-top: 2px; color: #5b6862; font-size: 13px; line-height: 1.45; }
+.quote-conditions svg { flex: none; width: 18px; height: 18px; color: #5b6862; transition: transform 160ms ease-out; }
+.quote-conditions [aria-expanded='true'] svg { transform: rotate(180deg); }
+.quote-conditions > div:not([hidden]) { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px 12px; padding: 4px 0 18px; }
+/* O total acompanha a rolagem, rente à borda do diálogo (que tem 28 px de respiro). */
+.quote-total { position: sticky; z-index: 1; bottom: -28px; padding: 10px 14px; border-radius: 8px; background: #e8f2ed; color: #194d40; }
+.quote-total p { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; font-size: 14px; }
+.quote-total strong { font: 800 20px/1.3 Manrope, sans-serif; letter-spacing: -0.4px; font-variant-numeric: tabular-nums; }
+.quote-total small { display: block; font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.quote-preview { display: grid; min-width: 0; gap: 20px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.quote-note { display: grid; justify-items: start; gap: 10px; padding: 12px 14px; border-radius: 8px; background: #fbf1d9; color: #6b4a08; font-size: 14px; line-height: 1.5; }
+
+/* Lista na oportunidade e na ficha. */
+.quote-section { display: grid; min-width: 0; align-content: start; gap: 12px; }
+.quote-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.quote-section .quote-section-head :is(h2, h3) { margin: 0; }
+.quote-section-head h2 { font: 700 17px/1.25 Manrope, sans-serif; letter-spacing: -0.4px; }
+.quote-quiet { margin: 0; color: #5b6862; font-size: 14px; }
+.quote-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.quote-row { display: grid; min-width: 0; gap: 4px; padding: 14px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.45; }
+.quote-row:first-child { padding-top: 0; border-top: 0; }
+.quote-row:last-child { padding-bottom: 0; }
+.quote-row p { margin: 0; color: #5b6862; overflow-wrap: anywhere; }
+.quote-row b { margin-right: 6px; color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.quote-row-title { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.quote-row-title strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.quote-row-title > span { flex: none; }
+.quote-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.quote-row[data-state='accepted'] { margin-block: 2px; padding: 14px; border: 0; border-radius: 10px; background: #e8f2ed; }
+.quote-row[data-state='accepted'] p { color: #40524a; }
+.quote-row[data-state='accepted'] + .quote-row { border-top: 0; }
+.quote-more { justify-self: start; min-height: 32px; font-size: 14px; }
+
+@media (max-width: 639px) { .quote-total { bottom: -20px; } }
+@media (max-width: 560px) {
+  .quote-form :is(input, select) { height: 44px; }
+  .quote-picked li > button { width: 44px; height: 44px; }
+  .quote-row-actions > [data-slot='button'], .quote-section-head > [data-slot='button'], .quote-more { min-height: 44px; }
+  .quote-row-actions > [data-size='icon-sm'] { width: 44px; }
+  .quote-preview { padding: 16px; }
+}
+@media (prefers-reduced-motion: reduce) { .quote-conditions svg { transition: none; } }

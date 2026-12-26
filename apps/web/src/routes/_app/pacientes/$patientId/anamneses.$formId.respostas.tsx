@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
+import { usePatient } from '@/components/patient/record';
 import { QueryError } from '@/components/QueryState';
 import { SchemaForm } from '@/components/SchemaForm';
 import { dateTime } from '@/lib/format';
-import { appliedAnamnesisQuery, patientsQuery } from '@/lib/queries';
+import { appliedAnamnesisQuery } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/pacientes/$patientId/anamneses/$formId/respostas')({ staticData: { access: 'clinical' }, component: AnamnesisAnswers });
 
@@ -12,8 +13,7 @@ export const Route = createFileRoute('/_app/pacientes/$patientId/anamneses/$form
 function AnamnesisAnswers() {
   const { patientId, formId } = Route.useParams();
   const detail = useQuery(appliedAnamnesisQuery(formId));
-  const patients = useQuery(patientsQuery);
-  const patient = patients.data?.find((candidate) => candidate.id === patientId);
+  const { patient } = usePatient(patientId);
   const title = detail.data?.title ?? detail.data?.titleSnapshot ?? 'Anamnese';
 
   return (

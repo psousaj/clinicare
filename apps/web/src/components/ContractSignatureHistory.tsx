@@ -39,7 +39,7 @@ export function ContractRow({ title, state, tone, children }: { title: string; s
 // Enquanto falta o paciente, o destaque é copiar o link, a ação mais
 // frequente; gerá-lo continua sendo um gesto explícito porque cada geração
 // revoga o token anterior.
-export function ContractSignatureHistory({ followupContractId, title, signedAt, status, reprocessable, frozen = false }: {
+export function ContractSignatureHistory({ followupContractId, title, signedAt, status, reprocessable, frozen = false, readOnly = false }: {
   followupContractId: string;
   title: string;
   /** Assinatura do paciente; a da clínica só aparece no histórico. */
@@ -47,6 +47,8 @@ export function ContractSignatureHistory({ followupContractId, title, signedAt, 
   status?: string | null;
   reprocessable?: boolean;
   frozen?: boolean;
+  /** Só consulta: ver o histórico e baixar o PDF. */
+  readOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [link, setLink] = useState<string | null>(null);
@@ -91,8 +93,8 @@ export function ContractSignatureHistory({ followupContractId, title, signedAt, 
   const downloadUrl = currentRevisionOf(data)?.downloadUrl;
   // Sem documento nem participantes não há o que abrir: o estado da linha já diz tudo.
   const hasHistory = data ? !!data.document || data.participants.length > 0 || data.events.length > 0 : history.isPending && !failed && !generating;
-  const primary = failed ? 'generate' : unavailable ? 'retry' : patientPending && !frozen ? 'link' : downloadUrl ? 'download' : null;
-  const menu = { download: !!downloadUrl && primary !== 'download', generate: generating, reprocess: !!reprocessable };
+  const primary = failed && !readOnly ? 'generate' : unavailable ? 'retry' : patientPending && !frozen && !readOnly ? 'link' : downloadUrl ? 'download' : null;
+  const menu = { download: !!downloadUrl && primary !== 'download', generate: generating && !readOnly, reprocess: !!reprocessable && !readOnly };
 
   function state(): { text: string; tone: Tone } {
     if (reprocess.isPending || generate.isPending) return { text: 'Gerando o documento…', tone: 'warning' };

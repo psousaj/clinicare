@@ -1,6 +1,7 @@
 // Painel do dia: cada pendência como uma frase com o caminho já filtrado, e a agenda separada em antes, agora e depois.
 import { linkOptions } from '@tanstack/react-router';
 import { spokenDate } from '@/lib/civilDate';
+import { currency } from '@/lib/format';
 import type { Dashboard } from '@/lib/schemas';
 import { RECOVERY_TYPES } from '@/lib/schemas';
 
@@ -11,7 +12,7 @@ const radarList = (value: string | undefined) => RECOVERY_TYPES.find((type) => t
 const dayMonth = (date: string) => new Intl.DateTimeFormat('pt-BR', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 
 /** Depois do número: "3" + "horários de amanhã para confirmar". `null` para um tipo que esta versão não conhece. */
-export function describeTodo({ type, count, target, date, isTomorrow }: Todo, { clinical = true } = {}) {
+export function describeTodo({ type, count, target, date, isTomorrow, amountCents }: Todo, { clinical = true } = {}) {
   const one = count === 1;
   switch (type) {
     case 'appointment_confirmations': return {
@@ -39,6 +40,10 @@ export function describeTodo({ type, count, target, date, isTomorrow }: Todo, { 
       title: one ? 'conta vence hoje ou já venceu' : 'contas vencem hoje ou já venceram', detail: 'Marque como paga o que já saiu.', action: 'Ver contas',
       link: linkOptions({ to: '/financeiro', search: { tab: 'expenses', scope: 'open' } }),
     };
+    case 'overdue_installments': return {
+      title: one ? 'parcela atrasada' : 'parcelas atrasadas', detail: `Passou da data combinada com o paciente.${amountCents ? ` ${one ? 'Falta' : 'Faltam'} ${currency(amountCents)}.` : ''}`, action: 'Ver quem está em atraso',
+      link: linkOptions({ to: '/financeiro', search: { tab: 'receivables', due: 'overdue' } }),
+    };
     case 'radar_open_balance': return {
       title: one ? 'saldo em aberto para cobrar' : 'saldos em aberto para cobrar', detail: 'Sessão feita, pagamento pendente.', action: 'Cobrar',
       link: linkOptions({ to: '/radar', search: { lista: radarList(target.list) } }),
@@ -51,13 +56,17 @@ export function describeTodo({ type, count, target, date, isTomorrow }: Todo, { 
       title: one ? 'retorno vencido sem horário marcado' : 'retornos vencidos sem horário marcado', detail: 'Chame para marcar a próxima visita.', action: 'Chamar pacientes',
       link: linkOptions({ to: '/radar', search: { lista: radarList(target.list) } }),
     };
+    case 'accepted_quotes': return {
+      title: one ? 'orçamento aceito' : 'orçamentos aceitos', detail: 'O paciente já disse sim. Abra o acompanhamento.', action: 'Abrir acompanhamento',
+      link: linkOptions({ to: '/oportunidades', search: { etapa: 'won' } }),
+    };
     default: return null;
   }
 }
 
 const sources: Record<string, string> = {
   agenda: 'a agenda de hoje', payments: 'os valores de hoje', overdue_appointments: 'os agendamentos sem registro', appointment_confirmations: 'as confirmações',
-  radar: 'o radar', site_opportunities: 'os pedidos do site', representative_signatures: 'as assinaturas', expenses_due: 'as contas a pagar',
+  radar: 'o radar', site_opportunities: 'os pedidos do site', representative_signatures: 'as assinaturas', expenses_due: 'as contas a pagar', overdue_installments: 'as parcelas atrasadas', accepted_quotes: 'os orçamentos aceitos',
 };
 /** O que falhou, como se fala. Uma fonte nova da API não pode virar silêncio. */
 export const unavailableText = (unavailable: readonly string[]) => new Intl.ListFormat('pt-BR').format([...new Set(unavailable.map((source) => sources[source] ?? 'outros avisos'))]);

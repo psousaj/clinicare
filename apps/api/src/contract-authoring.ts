@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { buildProtectedAad, contracts, contractVersions, encryptValue, followupContracts, followups, getDatabase, signatureEvents, signatureParticipants, signatureProcesses } from '@clinicare/db';
 import {
@@ -8,7 +8,7 @@ import {
   validatePlaceholderConfiguration,
   validateDocxPlaceholders,
 } from './contract-materialization';
-import { copyVerifiedObject, downloadObjectBytes, downloadUrl, uploadUrlForDocument, verifyObject } from './storage';
+import { copyVerifiedObject, downloadObjectBytes, downloadUrl, uploadUrlForDocument, verifyObject, newObjectKey, ownsObjectKey, isRecentUpload, RESEND_UPLOAD_MESSAGE } from './storage';
 import { generateFollowupContract, replaceUnsignedAppliedContract } from './contract-generation';
 
 const invalid = (message: string, status = 400) => Object.assign(new Error(message), { status });
@@ -25,7 +25,7 @@ function docxMetadata(input: any) {
 export async function presignContractDraft(tenantId: string, contractId: string) {
   const contract = (await getDatabase().select({ id: contracts.id }).from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId))))[0];
   if (!contract) return null;
-  const objectKey = randomUUID();
+  const objectKey = newObjectKey({ tenantId, kind: 'modelos-de-contrato' });
   return { objectKey, uploadUrl: await uploadUrlForDocument(objectKey), contentType: DOCX_CONTENT_TYPE, expiresInSeconds: 300 };
 }
 
@@ -45,7 +45,10 @@ export async function saveContractDraft(tenantId: string, contractId: string, in
     : null;
   const contract = (await getDatabase().select().from(contracts).where(and(eq(contracts.tenantId, tenantId), eq(contracts.id, contractId))))[0];
   if (!contract) return null;
-  if (!uuid(input.objectKey)) throw invalid('Objeto DOCX inválido.');
+  // A chave vem do navegador: só a gerada para esta clínica, ou a que o rascunho já usa (inclusive a antiga, sem dono).
+  const current = input.objectKey === contract.draftDocxObjectKey && contract.draftDocxObjectKey !== null;
+  if (!current && !ownsObjectKey({ tenantId, kind: 'modelos-de-contrato' }, input.objectKey)) throw invalid('Objeto DOCX inválido.');
+  if (!current && !await isRecentUpload(input.objectKey)) throw invalid(RESEND_UPLOAD_MESSAGE);
   if (!await verifyObject(input.objectKey, metadata.contentHash, metadata.size, DOCX_CONTENT_TYPE)) throw invalid('O DOCX enviado não corresponde aos metadados declarados.');
   const bytes = await downloadObjectBytes(input.objectKey);
   if (contexts) validateDocxPlaceholders(bytes, contexts.contexts, contexts.allowedPlaceholders, contexts.requiredPlaceholders);
@@ -151,7 +154,7 @@ export async function publishContractDraft(tenantId: string, contractId: string,
     const current = contract.currentVersion > 0 ? (await tx.select().from(contractVersions).where(and(eq(contractVersions.tenantId, tenantId), eq(contractVersions.contractId, contractId), eq(contractVersions.version, contract.currentVersion))))[0] : null;
     if (current && current.sourceDocxHash === contract.draftDocxHash && JSON.stringify(current.contextConfiguration) === JSON.stringify(configuration.contexts) && JSON.stringify(current.allowedPlaceholders) === JSON.stringify(configuration.allowedPlaceholders) && JSON.stringify(current.requiredPlaceholders) === JSON.stringify(configuration.requiredPlaceholders)) return current;
     const version = (contract.currentVersion || 0) + 1;
-    const immutableKey = randomUUID();
+    const immutableKey = newObjectKey({ tenantId, kind: 'modelos-de-contrato' });
     await copyVerifiedObject(contract.draftDocxObjectKey, immutableKey, contract.draftDocxHash, contract.draftDocxSize, DOCX_CONTENT_TYPE);
     const [created] = await tx.insert(contractVersions).values({
       tenantId, contractId, version, sourceDocxObjectKey: immutableKey, sourceDocxHash: contract.draftDocxHash, sourceDocxSize: contract.draftDocxSize, sourceDocxContentType: DOCX_CONTENT_TYPE,

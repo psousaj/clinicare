@@ -95,6 +95,12 @@ export const APPLICATION_MAP_FEATURE = 'clinical.application_map';
 /** Site público da clínica e o seu editor. */
 export const CLINIC_SITE_FEATURE = 'clinic.website';
 
+// Sem a funcionalidade, o que já foi gravado continua legível e exportável; só a escrita é bloqueada.
+export const INSTALLMENTS_FEATURE = 'finance.installments';
+export const ATTACHMENTS_FEATURE = 'patient.attachments';
+export const CLINICAL_NOTES_FEATURE = 'patient.clinical_notes';
+export const QUOTES_FEATURE = 'sales.quotes';
+
 export const FEATURE_UNAVAILABLE_TEXT = 'Este recurso não está disponível para esta clínica. Fale com o suporte.';
 export const FEATURE_UNKNOWN_TEXT = 'Este recurso não está disponível no momento.';
 
@@ -104,6 +110,15 @@ export function offerFeature(offerType: string): string | null {
   if (offerType === 'plan') return 'catalog.clinical_plans';
   if (offerType === 'event') return 'events';
   return null;
+}
+
+/** Se um acompanhamento está congelado: o plano da clínica não inclui a oferta. Nega também enquanto a assinatura carrega ou falha. */
+export function useFollowupFrozen() {
+  const { has } = useEntitlements();
+  return (offerType: string) => {
+    const requires = offerFeature(offerType);
+    return requires !== null && (!has('appointments.followup_sessions') || !has(requires));
+  };
 }
 
 /** Renderiza `children` só com a funcionalidade liberada; carregando ou em erro, mostra o `fallback`. */

@@ -11,6 +11,7 @@ import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import { currency, type Tone } from '@/lib/format';
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
+import { comboOutOfValidity } from '@/lib/planOffers';
 import { anamnesesQuery, combosQuery, proceduresQuery, useUpdateCombo, useUpdateProcedure } from '@/lib/queries';
 import type { Combo } from '@/lib/schemas';
 import { cn } from '@/lib/utils';
@@ -28,10 +29,10 @@ export const Route = createFileRoute('/_app/procedimentos/')({
 const utcDate = (value: string) => new Date(value).toLocaleDateString('pt-BR', { timeZone: 'UTC' });
 
 function comboStatus(combo: Combo): { label: string; tone: Tone } {
-  const now = Date.now();
   if (combo.active === false) return { label: 'Inativo', tone: 'neutral' };
-  if (combo.validUntil && new Date(combo.validUntil).getTime() + 86400000 <= now) return { label: 'Vencido', tone: 'danger' };
-  if (combo.validFrom && new Date(combo.validFrom).getTime() > now) return { label: 'Agendado', tone: 'warning' };
+  const outOfValidity = comboOutOfValidity(combo);
+  if (outOfValidity === 'expired') return { label: 'Vencido', tone: 'danger' };
+  if (outOfValidity === 'upcoming') return { label: 'Agendado', tone: 'warning' };
   return combo.promotionalPriceCents != null ? { label: 'Promocional', tone: 'success' } : { label: 'Ativo', tone: 'success' };
 }
 

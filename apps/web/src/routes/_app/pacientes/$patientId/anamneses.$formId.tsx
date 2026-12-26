@@ -2,17 +2,20 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, BookOpenText } from 'lucide-react';
 import { useState } from 'react';
+import { ARCHIVED_TEXT } from '@/components/patient/ArchivedPatient';
+import { usePatient } from '@/components/patient/record';
 import { QueryError } from '@/components/QueryState';
 import { SchemaForm } from '@/components/SchemaForm';
 import { Button } from '@/components/ui/button';
-import { patientHistoryQuery, patientsQuery, useAnswerAnamnesis } from '@/lib/queries';
+import { patientHistoryQuery, useAnswerAnamnesis } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/pacientes/$patientId/anamneses/$formId')({ staticData: { access: 'clinical' }, component: FillAnamnesis });
 
 function FillAnamnesis() {
   const { patientId, formId } = Route.useParams();
   const navigate = useNavigate();
-  const history = useQuery(patientHistoryQuery(patientId)), patients = useQuery(patientsQuery);
+  const history = useQuery(patientHistoryQuery(patientId));
+  const { patient, archived } = usePatient(patientId);
   const answer = useAnswerAnamnesis();
   const [answers, setAnswers] = useState<Record<string, unknown>>({});
   // A página de respostas é rota filha: quando ativa, o pai só cede o lugar.
@@ -21,7 +24,6 @@ function FillAnamnesis() {
   const form = history.data?.events.find((event) => event.type === 'anamnesis' && event.details?.id === formId)?.details as {
     id: string; title?: string; titleSnapshot?: string; schemaSnapshot?: Record<string, unknown>; submittedAt?: string | null;
   } | undefined;
-  const patient = patients.data?.find((candidate) => candidate.id === patientId);
   async function submit(value: Record<string, unknown>) {
     await answer.mutateAsync({ id: formId, answers: value });
     await navigate({ to: '/pacientes/$patientId', params: { patientId } });
@@ -50,7 +52,8 @@ function FillAnamnesis() {
           </div>
         </div>
       )}
-      {form && !form.submittedAt && form.schemaSnapshot && (
+      {form && !form.submittedAt && archived && <p className="m-0 text-sm text-[#5b6862]" role="status">{ARCHIVED_TEXT}</p>}
+      {form && !form.submittedAt && !archived && form.schemaSnapshot && (
         <SchemaForm
           schema={form.schemaSnapshot}
           value={answers}

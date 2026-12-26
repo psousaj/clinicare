@@ -7,6 +7,23 @@ export type ValuedAttendance = { id: string; followupItemId: string | null; perf
 const compareIds = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
+ * Quanto de `totalCents` cabe a cada item, na ordem dada: rateio por preço da sessão × sessões, com os centavos que
+ * sobram no último. Se todos os preços forem zero, o peso é o número de sessões. O orçamento mostra a mesma divisão.
+ */
+export function itemShares(totalCents: number, group: ReadonlyArray<{ priceCents: number; sessionsTotal: number }>): number[] {
+  // BigInt: preço × peso passa de 2^53.
+  let weights = group.map((item) => BigInt(item.priceCents) * BigInt(item.sessionsTotal));
+  if (weights.every((weight) => weight === 0n)) weights = group.map((item) => BigInt(item.sessionsTotal));
+  const weightSum = weights.reduce((sum, weight) => sum + weight, 0n);
+  let remaining = totalCents;
+  return group.map((_, position) => {
+    const share = position === group.length - 1 ? remaining : Number((BigInt(totalCents) * weights[position]!) / weightSum);
+    remaining -= share;
+    return share;
+  });
+}
+
+/**
  * Valor em centavos de cada atendimento realizado de um acompanhamento. Recebe todos os itens e atendimentos dele:
  * a posição da sessão e o fechamento do pacote dependem do conjunto. Cancelados ficam fora do resultado;
  * `null` é atendimento sem valor (sem acompanhamento ou além das sessões contratadas).
@@ -30,17 +47,10 @@ export function sessionValues(followup: ValuedFollowup | null, items: readonly V
     (sessionsOf.get(item.id) ?? []).slice(0, item.sessionsTotal).forEach((attendance, index) => values.set(attendance.id, centsAt(index)));
   };
 
-  // Rateio por preço da sessão × sessões e, dentro do item, em partes iguais. Os centavos que sobram vão para
-  // o último item e para a última sessão contratada. Se todos os preços forem zero, o peso é o número de sessões.
+  // Entre os itens, pela divisão de `itemShares`; dentro do item, em partes iguais, com a sobra na última sessão.
   const prorate = (totalCents: number, group: readonly ValuedItem[]) => {
-    // BigInt: preço × peso passa de 2^53.
-    let weights = group.map((item) => BigInt(item.priceCents) * BigInt(item.sessionsTotal));
-    if (weights.every((weight) => weight === 0n)) weights = group.map((item) => BigInt(item.sessionsTotal));
-    const weightSum = weights.reduce((sum, weight) => sum + weight, 0n);
-    let remaining = totalCents;
-    group.forEach((item, position) => {
-      const share = position === group.length - 1 ? remaining : Number((BigInt(totalCents) * weights[position]!) / weightSum);
-      remaining -= share;
+    itemShares(totalCents, group).forEach((share, position) => {
+      const item = group[position]!;
       const each = Math.floor(share / item.sessionsTotal);
       assign(item, (index) => (index === item.sessionsTotal - 1 ? share - each * index : each));
     });

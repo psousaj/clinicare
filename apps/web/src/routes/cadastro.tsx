@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { FormEvent, useState } from 'react';
 import { AuthField, AuthShell, PasswordField } from '@/components/auth/AuthShell';
+import { SignUpTerms } from '@/components/LegalPage';
 import { Button } from '@/components/ui/button';
 import { authErrorMessage, readAuthError, requestVerificationEmail } from '@/lib/auth';
 
@@ -78,6 +79,7 @@ function SignUpPage() {
         <AuthField label="E-mail" id="signup-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" />
         <PasswordField id="signup-password" hint="Pelo menos 8 caracteres." value={password} onChange={(event) => setPassword(event.target.value)} required minLength={8} autoComplete="new-password" />
         {error && <p role="alert" className="m-0 text-sm text-destructive">{error}</p>}
+        <SignUpTerms />
         <Button type="submit" size="lg" className="h-11 w-full" disabled={submitting}>{submitting ? 'Aguarde…' : 'Criar conta'}</Button>
       </form>
     </AuthShell>

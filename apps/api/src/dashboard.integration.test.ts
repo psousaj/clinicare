@@ -1,9 +1,10 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { afterAll, beforeAll, expect, it, spyOn } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
   appointmentConfirmations, appointmentItems, appointments, attendances, clinicEntitlements, closeDatabase, contracts,
   contractVersions, crmOpportunities, crmOpportunityEvents, followupContracts, followups, getDatabase, migrateDatabase,
-  patients, payments, platformAdmins, procedures, recoveryActions, signatureParticipants, signatureProcesses,
+  patients, payments, platformAdmins, procedures, recoveryActions, signatureParticipants, signatureProcesses, publicConsents,
 } from '@clinicare/db';
 import { app } from './app';
 import type { ClinicSession } from './auth-routes';
@@ -162,8 +163,8 @@ async function seeded(label: string) {
   await getDatabase().update(crmOpportunities).set({ stage: 'quote', lastMovedAt: clinicTime(-10, '10:00') }).where(eq(crmOpportunities.id, quote.body.id));
 
   // Site: um ainda em Novo, outro já em contato; e um que não veio do site.
-  await createSiteOpportunity(tenantId, { name: 'Sueli Site', phone: '85911110000' });
-  await createSiteOpportunity(tenantId, { name: 'Saulo Site', phone: '85922220000' });
+  await createSiteOpportunity(tenantId, { name: 'Sueli Site', phone: '85911110000' }, LEGAL_VERSION);
+  await createSiteOpportunity(tenantId, { name: 'Saulo Site', phone: '85922220000' }, LEGAL_VERSION);
   await getDatabase().update(crmOpportunities).set({ stage: 'contacted' }).where(and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.name, 'Saulo Site')));
   await call(own.headers(), 'POST', '/api/crm/opportunities', { name: 'Ivo Instagram', origin: 'instagram' });
 
@@ -204,7 +205,7 @@ integration('Painel do dia com PostgreSQL', () => {
 
   afterAll(async () => {
     for (const table of [
-      recoveryActions, signatureParticipants, signatureProcesses, followupContracts, contractVersions, contracts,
+      publicConsents, recoveryActions, signatureParticipants, signatureProcesses, followupContracts, contractVersions, contracts,
       crmOpportunityEvents, crmOpportunities, appointmentConfirmations, appointmentItems, attendances, appointments, payments,
       followups, procedures, patients,
     ]) {
@@ -221,12 +222,12 @@ integration('Painel do dia com PostgreSQL', () => {
     expect(body.agenda).toEqual([
       {
         appointmentId: world.ids.performed, startsAt: clinicTime(0, '08:00'), endsAt: clinicTime(0, '08:30'), time: '08:00',
-        patient: { id: world.ids.bruno, name: 'Bruno Balcão' }, professional: null, procedures: [], status: 'confirmed', patientConfirmedAt: null,
+        patient: { id: world.ids.bruno, name: 'Bruno Balcão' }, professional: null, procedures: [], status: 'confirmed', patientConfirmedAt: null, fitIn: false,
       },
       {
         appointmentId: world.ids.later, startsAt: clinicTime(0, '14:00'), endsAt: clinicTime(0, '14:30'), time: '14:00',
         patient: { id: world.ids.ana, name: 'Ana Agenda' }, professional: { userId: world.professional.userId, name: 'Paula Profissional' },
-        procedures: [{ name: 'Limpeza de pele', quantity: 1 }], status: 'rescheduled', patientConfirmedAt: expect.any(Date),
+        procedures: [{ name: 'Limpeza de pele', quantity: 1 }], status: 'rescheduled', patientConfirmedAt: expect.any(Date), fitIn: false,
       },
     ]);
   });

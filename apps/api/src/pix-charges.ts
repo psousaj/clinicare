@@ -4,9 +4,10 @@
  */
 import { eq } from 'drizzle-orm';
 import { buildPixPayload, normalizePixKey, PixError, pixMerchantCity, pixMerchantName, type PixKeyType } from '@clinicare/config/pix';
-import { buildProtectedAad, clinicPixSettings, decryptValue, encryptValue, getDatabase } from '@clinicare/db';
+import { buildProtectedAad, clinicPixSettings, decryptValue, encryptValue, followups, getDatabase } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
+import { requireActiveOwner } from './patients';
 import { assertPaymentAllowed, lockFollowup } from './payments';
 
 const KEY_TYPES: readonly PixKeyType[] = ['cpf', 'cnpj', 'email', 'phone', 'random'];
@@ -80,10 +81,17 @@ export async function removePixSettings(actor: ClinicSession) {
   return { configured: false as const };
 }
 
+/** BR Code da chave da clínica para um valor, sem gravar nada; `null` sem chave configurada. */
+export async function buildClinicPix(tenantId: string, amountCents: number, txid: string) {
+  const settings = await readSettings(tenantId);
+  return settings && { payload: buildPixPayload({ ...settings, amountCents, txid }), amountCents, merchantName: pixMerchantName(settings.merchantName) };
+}
+
 /** BR Code do valor pedido, conferido contra o saldo. O código não leva nome do paciente nem descrição. */
 export async function createPixCharge(tenantId: string, followupId: string, amountCents: number) {
   const settings = await readSettings(tenantId);
   await getDatabase().transaction(async (tx) => {
+    await requireActiveOwner(tx, tenantId, followups, followupId);
     const followup = await lockFollowup(tx, tenantId, followupId);
     await assertPaymentAllowed(tx, tenantId, followup, amountCents);
   });

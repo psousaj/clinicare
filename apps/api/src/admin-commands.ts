@@ -1,10 +1,11 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
   closeDatabase,
   getDatabase,
   tenants,
   authUsers,
   authSessions,
+  clinicClosures,
   userTenantMemberships,
 } from '@clinicare/db';
 import { hashPassword, verifyPassword } from 'better-auth/crypto';
@@ -168,7 +169,19 @@ export async function deactivateTenant(tenantId: string, database: TenantExecuto
   return { tenantId, active: false };
 }
 
-export async function reactivateTenant(tenantId: string, database: TenantExecutor = getDatabase()) {
+/** Clínica em encerramento não volta por desbloqueio: só por `manage tenant reopen` (ADR 0027). */
+export class TenantClosingError extends Error {
+  readonly code = 'TENANT_CLOSING';
+  constructor() { super('A clínica está em encerramento e não pode ser desbloqueada. Para reabrir, use `manage tenant reopen`.'); }
+}
+
+export async function reactivateTenant(tenantId: string, database?: TenantExecutor): Promise<{ tenantId: string; active: boolean }> {
+  if (!database) return getDatabase().transaction((tx) => reactivateTenant(tenantId, tx));
+  // A trava na clínica põe o desbloqueio em fila com o encerramento.
+  await database.select({ id: tenants.id }).from(tenants).where(eq(tenants.id, tenantId)).for('no key update');
+  const [closure] = await database.select({ id: clinicClosures.id }).from(clinicClosures)
+    .where(and(eq(clinicClosures.tenantId, tenantId), isNull(clinicClosures.reopenedAt)));
+  if (closure) throw new TenantClosingError();
   const [tenant] = await database.update(tenants).set({ active: true }).where(eq(tenants.id, tenantId)).returning({ id: tenants.id });
   if (!tenant) throw new Error('Tenant não encontrado.');
   return { tenantId, active: true };
@@ -230,7 +243,7 @@ if (import.meta.main) {
       throw new Error('Comando inválido. Use provision-tenant, reset-password, change-email, deactivate-tenant ou reactivate-tenant.');
     }
   } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
+    console.error(error instanceof TenantClosingError ? `${error.code}: ${error.message}` : error instanceof Error ? error.message : error);
     process.exitCode = 1;
   } finally {
     await closeDatabase();

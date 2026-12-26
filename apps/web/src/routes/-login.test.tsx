@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, createMemoryHistory } from '@tanstack/react-router';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAppRouter, createQueryClient } from '../router';
@@ -12,6 +12,24 @@ afterEach(() => {
 });
 
 describe('public account registration', () => {
+  it('links the policy and the terms in another tab, and states them before creating the account', async () => {
+    const router = createAppRouter(createMemoryHistory({ initialEntries: ['/login'] }));
+    render(<QueryClientProvider client={createQueryClient()}><RouterProvider router={router} /></QueryClientProvider>);
+    const links = within(await screen.findByRole('navigation', { name: 'Privacidade e termos' }));
+    expect(links.getByRole('link', { name: 'Política de Privacidade' })).toHaveAttribute('href', '/privacidade');
+    expect(links.getByRole('link', { name: 'Termos de Uso' })).toHaveAttribute('href', '/termos');
+
+    await userEvent.setup().click(screen.getByRole('link', { name: 'Criar conta grátis' }));
+    const statement = await screen.findByText(/^Ao criar uma conta/);
+    expect(statement).toHaveTextContent('Ao criar uma conta, você concorda com os Termos de Uso e a Política de Privacidade.');
+    for (const [name, href] of [['Termos de Uso', '/termos'], ['Política de Privacidade', '/privacidade']] as const) {
+      const link = within(statement).getByRole('link', { name });
+      expect(link).toHaveAttribute('href', href);
+      expect(link).toHaveAttribute('target', '_blank');
+    }
+    expect(screen.getByRole('navigation', { name: 'Privacidade e termos' })).toBeInTheDocument();
+  });
+
   it('submits identity without clinic data and allows a confirmation resend', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
       token: null,

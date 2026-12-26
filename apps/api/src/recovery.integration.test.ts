@@ -173,7 +173,7 @@ integration('Radar de recuperação com PostgreSQL', () => {
 
     const listed = await call(reception.headers, 'GET', BASE);
     expect(listed).toMatchObject({ status: 200, cache: 'no-store' });
-    expect(listed.body.lists.map((list: any) => [list.type, list.total])).toEqual([['no_show_risk', 1], ['stale_quote', 1], ['overdue_return', 1], ['open_balance', 1]]);
+    expect(listed.body.lists.map((list: any) => [list.type, list.total])).toEqual([['no_show_risk', 1], ['stale_quote', 1], ['overdue_return', 1], ['open_balance', 1], ['overdue_installment', 0]]);
     // O radar só mostra de clínico o que a recepção já vê na agenda: o nome do procedimento.
     const agenda = await call(reception.headers, 'GET', `/api/appointments?from=${noon(0).toISOString()}&to=${noon(2).toISOString()}`);
     expect(JSON.stringify(agenda.body)).toContain('Limpeza de pele');
@@ -181,7 +181,7 @@ integration('Radar de recuperação com PostgreSQL', () => {
     expect(acted).toMatchObject({ status: 201, cache: 'no-store' });
     expect((await undo(reception.headers, acted.body.id)).status).toBe(200);
 
-    expect(await getRecoveryCounts(own.tenantId)).toEqual({ no_show_risk: 1, stale_quote: 1, overdue_return: 1, open_balance: 1 });
+    expect(await getRecoveryCounts(own.tenantId)).toEqual({ no_show_risk: 1, stale_quote: 1, overdue_return: 1, open_balance: 1, overdue_installment: 0 });
     expect(await getRecoveryCounts(standard.tenantId)).toBeNull();
     const members = await membersWithHistory(getDatabase(), own.tenantId, [reception.userId, professional.userId]);
     expect([...members]).toEqual([reception.userId]);
@@ -368,7 +368,7 @@ integration('Radar de recuperação com PostgreSQL', () => {
       expect({ key, status: dismissed.status }).toEqual({ key, status: 201 });
       expect(await act(headers, key, 'dismissed')).toMatchObject({ status: 200, body: { id: dismissed.body.id } });
     }
-    expect((await radar(headers)).lists.map((list: any) => list.total)).toEqual([0, 0, 0, 0]);
+    expect((await radar(headers)).lists.map((list: any) => list.total)).toEqual([0, 0, 0, 0, 0]);
     expect(await actionsOf(own.tenantId)).toHaveLength(5);
 
     // O risco de falta é do dia; as outras três situações continuam e voltam depois de 30 dias.
@@ -397,7 +397,7 @@ integration('Radar de recuperação com PostgreSQL', () => {
       expect((await act(headers, key, 'recovered', value)).status).toBe(201);
     }
     body = await radar(headers);
-    expect(body.lists.map((list: any) => list.total)).toEqual([0, 0, 0, 0]);
+    expect(body.lists.map((list: any) => list.total)).toEqual([0, 0, 0, 0, 0]);
     expect(body.recovered).toEqual({ month, count: 4, valueCents: 31_000 });
 
     // Ocorrências novas: outra sessão, outro atendimento, outra movimentação e outro horário.
@@ -434,7 +434,7 @@ integration('Radar de recuperação com PostgreSQL', () => {
     await pay(own.tenantId, followupId, 40_000);
 
     const body = await radar(headers);
-    expect(body.lists.map((list: any) => list.total)).toEqual([0, 0, 0, 0]);
+    expect(body.lists.map((list: any) => list.total)).toEqual([0, 0, 0, 0, 0]);
     expect(body.recentContacts.total).toBe(4);
     // Do contato mais novo para o mais antigo, no formato dos itens das listas.
     expect(body.recentContacts.items).toEqual([
@@ -588,7 +588,7 @@ integration('Radar de recuperação com PostgreSQL', () => {
     expect(await undo(mine.own.headers(), theirAction.id)).toMatchObject({ status: 404, body: { code: 'RECOVERY_ACTION_NOT_FOUND' } });
     expect(await actionsOf(mine.own.tenantId)).toEqual([]);
     expect((await actionsOf(theirs.own.tenantId)).map((row) => row.undoneAt)).toEqual([null]);
-    expect((await radar(theirs.own.headers())).lists.map((list: any) => list.total)).toEqual([1, 1, 1, 1]);
+    expect((await radar(theirs.own.headers())).lists.map((list: any) => list.total)).toEqual([1, 1, 1, 1, 0]);
   });
 
   it('aceita e devolve o intervalo de retorno nas rotas de procedimento', async () => {

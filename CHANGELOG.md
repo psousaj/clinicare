@@ -4,7 +4,58 @@ Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A v
 
 Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
 
-## [2.0.0] - Não lançado
+## [2.1.0] - 2026-12-25
+
+### Adicionado
+- Arquivar e reativar paciente (todos os planos), só para o administrador: o que impede é mostrado em lista, o saldo em aberto pede confirmação, a ficha fica só para leitura e cada ação entra na auditoria da clínica. A lista de pacientes pode mostrar os arquivados.
+- Recepção e caixa do dia (todos os planos): fila de hoje com a chegada do paciente e o saldo de quem vai pagar, e o caixa do dia por forma de pagamento. A recepção vê no caixa só o que registrou; o administrador vê tudo, também por pessoa.
+- Cartão de débito como forma de pagamento, sempre em uma parcela. Todo pagamento novo guarda quem registrou e quem excluiu.
+- Evolução clínica (planos Standard e Pró): texto que não se edita, com retificação e anulação visíveis, e a lista de problemas, alergias, medicamentos e observações do paciente. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê nada. Sem o recurso, o que já foi escrito continua legível.
+- Anexos e exames do paciente (planos Standard e Pró): exame, documento, receita ou outro em PDF, JPEG, PNG ou WebP de até 20 MB, enviado direto ao storage e conferido pelo conteúdo, com download por link de 5 minutos e exclusão com motivo. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê. Sem o recurso, o que já foi guardado continua legível.
+- Política de privacidade e termos de uso em `packages/config`, e consentimento registrado nos formulários públicos, sem IP, incluído na exportação dos dados do paciente. Rota pública com a identificação da clínica para a política.
+- Bloqueios de horário e encaixes na agenda (todos os planos): bloqueio de um profissional ou da clínica toda, com repetição semanal opcional, e aviso ao agendar sobre bloqueio ou outro horário, com a opção de marcar como encaixe.
+- Relatório mensal gerencial (plano Pró): atendimentos, faltas, cancelados, pacientes novos, produção por profissional e por serviço, recebido e a posição de hoje do a receber e em atraso.
+- Orçamento online (plano Pró): combo, plano ou procedimentos com desconto, entrada e parcelas, enviado por link em que o paciente lê e aceita, vê o Pix da entrada e a equipe abre o acompanhamento com o preço negociado. Selo no quadro do CRM, valor no radar de orçamento parado, pendência no painel do dia, modelo de mensagem próprio e inclusão na exportação dos dados do paciente. Arquivar o paciente cancela os orçamentos não aceitos. Cancelar um orçamento que mudou de situação desde que foi aberto na tela é recusado. A primeira parcela não vence antes da validade, combo fora da vigência não é orçado, o aceite exige a versão vigente dos textos, e excluir o cartão é recusado com orçamento aceito e cancela os demais.
+- Apagar paciente (todos os planos), só para o administrador e só para o cadastro sem registro clínico ou financeiro, como o criado por engano: a tela recebe antes o que será removido, a confirmação é o nome completo e a auditoria guarda só o id e as contagens.
+- A receber com vencimento (planos Standard e Pró): parcelas com data por acompanhamento ou avulso, quitadas pelos pagamentos da mais antiga para a mais nova, lista de atrasados, a vencer e sem vencimento, “Parcela atrasada” no radar e pendência no painel do dia. Entra na exportação dos dados do paciente. Os saldos existentes ficam sem vencimento; sem o recurso, o que já foi combinado continua valendo e pode ser removido.
+- Encerramento de clínica pela CLI (`manage tenant close`, `export`, `deliver`, `closure` e `reopen`): bloqueia a clínica com carência de 60 dias, gera o pacote com os dados de todos os pacientes e da clínica, numa pasta que abre sem internet e com manifesto de SHA-256, e registra a confirmação de entrega. Veja o [runbook](docs/runbooks/encerramento-de-clinica.md).
+- Apagamento de clínica encerrada (`manage tenant erase`), só num terminal, digitando o nome dela e `APAGAR`: exige os 60 dias e a confirmação de entrega, apaga os arquivos e depois o banco numa transação só, mantém intactas as outras clínicas e as contas que são de mais de uma, e devolve um recibo sem dado de paciente. Repetir o comando retoma de onde parou.
+- Limpeza de arquivos sem referência no banco (`manage storage orphans`): lista e, com `--delete` e o nome do bucket digitado, apaga os que têm mais de 24 horas.
+- Listagem do storage (`manage storage list [--tenant <id>]`): cada arquivo com tipo, clínica, paciente ou usuário, data, tamanho e chave. Só leitura.
+
+- Tela Recepção: quem aguarda e há quanto tempo, quem falta chegar, receber na própria linha, com troco no dinheiro, e o caixa do dia.
+- Páginas de Privacidade e de Termos, com links no login, no cadastro, no convite e na landing. Aberta pelo link de uma clínica, a política mostra os dados do cadastro dela.
+- Alergias ativas em destaque na ficha, no atendimento e antes de registrar um atendimento.
+
+### Alterado
+- Ficha do paciente refeita, com topo fixo e abas: Resumo, Atendimentos, Prontuário, Anexos, Acompanhamentos, Orçamentos, Financeiro e Cadastro. Cada pessoa vê só as abas do seu acesso.
+- “Sair” passa para o menu que abre no perfil, no rodapé da barra lateral.
+- “Saldo em aberto”, no radar, passa a contar só a parte sem vencimento; o que tem data fica em “Parcela atrasada” ou ainda vai vencer.
+- Paciente arquivado sai da agenda, do radar, do CRM, do painel do dia, das assinaturas pendentes, dos inscritos em eventos e do “a receber”; o que foi recebido e produzido continua no relatório e no repasse. **Os pacientes que já estavam desativados seguem a mesma regra**, então o “a receber” diminui pelo saldo deles.
+- Paciente arquivado não aceita nenhuma escrita, inclusive pagamento e cobrança por Pix, e seus links de anamnese deixam de valer.
+- **A anamnese por link e a confirmação de presença exigem o consentimento** (`consent` e `consentVersion`): sem ele respondem 400, e nenhum rascunho é gravado. O formulário do site passa a mostrar o link para a Política de Privacidade. A anamnese por link ganhou limite por IP.
+- A anamnese por link salva o rascunho sozinha depois do consentimento, com a hora do último salvamento à vista, e manda o que falta ao sair da página. Sem conexão ou com muitas tentativas, tenta de novo; se o link deixou de valer, para e avisa. Nada fica guardado no aparelho.
+- As fontes do aplicativo passam a ser servidas pelo próprio sistema: nenhuma tela chama o Google, e a Política de Privacidade deixa de citá-lo.
+- Remarcar um agendamento limpa a chegada registrada, e marcar falta de quem chegou exige desfazer a chegada antes.
+- **Agendar ou remarcar sobre outro horário do mesmo profissional, ou sobre um bloqueio, passa a ser recusado** (409) até ser marcado como encaixe. Os sobrepostos que já existiam continuam abrindo e podendo ser concluídos.
+- **Combo fora da vigência não abre mais acompanhamento**, direto ou por evento (409), com a mesma regra de dia civil do orçamento; no evento, o dia do fim agora vale inteiro. Orçamento já enviado ou aceito continua abrindo. O novo acompanhamento e o orçamento deixam de oferecer esse combo e dizem as datas dele.
+- O pagamento feito ao confirmar um atendimento fica ligado ao agendamento, e a agenda devolve o que já entrou nos agendamentos em aberto.
+- Os arquivos novos no storage ficam em pastas por clínica, paciente ou usuário e por tipo, só com IDs na chave (ADR 0027; a migration 0064 ajusta os CHECKs). Os antigos continuam onde estão e valendo.
+- O painel e `reactivate-tenant` recusam desbloquear clínica com encerramento aberto.
+
+### Corrigido
+- O rascunho de um modelo de contrato só aceita arquivo enviado pela própria clínica, ou o que ele já tem.
+- A fila de limpeza de arquivos passa a ser processada pela própria API, a cada 15 minutos; antes, o que sobrava no storage ficava lá.
+- Gerar o documento de um contrato confere de novo, depois de copiar o PDF, se o paciente continua ativo, e nem ele nem o anexo gravam registro apontando para um arquivo que a limpeza já apagou.
+- A agenda mostra os agendamentos de qualquer semana; antes, além de uns 14 dias, ela parecia livre.
+- A Semana da agenda vai de segunda a sábado, abre o domingo quando há agendamento ou bloqueio pontual nele, ou quando é hoje, e estende as horas até caber o que está marcado; antes, o que caía no fim de semana ou fora das 7h às 21h ficava gravado e invisível. A visão Dia passa por todos os dias.
+- Repetir a confirmação de um atendimento depois de uma falha não lança outro pagamento.
+- Agendamento que passa da meia-noite, como das 23h à 0h, pode ser criado e editado digitando os horários, com aviso de que termina no dia seguinte; antes, era recusado.
+
+### Removido
+- `DELETE /api/patients/:id`, substituída pelo arquivamento. Qualquer papel a usava; arquivar é só do administrador.
+
+## [2.0.0] - 2026-12-25
 
 ### Adicionado
 - Versionamento do monorepo e este changelog.

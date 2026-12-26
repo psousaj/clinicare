@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { and, eq, isNull } from 'drizzle-orm';
 import { app } from './app';
-import { appliedAnamneses, anamneses, closeDatabase, comboItems, combos, followupItems, followupSnapshots, followups, getDatabase, patients, payments, procedures, tenants, migrateDatabase } from '@clinicare/db';
+import { appliedAnamneses, anamneses, appointmentItems, appointments, attendances, closeDatabase, comboItems, combos, followupItems, followupSnapshots, followups, getDatabase, patients, payments, procedures, tenants, migrateDatabase } from '@clinicare/db';
 
-import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
+import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 
 integration('PostgreSQL payments', () => {
   const tenantId = crypto.randomUUID();
@@ -21,7 +21,7 @@ integration('PostgreSQL payments', () => {
     otherClinic = await provisionIntegrationClinic(app, 'payments-other');
   });
   afterAll(async () => {
-    for (const table of [payments, appliedAnamneses, followupSnapshots, followupItems, comboItems, followups, combos, procedures, patients, anamneses]) await db().delete(table).where(eq((table as any).tenantId, tenantId));
+    for (const table of [payments, attendances, appointmentItems, appointments, appliedAnamneses, followupSnapshots, followupItems, comboItems, followups, combos, procedures, patients, anamneses]) await db().delete(table).where(eq((table as any).tenantId, tenantId));
     await cleanupIntegrationClinics([tenantId, otherClinic.tenantId]);
     await closeDatabase();
   });
@@ -86,5 +86,80 @@ integration('PostgreSQL payments', () => {
     const payment = await (await post('/api/payments', { followupId: usable.id, amountCents: 1000, method: 'pix' })).json() as { id: string };
     expect((await app.request(`/api/payments/${payment.id}`, { method: 'DELETE', headers: clinic.headers(), body: JSON.stringify({ reason: 'Estorno registrado' }) })).status).toBe(200);
     expect((await post('/api/payments', { followupId: usable.id, amountCents: 1000, method: 'pix', idempotencyKey: 'after-delete' })).status).toBe(201);
+  });
+
+  let slot = 0;
+  /** Acompanhamento de uma sessão já marcada na agenda (amanhã em diante, dentro da janela padrão do GET). */
+  async function scheduled(priceCents = 1000) {
+    const followup = await fixture(priceCents) as { id: string; patientId: string; items: Array<{ id: string }> };
+    const startsAt = new Date(Date.now() + 86_400_000 + (slot += 1) * 3_600_000);
+    const response = await post('/api/appointments', { patientId: followup.patientId, startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), items: [{ followupItemId: followup.items[0]!.id }], fitIn: true });
+    expect(response.status).toBe(201);
+    return { followup, appointmentId: (await response.json() as { id: string }).id };
+  }
+  const agenda = async (headers: Record<string, string> = clinic.headers()) => await (await app.request('/api/appointments', { headers })).json() as Array<Record<string, any>>;
+  const inAgenda = async (id: string, headers?: Record<string, string>) => (await agenda(headers)).find((row) => row.id === id)!;
+  const paymentsOf = (followupId: string) => db().select().from(payments).where(and(eq(payments.tenantId, tenantId), eq(payments.followupId, followupId)));
+
+  it('liga o pagamento ao agendamento e o devolve na agenda enquanto ele está aberto, sem os excluídos', async () => {
+    const { followup, appointmentId } = await scheduled();
+    const other = await scheduled();
+    expect((await inAgenda(appointmentId)).payments).toEqual([]);
+
+    const first = await post('/api/payments', { followupId: followup.id, amountCents: 400, method: 'pix', notes: 'Entrada', appointmentId });
+    expect(first.status).toBe(201);
+    const down = await first.json() as { id: string; appointmentId: string; receivedAt: string };
+    expect(down.appointmentId).toBe(appointmentId);
+    // Do Financeiro, sem agendamento: não é desta confirmação.
+    expect((await post('/api/payments', { followupId: followup.id, amountCents: 50, method: 'cash' })).status).toBe(201);
+    // Entrada parcial seguida de complemento é legítima: o segundo não é recusado, só aparece junto.
+    const second = await (await post('/api/payments', { followupId: followup.id, amountCents: 100, method: 'cash', appointmentId })).json() as { id: string; receivedAt: string };
+
+    expect((await inAgenda(appointmentId)).payments).toEqual([
+      { id: down.id, followupId: followup.id, amountCents: 400, method: 'pix', receivedAt: down.receivedAt },
+      { id: second.id, followupId: followup.id, amountCents: 100, method: 'cash', receivedAt: second.receivedAt },
+    ]);
+    expect((await inAgenda(other.appointmentId)).payments).toEqual([]);
+
+    expect((await app.request(`/api/payments/${down.id}`, { method: 'DELETE', headers: clinic.headers(), body: JSON.stringify({ reason: 'Lançado em dobro' }) })).status).toBe(200);
+    expect((await inAgenda(appointmentId)).payments.map((row: { id: string }) => row.id)).toEqual([second.id]);
+
+    // O vínculo é fato do lançamento, como o valor.
+    await expect(db().update(payments).set({ appointmentId: null }).where(eq(payments.id, second.id)).execute()).rejects.toThrow();
+
+    const professional = await addIntegrationMember(app, tenantId, 'professional');
+    expect(await inAgenda(appointmentId, professional.headers)).not.toHaveProperty('payments');
+
+    expect((await post(`/api/appointments/${appointmentId}/confirm`, {})).status).toBe(200);
+    expect(await inAgenda(appointmentId)).not.toHaveProperty('payments');
+  });
+
+  it('só liga a um agendamento que tenha o acompanhamento pago, e a chave não troca de agendamento', async () => {
+    const { followup, appointmentId } = await scheduled();
+    const other = await scheduled();
+    const body = { followupId: followup.id, amountCents: 100, method: 'pix' };
+    const mismatch = await post('/api/payments', { ...body, appointmentId: other.appointmentId });
+    expect(mismatch.status).toBe(400);
+    expect(await mismatch.json()).toMatchObject({ code: 'PAYMENT_APPOINTMENT_MISMATCH' });
+    expect((await post('/api/payments', { ...body, appointmentId: crypto.randomUUID() })).status).toBe(404);
+    expect((await post('/api/payments', { ...body, appointmentId: 'amanhã' })).status).toBe(400);
+
+    // De outra clínica: a mesma resposta do que não existe.
+    const foreignPatient = crypto.randomUUID(), foreign = crypto.randomUUID();
+    await db().insert(patients).values({ id: foreignPatient, tenantId: otherClinic.tenantId, fullName: 'De outra clínica' });
+    await db().insert(appointments).values({ id: foreign, tenantId: otherClinic.tenantId, patientId: foreignPatient, startsAt: new Date(), endsAt: new Date(Date.now() + 1_800_000) });
+    try {
+      expect((await post('/api/payments', { ...body, appointmentId: foreign })).status).toBe(404);
+    } finally {
+      await db().delete(appointments).where(eq(appointments.id, foreign));
+      await db().delete(patients).where(eq(patients.id, foreignPatient));
+    }
+    expect(await paymentsOf(followup.id)).toEqual([]);
+
+    const keyed = { ...body, idempotencyKey: `vinculo-${appointmentId}` };
+    const created = await (await post('/api/payments', { ...keyed, appointmentId })).json() as { id: string };
+    expect(await (await post('/api/payments', { ...keyed, appointmentId })).json()).toMatchObject({ id: created.id, appointmentId });
+    expect((await post('/api/payments', keyed)).status).toBe(409);
+    expect(await paymentsOf(followup.id)).toHaveLength(1);
   });
 });

@@ -18,6 +18,7 @@ const kinds: Record<MessageTemplateKind, { title: string; use: string }> = {
   charge: { title: 'Cobrança no Pix', use: 'Enviada ao cobrar no Pix, com o código copia e cola.' },
   return: { title: 'Retorno', use: 'Para chamar quem está na hora de voltar.' },
   recovery: { title: 'Recuperação', use: 'Para retomar o contato com quem parou de vir.' },
+  quote: { title: 'Orçamento', use: 'Enviada com o link do orçamento, para o paciente ver e aceitar.' },
 };
 const variables: Record<MessageVariable, string> = {
   paciente: 'Primeiro nome do paciente', clinica: 'Nome da clínica', data: 'Data do agendamento', hora: 'Hora do agendamento',
@@ -27,6 +28,8 @@ const variables: Record<MessageVariable, string> = {
 const samples: Record<Exclude<MessageVariable, 'clinica'>, string> = {
   paciente: 'Marina', data: 'segunda, 28 de dezembro', hora: '14:30', link: 'https://…/confirmar/exemplo', valor: 'R$ 350,00', pix: '00020126…exemplo…6304ABCD',
 };
+/** O link muda conforme a mensagem. */
+const quoteLink = { label: 'Link do orçamento', sample: 'https://…/orcamento/exemplo' };
 
 // Configurações > Mensagens. Sem o recurso no plano valem os textos padrão, só para leitura.
 export function MessageTemplatesPanel() {
@@ -91,7 +94,7 @@ function TemplateEditor({ template, clinicName, readOnly }: { template: MessageT
     setError(null);
     save.mutate(body, { onSuccess: () => edit(null), onError: (cause) => { setError(cause.message); textarea.current?.focus(); } });
   }
-  const preview = fillMessageTemplate(body, { ...samples, clinica: clinicName });
+  const preview = fillMessageTemplate(body, { ...samples, ...(kind === 'quote' && { link: quoteLink.sample }), clinica: clinicName });
   const over = body.length > MESSAGE_TEMPLATE_MAX_LENGTH;
   const busy = save.isPending || reset.isPending;
 
@@ -116,7 +119,7 @@ function TemplateEditor({ template, clinicName, readOnly }: { template: MessageT
             <div role="group" aria-label={`Inserir em ${title}`} className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-muted-foreground">Inserir:</span>
               {MESSAGE_TEMPLATE_VARIABLES[kind].map((variable) => (
-                <Button key={variable} type="button" variant="outline" size="sm" disabled={busy} title={`{${variable}}`} onClick={() => insert(variable)}>{variables[variable]}{required.includes(variable) ? ' (obrigatório)' : ''}</Button>
+                <Button key={variable} type="button" variant="outline" size="sm" disabled={busy} title={`{${variable}}`} onClick={() => insert(variable)}>{kind === 'quote' && variable === 'link' ? quoteLink.label : variables[variable]}{required.includes(variable) ? ' (obrigatório)' : ''}</Button>
               ))}
             </div>
           )}

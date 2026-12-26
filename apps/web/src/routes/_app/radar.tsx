@@ -32,7 +32,7 @@ function RadarPage() {
 }
 
 const FIRST_ITEMS = 20;
-const views: RadarView[] = [...RECOVERY_TYPES, RECENT_CONTACTS];
+const allViews: RadarView[] = [...RECOVERY_TYPES, RECENT_CONTACTS];
 type Done = { id: string; text: string };
 const doneKey = ['recovery-done'];
 
@@ -56,8 +56,10 @@ function Radar() {
   const [recovering, setRecovering] = useState<RecoveryItem | null>(null);
   // Sem lista no endereço, abre na primeira que tem alguém, e fica nela: esvaziar a lista não pode trocar a tela.
   const [start, setStart] = useState<RadarView | null>(null);
+  // Uma lista que a API não mandou não aparece: não é o mesmo que indisponível no plano.
+  const views = allViews.filter((view) => view === RECENT_CONTACTS || !radar.data || radar.data.lists.some(({ type }) => type === view));
   if (radar.data && !start) setStart(views.find((view) => viewOf(radar.data, view).total > 0) ?? views[0]!);
-  const view = lista ?? start ?? views[0]!;
+  const view = (lista && views.includes(lista) ? lista : start) ?? views[0]!;
   const title = useRef<HTMLHeadingElement>(null);
   const busy = act.isPending || undo.isPending;
   const { data } = radar;
@@ -148,7 +150,8 @@ function Radar() {
 
 const emptyTexts: Record<Exclude<RadarView, 'overdue_return'>, string> = {
   no_show_risk: 'Ninguém a lembrar: não há horário sem confirmação no próximo dia de agenda.',
-  open_balance: 'Ninguém devendo: todas as sessões feitas estão pagas.',
+  overdue_installment: 'Ninguém com parcela atrasada.',
+  open_balance: 'Nenhum saldo sem data: o que as sessões feitas deixaram a receber já foi pago ou tem vencimento combinado.',
   stale_quote: 'Nenhum orçamento parado. As conversas estão andando.',
   chamados: 'Ninguém aqui por enquanto. Quem você chamar e depois marcar horário, pagar ou confirmar aparece nesta lista para você dizer o que deu certo.',
 };

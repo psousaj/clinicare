@@ -53,10 +53,42 @@
 .appt strong { display: flex; align-items: center; gap: 3px; font: 700 12px 'DM Sans', sans-serif; }
 .appt b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .appt svg { flex: none; width: 13px; height: 13px; }
-@media (max-width: 560px) { .appt { padding-inline: 4px 2px; } }
 .appt span { font-size: 11px; opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.appt .appt-tag { width: fit-content; max-width: 100%; padding: 0 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 10.5px; font-weight: 700; opacity: 1; }
 .appt-neutral { --appt-accent: #26785f; --appt-bg: #e8f2ed; --appt-ink: #194d40; }
 .appt-success { --appt-accent: #1e674f; --appt-bg: #cfe7dc; --appt-ink: #124132; }
 .appt-warning { --appt-accent: #c68a16; --appt-bg: #fbf1d9; --appt-ink: #7a5610; }
 .appt-danger { --appt-accent: #c0392b; --appt-bg: #f8e4e1; --appt-ink: #8a2a1f; }
 .appt-danger strong { text-decoration: line-through; text-decoration-thickness: 1px; }
+
+/* Bloqueio: listras e cadeado, atrás dos agendamentos. A faixa livre à direita deixa o bloqueio à vista sob um encaixe. */
+.calendar-wrap .fc .fc-bg-event { background: none; opacity: 1; }
+.calendar-wrap[data-blocks] .fc .fc-timegrid-col-events { margin-right: 9%; }
+.agenda-block { container-type: inline-size; position: absolute; inset-block: 0; overflow: hidden; border: 1px solid #b9c2bb; border-radius: 6px; background: repeating-linear-gradient(135deg, #dfe4de 0 5px, #f1f4f0 5px 11px); }
+.agenda-block button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 24px; padding: 3px 6px; border: 0; background: #f1f4f0; color: #3d4a43; font: 600 11px/1.3 'DM Sans', sans-serif; text-align: left; }
+.agenda-block button:hover { background: #e3e9e3; }
+.agenda-block button:focus-visible { outline: 2px solid #26785f; outline-offset: -2px; }
+.agenda-block svg { flex: none; width: 12px; height: 12px; }
+.agenda-block span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Com o foco do teclado no nome, o bloqueio vem para a frente do agendamento que o cobre. */
+.calendar-wrap .fc .fc-timegrid-col-bg:has(:focus-visible) { z-index: 4; }
+@media (max-width: 560px) {
+  .calendar-wrap .fc .fc-timegrid-slot-label-cushion { padding: 0 4px; }
+  .calendar-wrap .fc .fc-col-header-cell-cushion { padding-inline: 1px; letter-spacing: 0; }
+  /* Em seis ou sete colunas não cabe um nome por linha: ele quebra em duas, em vez de sobrarem duas letras. */
+  .appt { padding: 3px 1px 3px 3px; border-left-width: 2px; }
+  .appt strong { align-items: flex-start; gap: 1px; font-size: 10.5px; line-height: 1.15; }
+  .appt b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
+  .appt svg { width: 11px; height: 11px; }
+  .appt span { font-size: 10px; }
+  .agenda-block button { gap: 2px; padding-inline: 3px 2px; }
+  .appt .appt-tag { padding: 0 2px; font-size: 9.5px; }
+}
+/* Estreito demais para uma palavra: fica o cadeado, e a lista embaixo diz o nome. */
+@container (max-width: 44px) { .agenda-block span { display: none; } .agenda-block button { justify-content: center; } }
+
+.calendar-wrap { position: relative; }
+.calendar-wrap[data-incomplete] .fc-timegrid-body { opacity: 0.45; }
+.calendar-loading { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.calendar-loading p { position: sticky; top: 40vh; width: fit-content; margin: 220px auto 0; }
+.calendar-loading span { display: block; padding: 10px 16px; border: 1px solid #e3eae4; border-radius: 10px; background: #fff; color: #25312d; font-size: 14px; font-weight: 600; box-shadow: 0 4px 16px rgb(37 49 45 / 0.12); }

@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import { ownsObjectKey } from './storage';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from './app';
 import {
@@ -13,7 +14,9 @@ import {
   assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration,
   integrationHeaders, provisionIntegrationClinic
 } from './integration-support';
-import { uploadObjectBytes } from './storage';
+import { headObject, uploadObjectBytes } from './storage';
+import * as storageModule from './storage';
+import * as patientsModule from './patients';
 import { materializeAppliedDocumentResult, getAppliedDocument, deleteAppliedDocument } from './clinical';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -211,6 +214,67 @@ integration('Issue #22: Materializar Documento PDF do contrato aplicado', () => 
     // Acesso por outro tenant deve retornar null
     const otherRead = await getAppliedDocument(otherTenantId, doc.id);
     expect(otherRead).toBeNull();
+  });
+
+  /** Materializa um contrato novo e roda `between` depois da cópia, antes da segunda transação. */
+  async function materializeWith(between: (contract: { patientId: string; destinationKey: string }) => Promise<void>) {
+    const db = getDatabase();
+    const id = crypto.randomUUID();
+    const phone = encryptValue('11987654321', buildPatientAad(tenantId, id, 'phone', 1));
+    await db.insert(patients).values({ id, tenantId, fullName: `Paciente ${id.slice(0, 8)}`, phoneCiphertext: phone.ciphertext, phoneNonce: phone.nonce, phoneKeyVersion: 1 });
+    const followup = await (await request('/api/followups', json({ patientId: id, offerType: 'plan', offerId: planId }))).json() as any;
+    const followupContractId = followup.contracts[0].id as string;
+    const copy = storageModule.copyVerifiedPdfObject;
+    let destinationKey = '';
+    const spy = spyOn(storageModule, 'copyVerifiedPdfObject').mockImplementationOnce(async (...args) => {
+      destinationKey = args[1];
+      expect(ownsObjectKey({ tenantId, patientId: id, kind: 'contratos' }, destinationKey)).toBe(true);
+      await copy(...args);
+      await between({ patientId: id, destinationKey });
+    });
+    let failure: any;
+    try {
+      await materializeAppliedDocumentResult(tenantId, followupContractId).catch((error) => { failure = error; });
+    } finally {
+      spy.mockRestore();
+    }
+    const documents = await db.select().from(appliedDocuments).where(eq(appliedDocuments.followupContractId, followupContractId));
+    const jobs = (await db.select().from(documentCleanupJobs).where(eq(documentCleanupJobs.tenantId, tenantId))).filter((job) => (job.objectKeys as string[]).includes(destinationKey));
+    const exists = await headObject(destinationKey).then(() => true, () => false);
+    return { failure, documents, jobs, exists };
+  }
+
+  it('paciente arquivado durante a cópia: não cria o documento e a cópia vai embora pela fila', async () => {
+    const result = await materializeWith(async ({ patientId: id }) => {
+      await getDatabase().update(patients).set({ deletedAt: new Date() }).where(eq(patients.id, id));
+    });
+    expect(result.failure).toMatchObject({ status: 409, code: 'PATIENT_ARCHIVED' });
+    expect(result.documents).toEqual([]);
+    expect(result.jobs).toMatchObject([{ status: 'completed' }]);
+    expect(result.exists).toBe(false);
+  });
+
+  it('reserva perdida enquanto espera o paciente: não cria documento apontando para objeto que vai ser apagado', async () => {
+    const lock = patientsModule.requireActiveContractOwner;
+    let calls = 0, destinationKey = '';
+    const owner = spyOn(patientsModule, 'requireActiveContractOwner').mockImplementation(async (...args) => {
+      // A segunda chamada é a da segunda transação, depois de o último sinal de vida da reserva já ter passado.
+      if (++calls === 2) {
+        await getDatabase().update(documentCleanupJobs).set({ status: 'pending', reservationExpiresAt: null })
+          .where(and(eq(documentCleanupJobs.tenantId, tenantId), sql`${documentCleanupJobs.objectKeys} ? ${destinationKey}`));
+      }
+      return lock(...args);
+    });
+    let result;
+    try {
+      result = await materializeWith(async (copied) => { destinationKey = copied.destinationKey; });
+    } finally {
+      owner.mockRestore();
+    }
+    expect(calls).toBe(2);
+    expect(result.failure).toBeDefined();
+    expect(result.documents).toEqual([]);
+    expect(result.exists).toBe(false);
   });
 
   it('rejeita materialização se a versão do contrato não possuir PDF renderizado válido', async () => {

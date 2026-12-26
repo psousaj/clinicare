@@ -5,7 +5,7 @@ export function QueryError({ query }: { query: UseQueryResult<unknown, Error> })
   return (
     <p className="section-note block" role="alert">
       {query.error.message}{' '}
-      <button className="text-button inline-flex" onClick={() => query.refetch()}>Tentar novamente</button>
+      <button type="button" className="text-button inline-flex" onClick={() => query.refetch()}>Tentar novamente</button>
     </p>
   );
 }

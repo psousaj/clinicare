@@ -207,6 +207,25 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
+/* Só o aceito pede ação: é o único com fundo cheio. */
+.crm-card .crm-card-quote {
+  justify-self: start;
+  margin-block: 2px;
+  color: #40524a;
+  font-size: 12px;
+  font-weight: 600;
+}
+.crm-card .crm-card-quote[data-state='accepted'] {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #194d40;
+  color: #fff;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.crm-card .crm-card-quote[data-state='expired'] {
+  color: #8a5a00;
+}
 .crm-card-foot {
   display: flex;
   flex-wrap: wrap;

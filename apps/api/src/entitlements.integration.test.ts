@@ -12,9 +12,10 @@ const STANDARD_0037 = [...FREE_0037, 'dashboard.document_tasks', 'patient.sessio
 const PRO_0037 = [...STANDARD_0037, 'events', 'patient.relationship_indicators', 'signatures.govbr'];
 // Planos depois das migrations posteriores: 0043 (editor de contratos), 0044 (equipe), 0047 (Pix) e 0048 (confirmação), em Standard e Pró;
 // 0049 (financeiro completo), 0050 (CRM), 0051 (radar), 0052 (site) e 0053 (mapa de aplicações), só no Pró.
-const ADDED = ['contracts.editor', 'team.members', 'finance.pix_charge', 'appointments.patient_confirmation'];
+// 0054 (2.1): vencimentos, anexos e evolução em Standard e Pró; orçamento só no Pró.
+const ADDED = ['contracts.editor', 'team.members', 'finance.pix_charge', 'appointments.patient_confirmation', 'finance.installments', 'patient.attachments', 'patient.clinical_notes'];
 const STANDARD_CURRENT = [...STANDARD_0037, ...ADDED];
-const PRO_CURRENT = [...PRO_0037, ...ADDED, 'finance.reports', 'crm.pipeline', 'crm.recovery', 'clinic.website', 'clinical.application_map'];
+const PRO_CURRENT = [...PRO_0037, ...ADDED, 'finance.reports', 'crm.pipeline', 'crm.recovery', 'clinic.website', 'clinical.application_map', 'sales.quotes'];
 
 integration('Entitlements by feature with PostgreSQL', () => {
   let free: IntegrationClinic;

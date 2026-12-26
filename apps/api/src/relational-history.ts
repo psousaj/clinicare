@@ -91,6 +91,7 @@ export async function getRelationalHistory(tenantId: string, patientId: string, 
   const now = new Date();
   const answers = (row: any) => row.answersCiphertext ? JSON.parse(decryptValue({ ciphertext: row.answersCiphertext, nonce: row.answersNonce, keyVersion: row.answersKeyVersion }, buildProtectedAad(tenantId, 'applied_anamneses', row.id, 'answers'))) : undefined;
 const anamnesisDetails = (row: any) => ({ id: row.id, _id: row.id, patientId: row.patientId, followupId: row.followupId, procedureId: row.procedureId, anamnesisId: row.anamnesisId, version: row.version, title: row.titleSnapshot, titleSnapshot: row.titleSnapshot, schemaSnapshot: row.schemaSnapshot, required: row.required, submittedAt: row.submittedAt, validUntil: row.validUntil, createdAt: row.createdAt, answers: answers(row) });
+  const paymentMethodNames: Record<string, string> = { cash: 'dinheiro', pix: 'Pix', credit_card: 'cartão de crédito', debit_card: 'cartão de débito' };
   const events: any[] = [
     ...followupRows.filter((row) => !charges.has(row.id)).map((row) => ({ type: 'followup', at: row.createdAt, title: `Acompanhamento: ${row.offerNameSnapshot}`, details: { ...idShape(row), offerName: row.offerNameSnapshot, items: itemRows.filter((item) => item.followupId === row.id).map(idShape) } })),
     ...appointmentRows.map((row) => ({ type: 'appointment', at: row.startsAt, title: `Agendamento · ${({ planned: 'agendado', confirmed: 'confirmado', rescheduled: 'remarcado', cancelled: 'cancelado', no_show: 'faltou' } as Record<string, string>)[row.status] ?? row.status}`, details: { ...appointmentDetails(row), professionalName: names.get(row.professionalUserId!) ?? null, patientConfirmedAt: confirmed.get(row.id) ?? null } })),
@@ -98,7 +99,7 @@ const anamnesisDetails = (row: any) => ({ id: row.id, _id: row.id, patientId: ro
       const label = row.status === 'cancelled' ? 'cancelado' : 'realizado';
       return { type: 'attendance', at: row.performedAt, title: `${row.procedureName} ${label}`, details: attendanceDetails(row) };
     }),
-    ...paymentRows.map((row) => ({ type: 'payment', at: row.receivedAt, title: `Pagamento ${row.method}`, details: readPayment(row) })),
+    ...paymentRows.map((row) => ({ type: 'payment', at: row.receivedAt, title: `Pagamento: ${paymentMethodNames[row.method] ?? row.method}`, details: readPayment(row) })),
     ...anamnesisRows.map((row) => {
       const answered = row.submittedAt !== null;
       const expired = row.validUntil !== null && row.validUntil < now;

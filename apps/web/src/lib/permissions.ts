@@ -8,7 +8,7 @@ export type ClinicRole = (typeof CLINIC_ROLES)[number];
 
 export type Permission =
   | 'patients.read' | 'patients.write' | 'clinical' | 'documents' | 'catalog.read' | 'catalog.write'
-  | 'schedule' | 'payments' | 'finance' | 'crm' | 'patients.export' | 'clinic.manage';
+  | 'schedule' | 'payments' | 'finance' | 'crm' | 'patients.export' | 'patients.remove' | 'clinic.manage';
 
 /**
  * O que uma tela exige: uma permissão, `member` (qualquer pessoa da equipe) ou `professional.self` (perfil profissional e
@@ -20,6 +20,8 @@ declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
     /** Exigência para abrir a rota; conferida no layout autenticado, antes de a tela montar e consultar a API. */
     access?: AccessRequirement;
+    /** A tela traz o próprio título: o layout não repete o da seção. */
+    ownHeader?: boolean;
   }
 }
 

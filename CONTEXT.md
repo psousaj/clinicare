@@ -148,12 +148,16 @@ _Avoid_: histórico do paciente
 Retirada de um procedimento, combo, plano, evento, formulário ou documento modelo da disponibilidade para novas aplicações, preservando o próprio registro e tudo que já foi aplicado a pacientes. No MVP, exclusões solicitadas pelo sistema têm esse significado, e não o apagamento do histórico. A desativação não invalida nem cancela acompanhamentos ociosos já iniciados com snapshots próprios.
 _Avoid_: cancelamento de acompanhamento, exclusão de histórico
 
-**Paciente desativado**:
-Paciente que deixa de aparecer nas operações correntes sem ter seu histórico clínico, comercial, financeiro ou de agenda apagado. Só pode ser desativado quando não possui acompanhamento não encerrado, contrato pendente de assinatura ou agendamento pendente. Seus dados de identificação e histórico são preservados, mas e-mail, telefone e CPF podem ser reutilizados por um novo cadastro ativo no mesmo tenant. O histórico do paciente desativado não deve aparecer como paciente operacional sem uma busca histórica explícita. A desativação não apaga dados dependentes nem os transfere para um novo cadastro; reativar o paciente antigo é uma ação explícita.
-_Avoid_: paciente excluído, anonimização automática
+**Paciente arquivado**:
+Paciente que o administrador tira das operações correntes sem apagar nada do seu histórico (antes chamado de desativado). Só pode ser arquivado sem acompanhamento aberto, contrato pendente de assinatura, agendamento sem baixa ou pendência; com saldo em aberto, só com confirmação. Sai de listas, busca, agenda, radar, CRM, painel e "a receber"; o que foi recebido e produzido continua no relatório, no repasse, nos recibos, no histórico e na exportação. A ficha fica só para leitura, sem receber pagamento, e os links de anamnese não respondidos são revogados. E-mail, telefone e CPF podem ser usados por um novo cadastro ativo da mesma clínica; reativar é uma ação explícita, recusada enquanto outro cadastro ativo usar o mesmo contato (ADR 0025).
+_Avoid_: paciente excluído, apagado, anonimização automática
 
 **Retenção histórica**:
-No MVP, não há exclusão ou anonimização automática de dados clínicos, financeiros, contratuais, de atendimentos ou respostas. Uma futura eliminação deve ser uma operação explícita, auditada e compatível com as obrigações legais e de continuidade do cuidado.
+Dado clínico, financeiro, contratual, de atendimento ou resposta não é excluído nem anonimizado, e não há descarte automático por prazo. Quem tem esses registros só pode ser arquivado. Apagar de verdade é uma operação explícita e auditada, só para o cadastro sem registro clínico ou financeiro, como o criado por engano (ADR 0025). Vale enquanto a clínica usa o serviço: no encerramento, ela recebe uma cópia antes de qualquer apagamento (ADR 0027).
+
+**Paciente apagado**:
+Cadastro removido de verdade pelo administrador, com confirmação pelo nome completo, junto com o que só existia por causa dele: agendamentos, anamneses não respondidas, consentimentos, oportunidades ligadas, orçamentos não aceitos e pendências. Só cabe a quem não tem atendimento, acompanhamento, pagamento, anamnese respondida, evolução, problema, anexo ou orçamento aceito. Fica na auditoria o id e as contagens, sem o nome; só o backup recupera.
+_Avoid_: arquivamento, anonimização, exclusão lógica
 
 **Plano**:
 Oferta de catálogo, distinta do combo, que agrupa procedimentos avulsos, combos e contratos. Um combo entra no plano por referência e mantém as quantidades de sessões da própria configuração; o plano não as altera. No MVP, é a única oferta, junto com o evento, que possui contratos para assinatura. Cada procedimento avulso incluído tem sua própria quantidade de sessões, que respeita o mínimo do procedimento. O mesmo procedimento pode aparecer avulso e dentro de um combo do plano, como itens separados; o mesmo procedimento avulso ou o mesmo combo não se repete. O preço do plano é informado pelo profissional e a tela sugere a soma dos itens (preço do procedimento × sessões, mais o preço de cada combo, promocional quando houver), editável a qualquer momento. O plano também pode ter duração e validade próprias. Alterações relevantes criam uma nova versão imutável; desativar o plano impede novas aplicações, mas preserva suas versões. Plano vencido apenas exibe o selo "Vencido" e não bloqueia nada.
@@ -174,6 +178,14 @@ _Avoid_: prontuário, ficha do atendimento, estoque
 **Ponto de aplicação**:
 Um lugar do mapa: a vista, a posição relativa ao desenho, o produto, a quantidade em decimal exato, a unidade (U, ml, mg ou ampola) e, se houver, lote e observação. O lado é sempre o do paciente.
 _Avoid_: marcação, pino, dose (quando significar o ponto inteiro)
+
+**Evolução**:
+Texto livre do profissional sobre o paciente, com data e, se houver, o atendimento. Não é editada: **retificar** cria outra que aponta para a anterior, que continua visível e marcada, e **anular** exige motivo; só o autor ou o administrador faz isso. Junto dela ficam os **problemas** do paciente: problema, alergia, medicamento e observação, criados e resolvidos sem edição. É dado clínico: a recepção não vê, nem as alergias. Gravar depende do plano; o que já foi registrado continua legível e exportável (ADR 0022).
+_Avoid_: anotação (quando significar a observação do cadastro), observação do atendimento, prontuário (quando significar só a evolução)
+
+**Anexo**:
+Arquivo do paciente (exame, documento, receita ou outro), em PDF, JPEG, PNG ou WebP de até 20 MB, com título, data do documento e, se houver, o atendimento. O conteúdo é conferido no envio: o que não for o tipo declarado é recusado e apagado. Não é editado: **excluir** exige motivo, mantém o registro e apaga o arquivo. É dado clínico: a recepção não vê. Enviar e excluir dependem do plano; o que já foi guardado continua legível, baixável e exportável.
+_Avoid_: foto da sessão (quando significar o arquivo do paciente), documento aplicado (quando significar um arquivo enviado)
 
 **Sessão**:
 Tempo em que o paciente está com o profissional, correspondente a um agendamento; nela podem ser realizados vários atendimentos (procedimentos) até o limite de minutos do horário.
@@ -283,8 +295,16 @@ Visão da agenda organizada por semana, permitindo ao profissional selecionar di
 _Avoid_: agenda mensal (como visão principal do MVP)
 
 **Conflito de horário**:
-Dois agendamentos podem se sobrepor na agenda do MVP; o sistema não bloqueia nem impede a criação de horários sobrepostos.
-_Avoid_: disponibilidade de sala (controle futuro separado)
+Sobreposição com um bloqueio da clínica ou do profissional, ou com outro agendamento em aberto do mesmo profissional (os sem profissional, entre si). Terminar às 10h e começar às 10h não é conflito. O sistema avisa e só grava se a pessoa marcar como encaixe (ADR 0020).
+_Avoid_: disponibilidade de sala (controle futuro separado), sobreposição proibida
+
+**Encaixe**:
+Agendamento gravado sobre um conflito de horário, por decisão de quem agendou, e mostrado com essa marca. Remarcado para um horário livre, deixa de ser encaixe.
+_Avoid_: overbooking, lista de espera
+
+**Bloqueio de horário**:
+Tempo da agenda reservado sem paciente (almoço, curso, feriado), com título, de um profissional ou da clínica toda, em um intervalo de dias, podendo repetir por dia da semana. Criá-lo sobre agendamentos não muda nenhum deles.
+_Avoid_: horário de funcionamento, folga (como nome do conceito), agendamento interno
 
 **Disponibilidade de sala**:
 Controle de salas, recursos e conflitos de espaço para agendamentos. Fica fora do MVP e pode ser considerado futuramente.
@@ -319,7 +339,7 @@ Procedimento avulso ou combo incluído em um plano. O procedimento avulso tem qu
 _Avoid_: componente, produto do plano
 
 **Combo promocional**:
-Combo comercial disponível durante um período de validade e com preço promocional diferente dos preços individuais ou do combo padrão. A validade controla até quando o combo pode ser aplicado; depois de aplicado, o paciente pode concluir as sessões mesmo após o fim da validade.
+Combo comercial disponível durante um período de validade e com preço promocional diferente dos preços individuais ou do combo padrão. A validade vale por dia civil da clínica, com o dia do fim inteiro, e controla quando o combo pode ser aplicado: fora dela não é orçado, enviado nem contratado, nem dentro de um evento. Depois de aplicado, o paciente pode concluir as sessões mesmo após o fim da validade, e o orçamento já enviado segue valendo com o que foi congelado.
 _Avoid_: campanha (quando o conjunto de procedimentos e seu preço forem o foco)
 
 **Evento**:
@@ -346,14 +366,6 @@ _Avoid_: valor atual, preço da sessão
 Quantia informada pelo profissional como recebida para um acompanhamento. Pode ser registrada em pagamentos separados e compõe o saldo do acompanhamento.
 _Avoid_: preço contratado, cobrança
 
-**Forma de pagamento**:
-Modalidade usada para quitar um acompanhamento, incluindo cartão de crédito à vista ou cartão de crédito parcelado no MVP.
-_Avoid_: método financeiro
-
-**Pagamento parcelado**:
-Pagamento de um acompanhamento no cartão de crédito com quantidade de parcelas definida no momento da cobrança e confirmada pelo gateway.
-_Avoid_: sessão parcelada, plano parcelado
-
 **Condições de contratação**:
 Conjunto comercial registrado para um paciente, incluindo preço total contratado, valor pago, forma de pagamento, quantidade de parcelas, procedimentos contratados, quantidades de sessões e documentos relacionados. As condições da contratação são independentes da execução posterior dos procedimentos.
 _Avoid_: tratamento, condições da sessão
@@ -370,8 +382,24 @@ _Avoid_: retry que duplica pagamento
 Registro de pagamento cujo conteúdo confirmado não é editado. O lançamento pode ser apagado pela operação permitida do sistema, seguindo a política de soft delete e preservando o registro original e o motivo da exclusão para auditoria; lançamentos apagados deixam de compor o saldo operacional. Estorno ou ajuste explícito continua sendo a alternativa quando for necessário corrigir o efeito financeiro sem remover o lançamento da operação.
 
 **Forma de pagamento**:
-Modalidade registrada para um pagamento, incluindo cartão de crédito à vista ou parcelado. O registro não implica processamento ou confirmação por integração externa.
+Modalidade registrada para um pagamento: dinheiro, Pix, cartão de crédito (à vista ou parcelado) ou cartão de débito (sempre em uma parcela). O registro não implica processamento ou confirmação por integração externa.
 _Avoid_: método financeiro
+
+**Chegada**:
+Registro de que o paciente de um agendamento de hoje já está na clínica, com horário e autor. Não é status: o atendimento realizado continua sendo o agendamento confirmado. Remarcar limpa a chegada, e não se marca falta de quem chegou.
+_Avoid_: check-in, confirmação de presença (que é o paciente avisando antes que vai)
+
+**Caixa do dia**:
+Soma do que foi recebido em um dia civil da clínica, por forma de pagamento, sem os excluídos. Quem só recebe pagamentos vê o que registrou; o financeiro vê o de todos, por pessoa. Não tem abertura, fechamento nem sangria (ADR 0019).
+_Avoid_: fechamento de caixa
+
+**Pagamento da confirmação**:
+Pagamento registrado ao confirmar um atendimento, ligado ao agendamento para se saber o que já entrou enquanto ele está em aberto. Conta no saldo, no caixa e no recibo como qualquer outro; o vínculo não muda depois de gravado, e o excluído deixa de contar (ADR 0026).
+_Avoid_: sinal, pré-pagamento
+
+**Parcela**:
+Valor com data de vencimento no cronograma combinado para um acompanhamento ou atendimento avulso. Só o cronograma é gravado: os pagamentos quitam da mais antiga para a mais nova, e a situação (quitada, atrasada, a vencer) é calculada na leitura. O saldo que o cronograma não cobre fica sem vencimento (ADR 0021).
+_Avoid_: boleto, cobrança, parcela do cartão (que é o pagamento parcelado)
 
 **Pagamento parcelado**:
 Pagamento em cartão de crédito cuja quantidade de parcelas é informada pelo profissional ao registrar o valor recebido. O sistema não processa o cartão nem acompanha parcelas junto à operadora no MVP.
@@ -401,6 +429,18 @@ _Avoid_: comissão de venda, salário
 Quanto cabe a um profissional num mês pelo que o paciente pagou das sessões que ele realizou: recebe conforme o paciente paga. Metade do combo paga libera metade do valor das sessões já feitas, inclusive de meses anteriores; o percentual é o do dia do atendimento. É um número gerencial, refeito a cada consulta; não é um pagamento e não fecha o mês (ADR 0013).
 _Avoid_: folha de pagamento, acerto, comissão paga
 
+**Relatório gerencial**:
+Retrato de um mês civil da clínica: atendimentos, faltas, cancelados, pacientes novos, produção por profissional e por serviço, recebido e, como posição de hoje, a receber e em atraso. Paciente arquivado continua contando no que aconteceu, mas o saldo dele sai do a receber; apagar um cadastro tira dos meses passados as faltas e os cancelamentos dele.
+_Avoid_: relatório financeiro (o de recebido e despesas), dashboard
+
+**Produção**:
+Valor das sessões realizadas no mês, o mesmo que serve de base ao repasse, pago ou não. Atendimento sem profissional e atendimento sem valor registrado aparecem à parte.
+_Avoid_: faturamento, recebido, receita
+
+**Paciente novo**:
+Quem teve no mês o primeiro atendimento realizado. Cadastro sem visita não conta.
+_Avoid_: paciente cadastrado, lead
+
 **Recibo**:
 Documento de um pagamento registrado, para imprimir: dados da clínica e do paciente, oferta, valor em número e por extenso, forma, parcelas, data e um número curto do pagamento. Não é nota fiscal; pagamento excluído não tem recibo.
 _Avoid_: nota fiscal, comprovante do Pix, fatura
@@ -428,6 +468,18 @@ _Avoid_: venda
 Cópia dos dados de um paciente, gerada pelo administrador para atender o direito de acesso da LGPD: um ZIP com os dados, um resumo legível e os arquivos. Não leva segredos do sistema nem dados de terceiros (de quem atendeu, só o nome), marca o que foi cancelado ou excluído, avisa o que não pôde ser lido e fica na auditoria da clínica.
 _Avoid_: backup, relatório do paciente, exportação da clínica
 
+**Encerramento de clínica**:
+Saída de uma clínica do serviço, registrada pela operação da plataforma a partir do pedido dela. A clínica fica bloqueada (acesso, site e links) e pode ser reaberta; há uma carência de 60 dias, e nada é apagado sem que ela confirme o recebimento da cópia dos dados, salvo quando não há paciente nem oportunidade no funil. O registro do encerramento sobrevive à clínica e não tem dado de paciente (ADR 0027).
+_Avoid_: bloqueio (que é reversível e não tem carência), cancelamento de plano, exclusão de conta
+
+**Apagamento de clínica**:
+Último passo do encerramento, sem volta: apaga os arquivos e as linhas da clínica e as contas que só existiam para ela. Só a operação da plataforma faz, num terminal, depois da carência e da confirmação de recebimento. Sobram o registro do encerramento, sem dado de paciente, e o endereço que o site dela publicou, reservado e sem dono.
+_Avoid_: exclusão de conta, desativação
+
+**Exportação da clínica**:
+Pacote entregue à clínica que encerra: uma pasta que abre sem internet, com a pasta de cada paciente, igual à exportação do paciente, o que é só da clínica (catálogo, equipe, financeiro, site, funil sem paciente, assinatura) e um manifesto com o SHA-256 de cada arquivo. Não leva segredos do sistema. Sai sem cifra: quem opera cifra antes de entregar.
+_Avoid_: backup, exportação do paciente, exportação contábil
+
 ## Funil comercial
 
 **Oportunidade**:
@@ -439,11 +491,15 @@ Coluna do quadro em que a oportunidade está, de uma lista fixa: novo, em contat
 _Avoid_: status, fase, coluna (no domínio)
 
 **Conversão**:
-Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo de mesmo nome que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um ou o nome é outro e só cria cadastro quando não há nenhum. Paciente desativado não é vinculado. Não muda a etapa.
+Ligação da oportunidade a um cadastro de paciente. Reaproveita o paciente ativo de mesmo nome que tem o mesmo telefone ou e-mail, pede a escolha quando há mais de um ou o nome é outro e só cria cadastro quando não há nenhum. Paciente arquivado não é vinculado. Não muda a etapa.
 _Avoid_: venda, fechamento (que é a etapa fechado), importação
 
+**Orçamento**:
+Proposta de um combo, um plano ou uma lista de procedimentos a uma oportunidade, com desconto, entrada, parcelas e validade. É rascunho, enviado, aceito, aberto (virou acompanhamento) ou cancelado. Enviado, não muda: o paciente vê o que o catálogo dizia naquele momento e aceita pelo link. Aceitar não registra dinheiro. Pertence ao cartão da oportunidade: com um aceito o cartão não é excluído, e excluí-lo cancela os que não foram aceitos (ADR 0024).
+_Avoid_: proposta, pedido, fatura, contrato (que é o documento que se assina)
+
 **Radar de recuperação**:
-Listas do que a clínica ainda pode recuperar, calculadas na hora: risco de falta (agendamentos do dia a confirmar sem a confirmação do paciente), orçamento parado (etapa orçamento sem movimento há 3 dias), retorno vencido (último atendimento há mais dias que o intervalo de retorno do procedimento, sem nada agendado) e saldo em aberto (acompanhamento com sessão realizada e saldo). Cada item traz o valor em jogo, quando há um registrado (ADR 0015).
+Listas do que a clínica ainda pode recuperar, calculadas na hora: risco de falta (agendamentos do dia a confirmar sem a confirmação do paciente), orçamento parado (etapa orçamento sem movimento há 3 dias), retorno vencido (último atendimento há mais dias que o intervalo de retorno do procedimento, sem nada agendado), saldo em aberto (acompanhamento com sessão realizada e saldo sem vencimento) e parcela atrasada (vencimento passado com saldo aberto). Cada item traz o valor em jogo, quando há um registrado (ADR 0015).
 _Avoid_: régua de cobrança, campanha, fila de tarefas
 
 **Ação de recuperação**:
@@ -467,6 +523,20 @@ _Avoid_: landing page, portal (o portal do paciente é outra coisa), rascunho pu
 **Endereço do site**:
 A parte própria da clínica em `/c/…`, única entre todas as clínicas. Depois de ter ido ao ar, continua da clínica mesmo se ela o trocar: o antigo deixa de abrir a página e nunca passa para outra.
 _Avoid_: domínio, subdomínio, link permanente
+
+## Privacidade e consentimento
+
+**Controladora e operadora**:
+A clínica é a controladora dos dados dos pacientes e interessados: decide o que registrar e para quê. A Clínicare é a operadora, que trata esses dados em nome dela. Nos textos que o paciente lê, a clínica se identifica pelo próprio cadastro (nome e, quando preenchidos, CNPJ, endereço e telefone). Os dados da Clínicare são provisórios e rotulados até serem informados (ADR 0023).
+_Avoid_: dona dos dados, fornecedora (quando significar o papel na LGPD)
+
+**Consentimento**:
+Registro de que a caixa foi marcada num formulário público: contexto, versão do texto apresentado e hora, ligado a um único registro (oportunidade, anamnese aplicada ou agendamento), sem IP. Sem ele o envio e o rascunho são recusados. O formulário respondido dentro da clínica não o pede. É diferente do termo de consentimento, que é um contrato assinado.
+_Avoid_: aceite dos termos (quando for o consentimento do paciente), termo de consentimento
+
+**Versão do texto**:
+A data que identifica a redação vigente da Política de Privacidade, dos Termos de Uso e das frases de consentimento, definida no código. Versão que não foi publicada é recusada.
+_Avoid_: versão do sistema, versão do contrato
 
 ## Documentos e coleta
 
@@ -603,7 +673,7 @@ Comando/script usado pelo administrador da plataforma para provisionar tenant e 
 Clínica que pode ser acessada pelo seu administrador e operar os fluxos correntes do sistema. Todo tenant é criado ativo no provisionamento.
 
 **Tenant desativado**:
-Clínica temporariamente bloqueada pelo administrador da plataforma. O administrador da clínica não consegue acessar ou iniciar operações no painel enquanto o tenant estiver desativado, mas todos os dados e históricos são preservados. A desativação invalida somente as sessões administrativas de autenticação e bloqueia os links públicos do paciente; não cancela, remove nem invalida agendamentos, atendimentos, execuções de procedimentos ou demais históricos clínicos e operacionais. O tenant pode ser reativado posteriormente; desativar não apaga a clínica nem seus dados. Ao reativar, links de paciente que ainda estiverem dentro da validade podem voltar a funcionar. No MVP, tenants e contas não são excluídos; o ciclo de vida disponível é somente desativar e reativar.
+Clínica temporariamente bloqueada pelo administrador da plataforma. O administrador da clínica não consegue acessar ou iniciar operações no painel enquanto o tenant estiver desativado, mas todos os dados e históricos são preservados. A desativação invalida somente as sessões administrativas de autenticação e bloqueia os links públicos do paciente; não cancela, remove nem invalida agendamentos, atendimentos, execuções de procedimentos ou demais históricos clínicos e operacionais. O tenant pode ser reativado posteriormente; desativar não apaga a clínica nem seus dados. Ao reativar, links de paciente que ainda estiverem dentro da validade podem voltar a funcionar. Desativar não é encerrar: só o **Encerramento de clínica** leva ao apagamento dela e das contas que só existem para ela.
 
 **Sessão administrativa**:
 Sessão autenticada do administrador mantida no banco de dados pelo Better Auth, e não apenas em um token stateless. Cada sessão dura 24 horas; ao expirar, o administrador precisa autenticar-se novamente. O sistema permite sessões em mais de um dispositivo, e logout encerra somente a sessão atual. Troca de senha, redefinição administrativa de senha e desativação do tenant invalidam todas as sessões administrativas aplicáveis imediatamente. A sessão não concede acesso a outro tenant e seu estado deve ser verificado nas requisições protegidas.
@@ -677,7 +747,7 @@ Documento DOCX carregado como modelo de contrato e processado futuramente com Do
 _Avoid_: PDF modelo, contrato HTML
 
 **Armazenamento de arquivos**:
-Fotos e documentos são armazenados no Cloudflare R2 por meio da API compatível com S3; metadados e referências aos pacientes, sessões e contratos ficam no PostgreSQL. Os objetos usam chaves aleatórias e opacas, permanecem privados e são entregues somente por autorização do backend e URLs temporárias. Nesta fase, a aplicação não cifra adicionalmente os binários antes do upload; protege acesso, metadados e hashes no código e no banco.
+Fotos e documentos são armazenados no Cloudflare R2 por meio da API compatível com S3; metadados e referências aos pacientes, sessões e contratos ficam no PostgreSQL. As chaves são caminhos por dono e tipo, só com IDs e um UUID aleatório no fim, sem nome, CPF ou telefone (ADR 0027); os arquivos anteriores à 2.1 têm só o UUID. Os objetos permanecem privados e são entregues somente por autorização do backend e URLs temporárias. Nesta fase, a aplicação não cifra adicionalmente os binários antes do upload; protege acesso, metadados e hashes no código e no banco.
 _Avoid_: armazenamento no banco (para o conteúdo binário)
 
 **Agregado**:

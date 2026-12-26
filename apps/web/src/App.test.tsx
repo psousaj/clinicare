@@ -63,7 +63,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
-    const handler = routes[`${method} ${url}`];
+    // A grade da agenda pede os agendamentos com o período na URL.
+    const handler = routes[`${method} ${url}`] ?? routes[`${method} ${url.replace(/^\/api\/appointments\?.*/, '/api/appointments')}`];
     if (!handler) return { ok: true, status: 200, json: async () => [] };
     const result = handler(init) as { status?: number; body: unknown } | unknown[];
     const failure = !Array.isArray(result) && typeof result === 'object' && result && 'status' in result ? result : null;
@@ -183,12 +184,13 @@ describe('Public anamnesis form', () => {
     renderAt('/formulario/tok');
     expect(await screen.findByRole('heading', { name: 'Anamnese geral' })).toBeInTheDocument();
     expect(screen.queryByText('Enviar respostas')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox', { name: /^Autorizo/ }));
     await user.click(screen.getByRole('button', { name: /enviar anamnese/i }));
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
     await user.type(screen.getByLabelText(/alergias/i), 'Pólen');
     await user.click(screen.getByRole('button', { name: /enviar anamnese/i }));
     expect(await screen.findByText(/Anamnese enviada. Obrigado!/)).toBeInTheDocument();
-    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ answers: { alergias: 'Pólen' } });
+    expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({ answers: { alergias: 'Pólen' } });
   });
 
   it('shows the API error for invalid links', async () => {
@@ -358,6 +360,7 @@ describe('Field types', () => {
     });
     const user = userEvent.setup();
     renderAt('/formulario/mask');
+    await user.click(await screen.findByRole('checkbox', { name: /^Autorizo/ }));
     await user.type(await screen.findByLabelText('Telefone'), '11987654321');
     await user.type(screen.getByLabelText('RG'), '12.3a4-5');
     expect(screen.getByLabelText('Telefone')).toHaveValue('(11) 98765-4321');
@@ -1011,8 +1014,6 @@ describe('Attendance page', () => {
 
 describe('Agenda', () => {
   const appointmentStart = new Date(Date.now());
-  if (appointmentStart.getDay() === 0) appointmentStart.setDate(appointmentStart.getDate() - 2);
-  else if (appointmentStart.getDay() === 6) appointmentStart.setDate(appointmentStart.getDate() - 1);
   appointmentStart.setHours(14, 0, 0, 0);
   const appointment = { _id: 'ap1', patientId: { _id: 'p1', fullName: 'Marina Alves' }, items: [{ _id: 'ai1', followupId: 'pl1', followupItemId: 'it1', procedureId: 'pr1', procedureName: 'Limpeza de pele', quantity: 2, minutesEach: 30, confirmationStatus: 'pending' }], startsAt: appointmentStart.toISOString(), endsAt: new Date(appointmentStart.getTime() + 60 * 60 * 1000).toISOString(), status: 'planned', notes: 'Trazer exames' };
   const followup = { _id: 'pl1', patientId: 'p1', offerName: 'Limpeza', priceCents: 1000, payments: [], items: [{ _id: 'it1', procedureName: 'Limpeza de pele', sessionsTotal: 3 }] };
@@ -1332,7 +1333,7 @@ describe('Acompanhamentos', () => {
     await user.click(await screen.findByRole('option', { name: 'Marina Alves' }));
     expect(within(within(dialog).getByLabelText('Oferta')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Selecione…', 'Combo - Combo verão', 'Plano - Plano Pele']);
     await user.selectOptions(within(dialog).getByLabelText('Oferta'), 'plan:pl1');
-    await user.click(within(dialog).getByRole('button', { name: /iniciar acompanhamento/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^iniciar$/i }));
     await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ patientId: 'p1', offerType: 'plan', offerId: 'pl1' }));
   });
 
@@ -1348,14 +1349,14 @@ describe('Acompanhamentos', () => {
     await user.click(await screen.findByRole('option', { name: 'Marina Alves' }));
     await user.selectOptions(within(dialog).getByLabelText('Oferta'), 'event:ev1');
     expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: /iniciar acompanhamento/i }));
+    await user.click(within(dialog).getByRole('button', { name: /^iniciar$/i }));
     await waitFor(() => expect(calls.find((call) => call.method === 'POST')?.body).toEqual({ patientId: 'p1', offerType: 'event', offerId: 'ev1' }));
   });
 
   it('shows the realized value, not a contracted price, for event followups', async () => {
     routes['GET /api/followups'] = () => [pendingFollowup({ offerType: 'event', offerName: 'Dia da clínica', priceCents: 2500, blocked: false, anamneses: [] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     const card = await screen.findByRole('article', { name: /dia da clínica \(evento\)/i });
     expect(within(card).getByText('Dia da clínica')).toBeInTheDocument();
     expect(within(card).getByText(/realizado R\$\s?25,00/)).toBeInTheDocument();
@@ -1373,7 +1374,7 @@ describe('Acompanhamentos', () => {
     routes['POST /api/followups/at1/items/it1/cancel'] = () => ({});
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const user = userEvent.setup();
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     expect(await screen.findByText('Não realizado')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /remover peeling/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /remover botox/i }));
@@ -1386,8 +1387,6 @@ describe('Acompanhamentos', () => {
     routes['POST /api/anamnesis-requests'] = () => ({ _id: 'rq1', url: '/formulario/tok9' });
     const user = userEvent.setup();
     renderAt('/pacientes/p1');
-    expect(await screen.findByRole('button', { name: /novo acompanhamento/i })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /solicitar anamnese/i })).not.toBeInTheDocument();
     const pending = await screen.findByRole('region', { name: /anamneses pendentes/i });
     expect(within(pending).getByText('Anamnese geral')).toBeInTheDocument();
     await user.click(within(pending).getByRole('button', { name: /copiar link/i }));
@@ -1404,7 +1403,7 @@ describe('Acompanhamentos', () => {
       ],
     })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     const list = await screen.findByRole('list', { name: 'Contratos de Combo pele' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(1);
     expect(within(list).getByRole('button', { name: 'Histórico de Contrato padrão' })).toBeInTheDocument();
@@ -1413,8 +1412,8 @@ describe('Acompanhamentos', () => {
   it('disables attendance registration while the followup is idle', async () => {
     routes['GET /api/followups'] = () => [pendingFollowup({ offerType: 'plan', status: 'idle', anamneses: [], contracts: [] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
-    renderAt('/pacientes/p1');
-    const button = await screen.findByRole('button', { name: /registrar atendimento/i });
+    renderAt('/pacientes/p1?aba=acompanhamentos');
+    const button = within(await screen.findByRole('article')).getByRole('button', { name: /registrar atendimento/i });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title', 'Disponível após a assinatura do paciente.');
   });
@@ -1423,7 +1422,7 @@ describe('Acompanhamentos', () => {
     routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
     routes['GET /api/followups'] = () => [pendingFollowup({ offerType: 'combo', status: 'active', anamneses: [], contracts: [] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     const card = await screen.findByRole('article', { name: /combo pele \(combo\)/i });
     expect(within(card).getByText(/acompanhamento congelado no plano free/i)).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: /registrar atendimento/i })).toBeDisabled();
@@ -1434,7 +1433,7 @@ describe('Acompanhamentos', () => {
     routes['GET /api/followups'] = () => [pendingFollowup({ offerType: 'plan', status: 'active', anamneses: [], contracts: [] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
     const user = userEvent.setup();
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     const body = () => document.querySelector('article .followup-card__body');
     const toggle = await screen.findByRole('button', { name: /minimizar acompanhamento combo pele/i });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -1453,7 +1452,7 @@ describe('Acompanhamentos', () => {
   it('starts cancelled followups collapsed', async () => {
     routes['GET /api/followups'] = () => [pendingFollowup({ offerType: 'plan', status: 'cancelled', anamneses: [], contracts: [] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     expect(await screen.findByRole('button', { name: /expandir acompanhamento combo pele/i })).toHaveAttribute('aria-expanded', 'false');
     expect(document.querySelector('article .followup-card__body')).toHaveAttribute('data-expanded', 'false');
   });
@@ -1463,7 +1462,7 @@ describe('Acompanhamentos', () => {
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
     routes['POST /api/followups/at1/cancel'] = () => ({ _id: 'at1' });
     const user = userEvent.setup();
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=acompanhamentos');
     await user.click(await screen.findByRole('button', { name: /cancelar acompanhamento/i }));
     const dialog = await screen.findByRole('dialog', { name: /cancelar acompanhamento/i });
     expect(within(dialog).getByRole('button', { name: /confirmar cancelamento/i })).toBeDisabled();
@@ -1473,7 +1472,7 @@ describe('Acompanhamentos', () => {
     expect(calls.find((call) => call.method === 'POST' && call.url === '/api/followups/at1/cancel')?.body).toEqual({ reason: 'paciente desistiu' });
   });
 
-  it('lists pending and signed contracts below the answered anamneses with shortcuts', async () => {
+  it('lists pending and signed contracts on the summary with shortcuts', async () => {
     routes['GET /api/followups'] = () => [pendingFollowup({
       anamneses: [],
       contracts: [
@@ -1488,14 +1487,14 @@ describe('Acompanhamentos', () => {
     expect(within(summary).getByText('Gerando documento')).toBeInTheDocument();
     expect(within(summary).getByText('Termo adicional')).toBeInTheDocument();
     expect(within(summary).getByText('Assinado')).toBeInTheDocument();
-    expect(within(summary).getByRole('link', { name: /contrato padrão/i })).toHaveAttribute('href', '#followup-contract-c1');
-    expect(within(summary).getByRole('link', { name: /termo adicional/i })).toHaveAttribute('href', '#followup-contract-c2');
+    expect(within(summary).getByRole('link', { name: /contrato padrão/i })).toHaveAttribute('href', '/pacientes/p1?aba=acompanhamentos#followup-contract-c1');
+    expect(within(summary).getByRole('link', { name: /termo adicional/i })).toHaveAttribute('href', '/pacientes/p1?aba=acompanhamentos#followup-contract-c2');
   });
 
   it('lists answered anamneses on the patient page with a link to the answers', async () => {
     routes['GET /api/followups'] = () => [pendingFollowup({ anamneses: [{ id: 'pa1', title: 'Anamnese geral', required: true, answered: true, submittedAt: '2026-10-01T10:00:00.000Z', schemaSnapshot: { type: 'object', properties: {} } }] })];
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=prontuario');
     const answered = await screen.findByRole('region', { name: /anamneses respondidas/i });
     expect(within(answered).getByText('Anamnese geral')).toBeInTheDocument();
     expect(within(answered).getByRole('link', { name: /ver respostas/i })).toHaveAttribute('href', '/pacientes/p1/anamneses/pa1/respostas');
@@ -1523,7 +1522,7 @@ describe('Acompanhamentos', () => {
       }],
       pending: [],
     });
-    renderAt('/pacientes/p1');
+    renderAt('/pacientes/p1?aba=atendimentos');
     expect(await screen.findByRole('heading', { name: 'Marina Alves' })).toBeInTheDocument();
     expect(await screen.findByText(/fotos existentes foram preservadas/i)).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /anexar fotos/i })).not.toBeInTheDocument();
@@ -1566,7 +1565,8 @@ describe('Acompanhamentos', () => {
     routes['PUT /api/patients/p1'] = () => ({});
     const user = userEvent.setup();
     renderAt('/pacientes/p1');
-    await user.click(await screen.findByRole('button', { name: /editar paciente/i }));
+    await user.click(await screen.findByRole('button', { name: 'Mais ações' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Editar paciente' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('CPF')).toHaveValue('123.456.789-01');
     await user.clear(within(dialog).getByLabelText('Nome completo'));
@@ -1646,9 +1646,10 @@ describe('Atendimento avulso', () => {
     ];
     const user = userEvent.setup();
     renderAt('/pacientes/p1');
+    expect(await screen.findByRole('region', { name: 'Anamneses pendentes' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Financeiro' }));
     expect(await screen.findByRole('heading', { name: 'Atendimentos avulsos' })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Anamneses pendentes' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /novo agendamento/i }));
+    await user.click(screen.getByRole('button', { name: 'Agendar' }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/anamnese pendente/i);
     expect(within(dialog).getByRole('checkbox', { name: /Limpeza de pele/ })).toBeDisabled();
@@ -1662,7 +1663,8 @@ describe('Atendimento avulso', () => {
     routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
     const user = userEvent.setup();
     const router = renderAt('/pacientes/p1');
-    await user.click(await screen.findByRole('button', { name: /atendimento avulso/i }));
+    await user.click(await screen.findByRole('button', { name: 'Mais ações' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Atendimento avulso' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(within(dialog).getByLabelText('Procedimento')).getAllByRole('option').map((option) => option.textContent)).toEqual(['Selecione…', expect.stringContaining('Limpeza de pele')]);
     await user.selectOptions(within(dialog).getByLabelText('Procedimento'), 'pr1');
@@ -1871,8 +1873,11 @@ describe('Relacionamento do paciente', () => {
 
   it('routes non-Pró patient details to plan comparison rather than the protected report', async () => {
     routes['GET /api/saas/subscription'] = () => (subscriptionFor('free'));
+    routes['GET /api/patients/p1/history'] = () => ({ patient: marina, events: [], pending: [] });
+    const user = userEvent.setup();
     renderAt('/pacientes/p1');
-    expect(await screen.findByRole('link', { name: /relacionamento · pró/i })).toHaveAttribute('href', '/planos-saas');
+    await user.click(await screen.findByRole('button', { name: 'Mais ações' }));
+    expect(await screen.findByRole('menuitem', { name: /relacionamento · pró/i })).toHaveAttribute('href', '/planos-saas');
     expect(calls.some((call) => call.url === '/api/patients/p1/relationship')).toBe(false);
   });
 

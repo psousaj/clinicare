@@ -48,6 +48,13 @@ describe('Configurações > Mensagens', () => {
     expect(within(section).getByLabelText('Texto da mensagem')).toHaveValue(`${DEFAULT_MESSAGE_TEMPLATES.return}{clinica}`);
   });
 
+  it('o orçamento tem o próprio link na prévia e no botão de inserir', async () => {
+    open();
+    const section = within(await editor('Orçamento'));
+    expect(section.getByRole('button', { name: 'Link do orçamento (obrigatório)' })).toBeInTheDocument();
+    expect(section.getByRole('figure')).toHaveTextContent('https://…/orcamento/exemplo');
+  });
+
   it('avisa que falta a variável obrigatória antes de chamar a API', async () => {
     const { called } = open();
     const user = userEvent.setup();

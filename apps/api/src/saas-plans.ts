@@ -38,7 +38,11 @@ export type SaasFeature =
   | 'crm.pipeline'
   | 'crm.recovery'
   | 'clinic.website'
-  | 'clinical.application_map';
+  | 'clinical.application_map'
+  | 'finance.installments'
+  | 'patient.attachments'
+  | 'patient.clinical_notes'
+  | 'sales.quotes';
 
 const planRank: Record<SaasPlanId, number> = { free: 0, standard: 1, pro: 2 };
 

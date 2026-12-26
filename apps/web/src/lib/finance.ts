@@ -3,7 +3,7 @@ import { currency } from '@/lib/format';
 import type { FinanceReport } from '@/lib/schemas';
 
 /** O fuso em que a API fecha o dia da clínica (padrão de `CLINIC_TIME_ZONE`): só escolhe o mês e a data iniciais da tela. */
-const CLINIC_TIME_ZONE = 'America/Sao_Paulo';
+export const CLINIC_TIME_ZONE = 'America/Sao_Paulo';
 export const MONTH_PATTERN = /^20\d{2}-(0[1-9]|1[0-2])$/;
 
 /** Hoje, AAAA-MM-DD, no fuso da clínica. */
@@ -82,7 +82,8 @@ export const rateOn = (rates: readonly Rate[], date: string) => rates.filter((ra
 export const expenseCategories = {
   rent: 'Aluguel', supplies: 'Materiais', staff: 'Equipe', equipment: 'Equipamentos', marketing: 'Marketing', taxes: 'Impostos', services: 'Serviços', other: 'Outros',
 } as const;
-export const paymentMethods: Record<string, string> = { pix: 'Pix', cash: 'Dinheiro', credit_card: 'Cartão de crédito' };
+/** Na ordem em que aparecem para escolher. */
+export const paymentMethods: Record<string, string> = { pix: 'Pix', cash: 'Dinheiro', debit_card: 'Cartão de débito', credit_card: 'Cartão de crédito' };
 /** `Cartão de crédito em 3 parcelas`. */
 export const paymentMethodText = (method: string, installments?: number | null) =>
   `${paymentMethods[method] ?? method}${installments && installments > 1 ? ` em ${installments} parcelas` : ''}`;

@@ -8,7 +8,7 @@ import {
   assertSafeIntegrationDatabase, cleanupIntegrationClinics, grantIntegrationPlan, integration, provisionIntegrationClinic, type IntegrationClinic,
 } from './integration-support';
 import type { ClinicRole } from './permissions';
-import { downloadObjectBytes, headObject, storage } from './storage';
+import { downloadObjectBytes, headObject, ownsObjectKey, storage } from './storage';
 import { createWebApp } from './web-server';
 
 type Headers_ = Record<string, string>;
@@ -239,6 +239,10 @@ integration('logo da clínica e foto da pessoa com PostgreSQL e storage', () => 
     const first = await request(owner.headers, 'PUT', '/api/clinic/logo', png());
     const firstKey = (await logoKey(owner.tenantId))!;
     expect(JSON.stringify(first.body)).not.toContain(firstKey);
+    expect(ownsObjectKey({ tenantId: owner.tenantId, kind: 'logo' }, firstKey)).toBe(true);
+    expect((await request(owner.headers, 'PUT', '/api/auth/me/photo', png())).status).toBe(200);
+    // A foto é da pessoa, que pode estar em mais de uma clínica.
+    expect(ownsObjectKey({ userId: owner.userId, kind: 'foto' }, await photoKey(owner.userId))).toBe(true);
 
     const read = await request(owner.headers, 'GET', first.body.logoUrl);
     expect(read.status).toBe(200);

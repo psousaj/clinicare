@@ -1,6 +1,6 @@
 import { describe } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
-import { applicationProducts, attendanceApplications, authAccounts, authSessions, authUsers, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions, crmOpportunities, crmOpportunityEvents, getDatabase, professionalCommissions, professionals, recoveryActions, tenants, userTenantMemberships } from '@clinicare/db';
+import { applicationProducts, attendanceApplications, authAccounts, authSessions, authUsers, clinicalNotes, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings, clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions, crmOpportunities, documentCleanupJobs, crmOpportunityEvents, followupInstallments, getDatabase, patientAttachments, patientProblems, professionalCommissions, professionals, publicConsents, quotes, recoveryActions, scheduleBlocks, tenants, userTenantMemberships } from '@clinicare/db';
 import { hashClinicPassword, provisionClinic } from './admin-commands';
 
 type AppLike = { request(path: string, init?: RequestInit): Response | Promise<Response> };
@@ -99,6 +99,16 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   await database.delete(clinicPixSettings).where(inArray(clinicPixSettings.tenantId, tenantIds));
   await database.delete(clinicMessageTemplates).where(inArray(clinicMessageTemplates.tenantId, tenantIds));
   await database.delete(clinicExpenses).where(inArray(clinicExpenses.tenantId, tenantIds));
+  await database.delete(scheduleBlocks).where(inArray(scheduleBlocks.tenantId, tenantIds));
+  // Quem apaga oportunidades ou acompanhamentos antes daqui precisa apagar os orçamentos primeiro.
+  await database.delete(quotes).where(inArray(quotes.tenantId, tenantIds));
+  // Quem apaga acompanhamentos antes daqui precisa apagar as parcelas primeiro.
+  await database.delete(followupInstallments).where(inArray(followupInstallments.tenantId, tenantIds));
+  // Quem apaga atendimentos ou pacientes antes daqui precisa apagar as evoluções e os problemas primeiro.
+  await database.delete(clinicalNotes).where(inArray(clinicalNotes.tenantId, tenantIds));
+  await database.delete(patientProblems).where(inArray(patientProblems.tenantId, tenantIds));
+  await database.delete(patientAttachments).where(inArray(patientAttachments.tenantId, tenantIds));
+  await database.delete(documentCleanupJobs).where(inArray(documentCleanupJobs.tenantId, tenantIds));
   // Quem apaga atendimentos antes daqui precisa apagar os pontos do mapa primeiro.
   await database.delete(attendanceApplications).where(inArray(attendanceApplications.tenantId, tenantIds));
   await database.delete(applicationProducts).where(inArray(applicationProducts.tenantId, tenantIds));
@@ -107,6 +117,8 @@ export async function cleanupIntegrationClinics(tenantIds: string[]) {
   await database.delete(clinicSitePhotos).where(inArray(clinicSitePhotos.tenantId, tenantIds));
   await database.delete(clinicSites).where(inArray(clinicSites.tenantId, tenantIds));
   await database.delete(clinicSiteSlugs).where(inArray(clinicSiteSlugs.tenantId, tenantIds));
+  // Quem apaga agendamentos, anamneses aplicadas ou oportunidades antes daqui precisa apagar os consentimentos primeiro.
+  await database.delete(publicConsents).where(inArray(publicConsents.tenantId, tenantIds));
   // Quem apaga pacientes ou procedimentos antes daqui precisa apagar as ações do radar e as oportunidades primeiro.
   await database.delete(recoveryActions).where(inArray(recoveryActions.tenantId, tenantIds));
   await database.delete(crmOpportunityEvents).where(inArray(crmOpportunityEvents.tenantId, tenantIds));

@@ -1,3 +1,4 @@
+import { civil, clinicToday } from './finance';
 import type { Combo, Contract, Procedure } from './schemas';
 
 export const PAGE_SIZE = 8;
@@ -13,6 +14,20 @@ export function paginate<T>(items: T[], page: number, size = PAGE_SIZE) {
 }
 
 export const minSessionsOf = (procedure: Procedure) => procedure.baseSessions ?? 1;
+/** A vigência do combo por dia civil da clínica, como na API: o último dia vale inteiro. `null`: vale hoje. */
+export function comboOutOfValidity({ validFrom, validUntil }: Pick<Combo, 'validFrom' | 'validUntil'>, today = clinicToday()): 'expired' | 'upcoming' | null {
+  if (validUntil && validUntil.slice(0, 10) < today) return 'expired';
+  return validFrom && validFrom.slice(0, 10) > today ? 'upcoming' : null;
+}
+const NAMED = 3;
+/** Por que um combo ativo não está na lista de escolha; `null` quando não falta nenhum. */
+export function hiddenCombosText(combos: readonly Combo[]) {
+  const hidden = combos.filter((combo) => combo.active !== false && comboOutOfValidity(combo));
+  if (hidden.length === 0) return null;
+  if (hidden.length > NAMED) return `${hidden.length} combos estão fora da vigência e não aparecem aqui. As datas ficam em Procedimentos, na aba Combos.`;
+  const names = hidden.map((combo) => `${combo.name} (${comboOutOfValidity(combo) === 'expired' ? `até ${civil(combo.validUntil!.slice(0, 10))}` : `a partir de ${civil(combo.validFrom!.slice(0, 10))}`})`);
+  return `Fora da vigência: ${new Intl.ListFormat('pt-BR').format(names)}.`;
+}
 export const comboPriceCents = (combo: Combo) => combo.promotionalPriceCents ?? combo.priceCents;
 
 // Sessões digitadas inválidas (vazio, texto) voltam ao mínimo do procedimento, como na validação do envio.

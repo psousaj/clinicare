@@ -235,7 +235,7 @@ nav {
   padding: 4px 14px 2px;
 }
 
-/* Em telas baixas só a lista rola, e a sombra na borda diz que há mais: a pessoa e o Sair continuam à vista. */
+/* Em telas baixas só a lista rola, e a sombra na borda diz que há mais: o menu da pessoa continua à vista. */
 .desktop-sidebar nav {
   min-height: 0;
   align-content: start;
@@ -350,15 +350,38 @@ nav {
 
 .profile-row {
   display: flex;
+  width: 100%;
+  min-height: 52px;
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
+  border: 0;
   border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
   transition: background 200ms ease-out;
 }
 
-.profile-row:hover {
-  background: #f9fbf9;
+.profile-row:hover,
+.profile-row[data-state='open'] {
+  background: #edf5ef;
+}
+
+.profile-row:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+
+.profile-row .profile-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-chevron {
+  flex: 0 0 auto;
+  color: #6f7d76;
 }
 
 .profile-avatar {
@@ -1876,6 +1899,7 @@ nav {
   .nav-count,
   .help-card,
   .profile-copy,
+  .profile-chevron,
   .profile-row .icon-button {
     display: none;
   }
@@ -2231,7 +2255,8 @@ nav {
   .sidebar .nav-caption,
   .sidebar .nav-link span,
   .sidebar .help-card,
-  .sidebar .profile-copy {
+  .sidebar .profile-copy,
+  .sidebar .profile-chevron {
     display: initial;
   }
   .sidebar .clinic-label,
@@ -2605,6 +2630,30 @@ a.patient-row {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* Situação do rascunho: acompanha a leitura no pé da tela e termina no pé do cartão. */
+.public-form-saving {
+  position: sticky;
+  bottom: 0;
+  margin: 0 -32px -32px;
+  padding: 10px 32px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
+  background: #fff;
+  color: #5c6963;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.public-form-saving [data-problem] {
+  color: #9a3412;
+  font-weight: 500;
+}
+
+/* O campo em foco para acima da linha, e não atrás dela. */
+.public-form-card :is(input, select, textarea, button) {
+  scroll-margin-bottom: 72px;
 }
 
 /* ============================================================

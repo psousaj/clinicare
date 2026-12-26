@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createIncrementalSignaturePdf, validatePlacement, type PdfPlacement } from './pdf-mutation';
 import { normalizeEvidence } from './signature-evidence';
 import { loadTrustedRootFiles, loadTrustedRootsFromEnv, revalidateEmbeddedSignatures, validateExternalReturn, type ExpectedSigner } from './external-validation';
-import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObjectBytes } from './storage';
+import { deleteObject, downloadObjectBytes, uploadObjectBytes, verifyObjectBytes, newObjectKey } from './storage';
 import { permissionError } from './permissions';
 
 const previewExpiry = () => new Date(Date.now() + 15 * 60_000);
@@ -328,10 +328,10 @@ export async function previewSignature(token: string, input: unknown, actor?: Cl
     if (current.document.id !== prepared.documentId || current.revision.id !== prepared.baseRevisionId) {
       throw staleDocumentRevision(current.revision);
     }
-    return { tenantId: found.participant.tenantId, participantId: found.participant.id, key: current.revision.objectKey, hash: current.revision.contentHash, size: current.revision.contentSize };
+    return { tenantId: found.participant.tenantId, patientId: found.followup.patientId as string, participantId: found.participant.id, key: current.revision.objectKey, hash: current.revision.contentHash, size: current.revision.contentSize };
   });
   const candidate = await createIncrementalSignaturePdf(await readDocumentBytes(document), png, prepared.placement);
-  const candidateKey = randomUUID();
+  const candidateKey = newObjectKey({ tenantId: document.tenantId, patientId: document.patientId, kind: 'contratos-assinados' });
   await uploadObjectBytes(candidateKey, candidate.bytes);
   let existingPreview: PersistedSignaturePreview | null = null;
   try {
@@ -416,13 +416,13 @@ export async function signWithToken(token: string, input: unknown, actor?: Clini
     } else {
       const baseBytes = await readDocumentBytes({ key: document.revision.objectKey, hash: document.revision.contentHash, size: document.revision.contentSize });
       const candidate = await createIncrementalSignaturePdf(baseBytes, png, prepared.placement);
-      candidateKey = randomUUID();
+      candidateKey = newObjectKey({ tenantId: context.participant.tenantId, patientId: context.followup.patientId, kind: 'contratos-assinados' });
       candidateHash = candidate.hash;
       candidateSize = candidate.size;
       await uploadObjectBytes(candidateKey, candidate.bytes);
       try { await verifyObjectBytes(candidateKey, candidateHash, candidateSize); } catch (error) { await deleteObject(candidateKey).catch(() => undefined); throw error; }
     }
-    const imageKey = randomUUID();
+    const imageKey = newObjectKey({ tenantId: context.participant.tenantId, patientId: context.followup.patientId, kind: 'assinaturas' });
     await uploadObjectBytes(imageKey, png, 'image/png');
     try { await verifyObjectBytes(imageKey, signatureImageHash, png.byteLength); } catch (error) { await deleteObject(imageKey).catch(() => undefined); throw error; }
     let operation;
@@ -612,7 +612,7 @@ export async function previewSignatureAsClinicRepresentative(participantId: stri
 }
 
 export async function listPendingSignatures(tenantId: string) {
-  const rows = await getDatabase().select({ participant: signatureParticipants, process: signatureProcesses, contract: followupContracts, followup: followups, patient: patients }).from(signatureParticipants).innerJoin(signatureProcesses, and(eq(signatureProcesses.tenantId, signatureParticipants.tenantId), eq(signatureProcesses.id, signatureParticipants.processId))).innerJoin(followupContracts, and(eq(followupContracts.tenantId, signatureProcesses.tenantId), eq(followupContracts.id, signatureProcesses.followupContractId))).innerJoin(followups, and(eq(followups.tenantId, followupContracts.tenantId), eq(followups.id, followupContracts.followupId))).innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId))).where(and(eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.status, 'pending'), eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`)).orderBy(desc(signatureParticipants.createdAt));
+  const rows = await getDatabase().select({ participant: signatureParticipants, process: signatureProcesses, contract: followupContracts, followup: followups, patient: patients }).from(signatureParticipants).innerJoin(signatureProcesses, and(eq(signatureProcesses.tenantId, signatureParticipants.tenantId), eq(signatureProcesses.id, signatureParticipants.processId))).innerJoin(followupContracts, and(eq(followupContracts.tenantId, signatureProcesses.tenantId), eq(followupContracts.id, signatureProcesses.followupContractId))).innerJoin(followups, and(eq(followups.tenantId, followupContracts.tenantId), eq(followups.id, followupContracts.followupId))).innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId))).where(and(eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.status, 'pending'), eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`, isNull(patients.deletedAt))).orderBy(desc(signatureParticipants.createdAt));
   const latest = new Map<string, any>();
   for (const row of rows as any[]) {
     const key = `${row.contract.followupId}:${row.contract.contractId}:${row.participant.role}`;
@@ -645,6 +645,7 @@ export async function countPendingRepresentativeSignatures(tenantId: string) {
     .where(and(
       eq(signatureParticipants.tenantId, tenantId), eq(signatureParticipants.role, 'professional'), eq(signatureParticipants.status, 'pending'),
       eq(signatureProcesses.status, 'pending'), sql`${followupContracts.status} <> 'cancelled'`, sql`${followups.status} not in ('cancelled', 'completed')`,
+      isNull(patients.deletedAt),
     ));
   return Number(row!.count);
 }
@@ -834,7 +835,7 @@ export async function importExternalReturn(access: string, input: unknown, actor
     if (attempt.lifecycleStatus !== 'reserved') throw invalid('A tentativa externa já recebeu um retorno.', 409);
     return {
       replay: false as const,
-      tenantId: found.participant.tenantId, participantId: found.participant.id, role: found.participant.role,
+      tenantId: found.participant.tenantId, patientId: found.followup.patientId as string, participantId: found.participant.id, role: found.participant.role,
       attemptId: attempt.id, documentId: attempt.documentId, baseRevisionId: attempt.baseRevisionId,
       exportRef: { key: attempt.exportObjectKey, hash: attempt.exportHash, size: attempt.exportSize },
       contractId: found.contract.id,
@@ -857,7 +858,7 @@ export async function importExternalReturn(access: string, input: unknown, actor
     trustedRootPems: await externalTrustedRoots(),
     expected,
   });
-  const objectKey = randomUUID();
+  const objectKey = newObjectKey({ tenantId: prepared.tenantId, patientId: prepared.patientId, kind: 'contratos-assinados' });
   await uploadObjectBytes(objectKey, pdfBytes, 'application/pdf');
   try {
     await verifyObjectBytes(objectKey, importHash, pdfBytes.byteLength);

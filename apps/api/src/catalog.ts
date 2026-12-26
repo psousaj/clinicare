@@ -1,10 +1,10 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, isNull } from 'drizzle-orm';
 import {
   anamneses, anamnesisProcedures, anamnesisVersions, comboAnamneses, planVersionAnamneses, eventAnamneses, combos, comboItems, contracts, contractVersions, contractVersionPdfUploadIntents,
   eventContracts, eventItems, events, followups, patients,
   getDatabase, planVersionContracts, planVersionItems, planVersions, plans, procedureVersions, procedures,
 } from '@clinicare/db';
-import { uploadUrlForPdf, verifyPdfObject } from './storage';
+import { uploadUrlForPdf, verifyPdfObject, newObjectKey } from './storage';
 
 const tenantUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function catalogTenant(request: { header(name: string): string | undefined }, authenticatedTenantId?: string) {
@@ -126,7 +126,7 @@ export async function presignContractVersionPdf(tenantId: string, contractId: st
   if (!current) throw new Error('Versão do contrato não encontrada.');
   if (current.renderedPdfObjectKey) throw new Error('A versão atual já possui um PDF renderizado imutável. Crie uma nova versão antes de enviar outro PDF.');
   const version = contract.currentVersion;
-  const intentId = crypto.randomUUID(); const objectKey = crypto.randomUUID();
+  const intentId = crypto.randomUUID(); const objectKey = newObjectKey({ tenantId, kind: 'modelos-de-contrato' });
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
   const uploadUrl = await uploadUrlForPdf(objectKey);
   await db.insert(contractVersionPdfUploadIntents).values({ id: intentId, tenantId, contractId, contractVersion: version, objectKey, contentHash: contentHash.toLowerCase(), contentSize: size, contentType, expiresAt });
@@ -230,7 +230,7 @@ async function eventResponse(tenantId: string, row: any, executor = getDatabase(
     executor.select().from(eventAnamneses).where(and(eq(eventAnamneses.tenantId, tenantId), eq(eventAnamneses.eventId, row.id))),
     executor.select({ id: patients.id, fullName: patients.fullName }).from(followups)
       .innerJoin(patients, and(eq(patients.tenantId, followups.tenantId), eq(patients.id, followups.patientId)))
-      .where(and(eq(followups.tenantId, tenantId), eq(followups.eventId, row.id))).orderBy(patients.fullName),
+      .where(and(eq(followups.tenantId, tenantId), eq(followups.eventId, row.id), isNull(patients.deletedAt))).orderBy(patients.fullName),
   ]);
   return {
     ...id(row),

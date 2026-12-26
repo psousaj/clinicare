@@ -10,6 +10,7 @@ const sample = [
   ['no_show_risk', 'Helena', 'Tem horário amanhã, às 14:30, e ainda não confirmou.', 18_000],
   ['stale_quote', 'Marcos', 'Recebeu orçamento de harmonização e a conversa parou há 5 dias.', 240_000],
   ['overdue_return', 'Lívia', 'Fez toxina botulínica há 5 meses. O prazo de voltar venceu há 30 dias.', 90_000],
+  ['overdue_installment', 'Renato', 'Tem 1 parcela atrasada do plano corporal. Venceu há 8 dias.', 20_000],
   ['open_balance', 'Sônia', 'Tem saldo em aberto no pacote facial.', 35_000],
 ] as const;
 

@@ -12,7 +12,7 @@ import {
 } from '@clinicare/config/application-map';
 import { applicationProducts, attendanceApplications, attendances, buildProtectedAad, decryptValue, encryptValue, getDatabase } from '@clinicare/db';
 import { recordClinicAudit } from './clinic-audit';
-import { isUuid } from './patients';
+import { isUuid, requireActiveOwner } from './patients';
 
 type Database = ReturnType<typeof getDatabase>;
 type Executor = Pick<Database, 'select'>;
@@ -165,6 +165,7 @@ export async function replaceApplicationMap(actor: Actor, attendanceId: string, 
   try {
     return await getDatabase().transaction(async (tx) => {
       // A mesma trava da edição e do cancelamento do atendimento.
+      await requireActiveOwner(tx, tenantId, attendances, attendanceId);
       await tx.execute(sql`select id from attendances where tenant_id = ${tenantId} and id = ${attendanceId} for update`);
       const attendance = await attendanceOf(tx, tenantId, attendanceId);
       if (attendance.status !== 'performed') throw fail(CANCELLED_ATTENDANCE.message, 409, CANCELLED_ATTENDANCE.code);

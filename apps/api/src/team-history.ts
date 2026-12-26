@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import {
-  appointments, attendanceApplications, attendances, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, getDatabase, professionalCommissions, professionals,
-  recoveryActions, saasPlanRequests, saasSubscriptionEvents, signatureOperations, signatureParticipants,
+  appointments, attendanceApplications, attendances, clinicalNotes, clinicAuditLog, clinicExpenses, clinicInvitations, crmOpportunities, crmOpportunityEvents, followupInstallments, getDatabase, payments, patientAttachments, patientProblems, professionalCommissions, professionals,
+  quotes, recoveryActions, saasPlanRequests, saasSubscriptionEvents, scheduleBlocks, signatureOperations, signatureParticipants,
 } from '@clinicare/db';
 
 /**
@@ -16,10 +16,40 @@ export async function membersWithHistory(executor: Pick<ReturnType<typeof getDat
   const queries = [
     executor.select({ userId: appointments.professionalUserId }).from(appointments)
       .where(and(eq(appointments.tenantId, tenantId), inArray(appointments.professionalUserId, userIds))),
+    executor.select({ userId: appointments.arrivedByUserId }).from(appointments)
+      .where(and(eq(appointments.tenantId, tenantId), inArray(appointments.arrivedByUserId, userIds))),
+    executor.select({ userId: scheduleBlocks.professionalUserId }).from(scheduleBlocks)
+      .where(and(eq(scheduleBlocks.tenantId, tenantId), inArray(scheduleBlocks.professionalUserId, userIds))),
+    executor.select({ userId: scheduleBlocks.createdByUserId }).from(scheduleBlocks)
+      .where(and(eq(scheduleBlocks.tenantId, tenantId), inArray(scheduleBlocks.createdByUserId, userIds))),
+    executor.select({ userId: payments.recordedByUserId }).from(payments)
+      .where(and(eq(payments.tenantId, tenantId), inArray(payments.recordedByUserId, userIds))),
+    executor.select({ userId: payments.deletedByUserId }).from(payments)
+      .where(and(eq(payments.tenantId, tenantId), inArray(payments.deletedByUserId, userIds))),
+    executor.select({ userId: followupInstallments.createdByUserId }).from(followupInstallments)
+      .where(and(eq(followupInstallments.tenantId, tenantId), inArray(followupInstallments.createdByUserId, userIds))),
+    executor.select({ userId: quotes.professionalUserId }).from(quotes)
+      .where(and(eq(quotes.tenantId, tenantId), inArray(quotes.professionalUserId, userIds))),
+    executor.select({ userId: quotes.createdByUserId }).from(quotes)
+      .where(and(eq(quotes.tenantId, tenantId), inArray(quotes.createdByUserId, userIds))),
+    executor.select({ userId: quotes.discountByUserId }).from(quotes)
+      .where(and(eq(quotes.tenantId, tenantId), inArray(quotes.discountByUserId, userIds))),
     executor.select({ userId: attendances.performedByUserId }).from(attendances)
       .where(and(eq(attendances.tenantId, tenantId), inArray(attendances.performedByUserId, userIds))),
     executor.select({ userId: attendanceApplications.createdByUserId }).from(attendanceApplications)
       .where(and(eq(attendanceApplications.tenantId, tenantId), inArray(attendanceApplications.createdByUserId, userIds))),
+    executor.select({ userId: clinicalNotes.authorUserId }).from(clinicalNotes)
+      .where(and(eq(clinicalNotes.tenantId, tenantId), inArray(clinicalNotes.authorUserId, userIds))),
+    executor.select({ userId: clinicalNotes.voidedByUserId }).from(clinicalNotes)
+      .where(and(eq(clinicalNotes.tenantId, tenantId), inArray(clinicalNotes.voidedByUserId, userIds))),
+    executor.select({ userId: patientProblems.createdByUserId }).from(patientProblems)
+      .where(and(eq(patientProblems.tenantId, tenantId), inArray(patientProblems.createdByUserId, userIds))),
+    executor.select({ userId: patientProblems.resolvedByUserId }).from(patientProblems)
+      .where(and(eq(patientProblems.tenantId, tenantId), inArray(patientProblems.resolvedByUserId, userIds))),
+    executor.select({ userId: patientAttachments.uploadedByUserId }).from(patientAttachments)
+      .where(and(eq(patientAttachments.tenantId, tenantId), inArray(patientAttachments.uploadedByUserId, userIds))),
+    executor.select({ userId: patientAttachments.deletedByUserId }).from(patientAttachments)
+      .where(and(eq(patientAttachments.tenantId, tenantId), inArray(patientAttachments.deletedByUserId, userIds))),
     executor.select({ userId: professionals.userId }).from(professionals)
       .where(and(eq(professionals.tenantId, tenantId), inArray(professionals.userId, userIds))),
     executor.select({ userId: clinicAuditLog.actorUserId }).from(clinicAuditLog)

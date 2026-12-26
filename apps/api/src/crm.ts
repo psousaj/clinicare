@@ -2,14 +2,16 @@
  * CRM em Kanban (ADR 0014): etapas fixas, posição por vizinho e conversão que reaproveita o cadastro.
  * Telefone e texto livre sobre a pessoa são cifrados; a auditoria guarda só ids, estados e valores.
  */
-import { and, asc, eq, gte, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import {
-  buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, encryptValue, getDatabase, normalizePhone, patients, procedures,
+  buildPatientAad, buildProtectedAad, crmOpportunities, crmOpportunityEvents, decryptValue, encryptValue, getDatabase, normalizePhone, patients, procedures, quotes,
 } from '@clinicare/db';
 import type { ClinicSession } from './auth-routes';
 import { recordClinicAudit } from './clinic-audit';
 import { invalidInput } from './finance-input';
-import { createPatient, findPatientsByContact, isUuid, validatePatientInput, type PatientInput } from './patients';
+import { recordConsent } from './consents';
+import { createPatient, findPatientsByContact, isUuid, validatePatientInput, type PatientInput, notOfArchivedPatient } from './patients';
+import { quoteBadges } from './quote-reads';
 import { memberNames } from './professionals';
 
 export const OPPORTUNITY_STAGES = ['new', 'contacted', 'evaluation_scheduled', 'quote', 'won', 'lost'] as const;
@@ -115,13 +117,13 @@ async function optionalProcedure(tx: Transaction, tenantId: string, value: unkno
   return id;
 }
 
-/** Paciente da própria clínica que pode receber vínculo: o desativado não entra nas operações correntes. */
+/** Paciente da própria clínica que pode receber vínculo: o arquivado não entra nas operações correntes. */
 async function requireLinkablePatient(tx: Transaction, tenantId: string, id: unknown) {
   if (typeof id !== 'string' || !isUuid(id)) throw notFound('Paciente não encontrado.', 'CRM_PATIENT_NOT_FOUND');
   const [patient] = await tx.select({ id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt }).from(patients)
-    .where(and(eq(patients.tenantId, tenantId), eq(patients.id, id)));
+    .where(and(eq(patients.tenantId, tenantId), eq(patients.id, id))).for('update');
   if (!patient) throw notFound('Paciente não encontrado.', 'CRM_PATIENT_NOT_FOUND');
-  if (patient.deletedAt) throw conflict('Este paciente está desativado e não pode ser vinculado.', 'CRM_PATIENT_INACTIVE');
+  if (patient.deletedAt) throw conflict('Este paciente está arquivado e não pode ser vinculado.', 'CRM_PATIENT_INACTIVE');
   return patient;
 }
 
@@ -146,13 +148,21 @@ function toCard(row: CardRow) {
   return { ...card, interest: revealOpportunityField(row as unknown as Row, 'interest') };
 }
 
+/** `quote` só aparece em quem tem um orçamento não cancelado. */
+function withQuote<T extends { id: string }>(card: T, badges: Awaited<ReturnType<typeof quoteBadges>>) {
+  const quote = badges.get(card.id);
+  return quote ? { ...card, quote } : card;
+}
+
 const procedureJoin = and(eq(procedures.tenantId, crmOpportunities.tenantId), eq(procedures.id, crmOpportunities.procedureId));
 const byId = (tenantId: string, id: string) => and(eq(crmOpportunities.tenantId, tenantId), eq(crmOpportunities.id, id));
-const live = (tenantId: string, id: string) => and(byId(tenantId, id), isNull(crmOpportunities.deletedAt));
+/** A oportunidade de paciente arquivado sai do CRM: não aparece, não abre e não muda. */
+const inPipeline = (tenantId: string) => notOfArchivedPatient(tenantId, crmOpportunities.patientId);
+const live = (tenantId: string, id: string) => and(byId(tenantId, id), isNull(crmOpportunities.deletedAt), inPipeline(tenantId));
 
 async function readCard(executor: Pick<Database, 'select'>, tenantId: string, id: string) {
   const [row] = await readCardRows(executor, live(tenantId, id)!);
-  return toCard(row!);
+  return withQuote(toCard(row!), await quoteBadges(executor, tenantId, [id]));
 }
 
 function closedSince(value: unknown) {
@@ -167,11 +177,13 @@ export async function getOpportunityBoard(tenantId: string, closedDaysInput?: un
   const closedDays = closedSince(closedDaysInput);
   const since = new Date(Date.now() - closedDays * 86_400_000);
   const visible: SQL = and(
-    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt),
+    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), inPipeline(tenantId),
     or(...OPPORTUNITY_STAGES.filter((stage) => !CLOSED_STAGES.includes(stage)).map((stage) => eq(crmOpportunities.stage, stage)), gte(crmOpportunities.lastMovedAt, since)),
   )!;
   return getDatabase().transaction(async (tx) => {
-    const cards = (await readCardRows(tx, visible)).map(toCard);
+    const rows = await readCardRows(tx, visible);
+    const badges = await quoteBadges(tx, tenantId, rows.map((row) => row.id));
+    const cards = rows.map((row) => withQuote(toCard(row), badges));
     const totals = await tx.select({
       stage: crmOpportunities.stage,
       count: sql<string>`count(*)`,
@@ -200,14 +212,23 @@ export async function getOpportunity(tenantId: string, id: string) {
   const names = await memberNames(db, [row.createdByUserId, ...events.map((event) => event.actorUserId)]);
   const person = (userId: string | null) => (userId ? { userId, name: names.get(userId) ?? '' } : null);
   const [patient] = row.patientId
-    ? await db.select({ id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt }).from(patients)
+    ? await db.select({
+      id: patients.id, fullName: patients.fullName, deletedAt: patients.deletedAt,
+      phoneCiphertext: patients.phoneCiphertext, phoneNonce: patients.phoneNonce, phoneKeyVersion: patients.phoneKeyVersion,
+    }).from(patients)
       .where(and(eq(patients.tenantId, tenantId), eq(patients.id, row.patientId)))
     : [];
+  const quote = (await quoteBadges(db, tenantId, [id])).get(id);
+  const patientPhone = patient?.phoneCiphertext
+    ? decryptValue({ ciphertext: patient.phoneCiphertext, nonce: patient.phoneNonce!, keyVersion: patient.phoneKeyVersion! }, buildPatientAad(tenantId, patient.id, 'phone', patient.phoneKeyVersion!))
+    : null;
   return {
+    ...(quote ? { quote } : {}),
     id: row.id, name: row.name, stage: row.stage, origin: row.origin,
     procedureId: row.procedureId, procedureName, valueCents: row.valueCents,
     patientId: row.patientId, lostReason: row.lostReason, lastMovedAt: row.lastMovedAt, createdAt: row.createdAt, updatedAt: row.updatedAt,
-    phone: revealOpportunityField(row, 'phone'),
+    // O cartão criado pela ficha não guarda telefone: vale o do cadastro, sempre o atual.
+    phone: revealOpportunityField(row, 'phone') ?? patientPhone,
     interest: revealOpportunityField(row, 'interest'),
     notes: revealOpportunityField(row, 'notes'),
     lostNote: revealOpportunityField(row, 'lostNote'),
@@ -225,7 +246,7 @@ export async function getOpportunity(tenantId: string, id: string) {
  * Trava do quadro da clínica, até o fim da transação: só quem a tem calcula ou desloca posições. Tomada antes de
  * qualquer trava de linha.
  */
-const lockBoard = (tx: Transaction, tenantId: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`crm-board:${tenantId}`}, 0))`);
+export const lockBoard = (tx: Transaction, tenantId: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`crm-board:${tenantId}`}, 0))`);
 
 async function lockLive(tx: Transaction, tenantId: string, id: string) {
   if (!isUuid(id)) throw notFound();
@@ -248,7 +269,7 @@ type NewOpportunity = {
 };
 
 /** Entra no fim da coluna, com o evento e a auditoria. Sem ator quando vem do site. */
-async function insertOpportunity(tx: Transaction, tenantId: string, actorUserId: string | null, input: NewOpportunity) {
+export async function insertOpportunity(tx: Transaction, tenantId: string, actorUserId: string | null, input: NewOpportunity) {
   const id = crypto.randomUUID();
   const { phone, interest, notes, ...fields } = input;
   await lockBoard(tx, tenantId);
@@ -280,6 +301,8 @@ export async function createOpportunity(actor: ClinicSession, body: unknown) {
     origin: input.origin === undefined ? 'manual' as const : requireOrigin(input.origin),
   };
   const id = await getDatabase().transaction(async (tx) => {
+    // Trava consultiva antes da do paciente.
+    await lockBoard(tx, actor.tenantId);
     const patient = input.patientId == null ? null : await requireLinkablePatient(tx, actor.tenantId, input.patientId);
     // Para um paciente já cadastrado, o nome pode ser omitido.
     const name = patient && input.name === undefined ? patient.fullName.slice(0, LIMITS.name) : requireName(input.name);
@@ -294,20 +317,21 @@ export async function createOpportunity(actor: ClinicSession, body: unknown) {
  * resposta é a mesma, seja ou não o telefone de um paciente. Recurso do plano, consentimento e limite de envios são
  * de quem chama. Procedimento desconhecido ou desativado é ignorado, para não perder o contato.
  */
-export async function createSiteOpportunity(tenantId: string, body: { name?: unknown; phone?: unknown; procedureId?: unknown; message?: unknown }): Promise<void> {
+export async function createSiteOpportunity(tenantId: string, body: { name?: unknown; phone?: unknown; procedureId?: unknown; message?: unknown }, consentVersion: string): Promise<void> {
   const phone = optionalPhone(body.phone);
   if (!phone) throw invalidInput('Telefone inválido.', 'CRM_PHONE_INVALID');
   const input = { name: requireName(body.name), phone, notes: optionalText(body.message, 'Mensagem', LIMITS.notes) };
   await getDatabase().transaction(async (tx) => {
     const procedureId = await findActiveProcedure(tx, tenantId, body.procedureId);
-    await insertOpportunity(tx, tenantId, null, { ...input, procedureId, interest: null, valueCents: null, origin: 'site', stage: 'new', patientId: null });
+    const opportunityId = await insertOpportunity(tx, tenantId, null, { ...input, procedureId, interest: null, valueCents: null, origin: 'site', stage: 'new', patientId: null });
+    await recordConsent(tx, tenantId, consentVersion, { opportunityId });
   });
 }
 
 /** Interessados do site que ninguém moveu de Novo. */
 export async function countNewSiteOpportunities(tenantId: string) {
   const [row] = await getDatabase().select({ count: sql<string>`count(*)` }).from(crmOpportunities).where(and(
-    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), eq(crmOpportunities.origin, 'site'), eq(crmOpportunities.stage, 'new'),
+    eq(crmOpportunities.tenantId, tenantId), isNull(crmOpportunities.deletedAt), eq(crmOpportunities.origin, 'site'), eq(crmOpportunities.stage, 'new'), inPipeline(tenantId),
   ));
   return Number(row!.count);
 }
@@ -393,18 +417,47 @@ export async function moveOpportunity(actor: ClinicSession, id: string, body: un
   });
 }
 
-/** Exclusão lógica. Repetir não muda a data nem registra de novo. */
+/**
+ * Leva a oportunidade para uma etapa, no fim da coluna, com o evento. Para efeitos do orçamento: sem ator quando é o
+ * paciente que aceita. Chame com a trava do quadro (`lockBoard`); quem já está na etapa fica como está.
+ */
+export async function advanceOpportunity(tx: Transaction, tenantId: string, current: Pick<Row, 'id' | 'stage'>, stage: Exclude<OpportunityStage, 'lost'>, actorUserId: string | null) {
+  if (current.stage === stage) return;
+  const now = new Date();
+  await tx.update(crmOpportunities).set({
+    stage, position: await endPosition(tx, tenantId, stage, current.id), lastMovedAt: now, updatedAt: now,
+    lostReason: null, ...protect(tenantId, current.id, 'lostNote', null),
+  }).where(byId(tenantId, current.id));
+  await tx.insert(crmOpportunityEvents).values({
+    tenantId, opportunityId: current.id, type: 'stage_changed', fromStage: current.stage, toStage: stage, actorUserId, createdAt: now,
+  });
+}
+
+/**
+ * Exclusão lógica. Repetir não muda a data nem registra de novo. O orçamento só se alcança pelo cartão vivo. Com um aceito, o cartão fica; rascunhos e enviados são cancelados junto.
+ * O já aberto não segura: o acompanhamento segue por conta própria.
+ */
 export async function deleteOpportunity(actor: ClinicSession, id: string) {
   if (!isUuid(id)) throw notFound();
   return getDatabase().transaction(async (tx) => {
-    const [current] = await tx.select().from(crmOpportunities).where(byId(actor.tenantId, id)).for('update');
+    // Criar, enviar e aceitar orçamento travam o quadro: nenhum muda entre a conferência e a exclusão.
+    await lockBoard(tx, actor.tenantId);
+    const [current] = await tx.select().from(crmOpportunities).where(and(byId(actor.tenantId, id), inPipeline(actor.tenantId))).for('update');
     if (!current) throw notFound();
     if (current.deletedAt) return { id, deletedAt: current.deletedAt };
+    const ofCard = and(eq(quotes.tenantId, actor.tenantId), eq(quotes.opportunityId, id));
+    const [accepted] = await tx.select({ id: quotes.id }).from(quotes).where(and(ofCard, eq(quotes.status, 'accepted'))).limit(1);
+    if (accepted) {
+      throw Object.assign(new Error('Há um orçamento aceito neste cartão. Cancele o orçamento ou abra o acompanhamento antes de excluir.'),
+        { status: 409, code: 'OPPORTUNITY_HAS_ACCEPTED_QUOTE' });
+    }
     const deletedAt = new Date();
+    const cancelled = await tx.update(quotes).set({ status: 'cancelled', cancelledAt: deletedAt, updatedAt: deletedAt })
+      .where(and(ofCard, inArray(quotes.status, ['draft', 'sent']))).returning({ id: quotes.id });
     await tx.update(crmOpportunities).set({ deletedAt, updatedAt: deletedAt }).where(byId(actor.tenantId, id));
     await recordClinicAudit(tx, {
       tenantId: actor.tenantId, actorUserId: actor.userId, action: 'crm.opportunity.delete', targetType: 'opportunity', targetId: id,
-      detail: { stage: current.stage, valueCents: current.valueCents, patientId: current.patientId },
+      detail: { stage: current.stage, valueCents: current.valueCents, patientId: current.patientId, ...(cancelled.length ? { cancelledQuotes: cancelled.length } : {}) },
     });
     return { id, deletedAt };
   });
@@ -466,11 +519,11 @@ async function convert(actor: ClinicSession, id: string, input: Record<string, u
         return { conflict: { code: 'CRM_PATIENT_CHOICE_REQUIRED', error: 'O contato é de um paciente com outro nome. Vincule apenas se for a mesma pessoa.', candidates: active.map(candidate) } };
       }
       if (active.length === 1) {
-        patient = active[0]!;
+        patient = await requireLinkablePatient(tx, actor.tenantId, active[0]!.id);
       } else {
-        // O desativado nunca é vinculado, mas a pessoa fica sabendo antes de criar um cadastro novo.
+        // O arquivado nunca é vinculado, mas a pessoa fica sabendo antes de criar um cadastro novo.
         if (matches.length && input.createNew !== true) {
-          return { conflict: { code: 'CRM_PATIENT_INACTIVE_MATCH', error: 'Há um paciente desativado com estes contatos. Confirme para criar um novo cadastro.', candidates: matches.map(candidate) } };
+          return { conflict: { code: 'CRM_PATIENT_INACTIVE_MATCH', error: 'Há um paciente arquivado com estes contatos. Confirme para criar um novo cadastro.', candidates: matches.map(candidate) } };
         }
         patient = await createPatient(actor.tenantId, data, actor.userId, false, tx) as Candidate;
         outcome = 'created';

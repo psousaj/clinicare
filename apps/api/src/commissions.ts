@@ -16,6 +16,8 @@ import { isClinicRole, roleAllows } from './permissions';
 import { memberNames } from './professionals';
 import { sessionValues, type ValuedAttendance, type ValuedItem } from './session-values';
 
+type Transaction = Parameters<Parameters<ReturnType<typeof getDatabase>['transaction']>[0]>[0];
+
 const notFound = (message: string) => Object.assign(new Error(message), { status: 404 });
 /** Quem atende é quem pode ter percentual; o papel atual, esteja o vínculo ativo ou não. */
 const attends = (role: string) => isClinicRole(role) && roleAllows(role, 'professional.self');
@@ -33,56 +35,57 @@ const groupBy = <T, K>(rows: readonly T[], key: (row: T) => K) => {
 /**
  * Repasse do mês. Parte dos acompanhamentos com pagamento ou sessão no mês: só neles algo pode ser liberado. O valor
  * de cada sessão depende de todos os itens e atendimentos do acompanhamento, inclusive os de outros meses, lidos em
- * lote. Uma única fotografia do banco.
+ * lote. Leia numa única fotografia do banco: transação `repeatable read`. O relatório gerencial parte daqui.
  */
-async function monthlyReport(tenantId: string, month: string, now: Date) {
+export async function readCommissionMonth(tx: Transaction, tenantId: string, month: string, now: Date) {
   const period = monthBoundsUtc(month);
-  return getDatabase().transaction(async (tx) => {
-    const inMonth = and(
-      eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'),
-      gte(attendances.performedAt, period.start), lt(attendances.performedAt, period.end),
-    );
-    const touched = union(
-      tx.select({ id: followups.id }).from(followups).innerJoin(payments, and(eq(payments.tenantId, followups.tenantId), eq(payments.followupId, followups.id)))
-        .where(and(eq(followups.tenantId, tenantId), isNull(payments.deletedAt), gte(payments.receivedAt, period.start), lt(payments.receivedAt, period.end))),
-      tx.select({ id: followups.id }).from(followups).innerJoin(attendances, and(eq(attendances.tenantId, followups.tenantId), eq(attendances.followupId, followups.id)))
-        .where(inMonth),
-    );
-    const followupRows = await tx.select({ id: followups.id, offerType: followups.offerType, priceCents: followups.priceCents })
-      .from(followups).where(and(eq(followups.tenantId, tenantId), inArray(followups.id, touched)));
-    const itemRows = await tx.select({
-      id: followupItems.id, followupId: followupItems.followupId, createdAt: followupItems.createdAt, sessionsTotal: followupItems.sessionsTotal,
-      priceCents: followupItems.priceCents, comboId: followupItems.comboId, packagePriceCents: followupItems.packagePriceCents,
-    }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), inArray(followupItems.followupId, touched)));
-    const paymentRows = await tx.select({ followupId: payments.followupId, receivedAt: payments.receivedAt, amountCents: payments.amountCents })
-      .from(payments).where(and(eq(payments.tenantId, tenantId), isNull(payments.deletedAt), inArray(payments.followupId, touched)));
-    // Os atendimentos desses acompanhamentos, de qualquer mês, e os do mês sem acompanhamento.
-    const sessionRows = await tx.select({
-      id: attendances.id, followupId: attendances.followupId, followupItemId: attendances.followupItemId, status: attendances.status,
-      performedAt: attendances.performedAt, performedByUserId: attendances.performedByUserId, patientId: attendances.patientId,
-      procedureName: attendances.procedureName,
-    }).from(attendances).where(and(
-      eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'),
-      or(inArray(attendances.followupId, touched), and(isNull(attendances.followupId), inMonth)),
-    ));
+  const inMonth = and(
+    eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'),
+    gte(attendances.performedAt, period.start), lt(attendances.performedAt, period.end),
+  );
+  const touched = union(
+    tx.select({ id: followups.id }).from(followups).innerJoin(payments, and(eq(payments.tenantId, followups.tenantId), eq(payments.followupId, followups.id)))
+      .where(and(eq(followups.tenantId, tenantId), isNull(payments.deletedAt), gte(payments.receivedAt, period.start), lt(payments.receivedAt, period.end))),
+    tx.select({ id: followups.id }).from(followups).innerJoin(attendances, and(eq(attendances.tenantId, followups.tenantId), eq(attendances.followupId, followups.id)))
+      .where(inMonth),
+  );
+  const followupRows = await tx.select({ id: followups.id, offerType: followups.offerType, priceCents: followups.priceCents })
+    .from(followups).where(and(eq(followups.tenantId, tenantId), inArray(followups.id, touched)));
+  const itemRows = await tx.select({
+    id: followupItems.id, followupId: followupItems.followupId, createdAt: followupItems.createdAt, sessionsTotal: followupItems.sessionsTotal,
+    priceCents: followupItems.priceCents, comboId: followupItems.comboId, packagePriceCents: followupItems.packagePriceCents,
+  }).from(followupItems).where(and(eq(followupItems.tenantId, tenantId), inArray(followupItems.followupId, touched)));
+  const paymentRows = await tx.select({ followupId: payments.followupId, receivedAt: payments.receivedAt, amountCents: payments.amountCents })
+    .from(payments).where(and(eq(payments.tenantId, tenantId), isNull(payments.deletedAt), inArray(payments.followupId, touched)));
+  // Os atendimentos desses acompanhamentos, de qualquer mês, e os do mês sem acompanhamento.
+  const sessionRows = await tx.select({
+    id: attendances.id, followupId: attendances.followupId, followupItemId: attendances.followupItemId, status: attendances.status,
+    performedAt: attendances.performedAt, performedByUserId: attendances.performedByUserId, patientId: attendances.patientId,
+    procedureId: attendances.procedureId, procedureName: attendances.procedureName,
+  }).from(attendances).where(and(
+    eq(attendances.tenantId, tenantId), eq(attendances.status, 'performed'),
+    or(inArray(attendances.followupId, touched), and(isNull(attendances.followupId), inMonth)),
+  ));
 
-    const items = groupBy<ValuedItem & { followupId: string }, string>(itemRows, (row) => row.followupId);
-    const sessions = groupBy<ValuedAttendance & { followupId: string | null }, string | null>(sessionRows, (row) => row.followupId);
-    const received = groupBy(paymentRows, (row) => row.followupId);
-    const values = new Map<string, number | null>();
-    for (const followup of followupRows) {
-      for (const [id, cents] of sessionValues(followup, items.get(followup.id) ?? [], sessions.get(followup.id) ?? [])) values.set(id, cents);
-    }
-    const rates = await tx.select({ userId: professionalCommissions.userId, startsOn: professionalCommissions.startsOn, basisPoints: professionalCommissions.basisPoints })
-      .from(professionalCommissions).where(eq(professionalCommissions.tenantId, tenantId));
-    const report = commissionReport({
-      period, now, rates,
-      attendances: sessionRows.map((row) => ({ ...row, valueCents: values.get(row.id) ?? null })),
-      followups: followupRows.map((row) => ({ id: row.id, totalDueCents: row.priceCents, payments: received.get(row.id) ?? [] })),
-    });
-    return { report, attendances: sessionRows };
-  }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+  const items = groupBy<ValuedItem & { followupId: string }, string>(itemRows, (row) => row.followupId);
+  const sessions = groupBy<ValuedAttendance & { followupId: string | null }, string | null>(sessionRows, (row) => row.followupId);
+  const received = groupBy(paymentRows, (row) => row.followupId);
+  const values = new Map<string, number | null>();
+  for (const followup of followupRows) {
+    for (const [id, cents] of sessionValues(followup, items.get(followup.id) ?? [], sessions.get(followup.id) ?? [])) values.set(id, cents);
+  }
+  const rates = await tx.select({ userId: professionalCommissions.userId, startsOn: professionalCommissions.startsOn, basisPoints: professionalCommissions.basisPoints })
+    .from(professionalCommissions).where(eq(professionalCommissions.tenantId, tenantId));
+  const report = commissionReport({
+    period, now, rates,
+    attendances: sessionRows.map((row) => ({ ...row, valueCents: values.get(row.id) ?? null })),
+    followups: followupRows.map((row) => ({ id: row.id, totalDueCents: row.priceCents, payments: received.get(row.id) ?? [] })),
+  });
+  return { report, attendances: sessionRows };
 }
+
+const monthlyReport = (tenantId: string, month: string, now: Date) => getDatabase()
+  .transaction((tx) => readCommissionMonth(tx, tenantId, month, now), { isolationLevel: 'repeatable read', accessMode: 'read only' });
 
 const byName = <T extends { name: string; userId: string }>(rows: T[]) =>
   rows.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR') || a.userId.localeCompare(b.userId));

@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { QrCode, ReceiptText, Search } from 'lucide-react';
 import { useId, useState } from 'react';
 import { PaymentDialog } from '@/components/dialogs';
+import { ChargeSchedule } from '@/components/finance/ChargeSchedule';
 import { PixChargeDialog } from '@/components/pix/PixChargeDialog';
 import { QueryError } from '@/components/QueryState';
 import { StandardPlanNotice } from '@/components/StandardPlanNotice';
@@ -19,13 +20,13 @@ import { cn } from '@/lib/utils';
 
 export const paymentFilters = ['all', 'pending', 'paid'] as const;
 export type PaymentFilter = (typeof paymentFilters)[number];
-const filterLabels: Record<PaymentFilter, string> = { all: 'Todos', pending: 'A receber', paid: 'Quitados' };
+const filterLabels: Record<PaymentFilter, string> = { all: 'Todos', pending: 'Em aberto', paid: 'Quitados' };
 const PAGE = 30, RECENT_PAYMENTS = 2;
 
 const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 /** O que falta receber. O que foi cancelado não recebe mais nada, então não deve. */
-const dueOf = (followup: Followup) => followup.status === 'cancelled' ? 0 : followupBalance(followup)?.due ?? 0;
-const receivedOf = (followup: Followup) => followupBalance(followup)?.received ?? 0;
+export const dueOf = (followup: Followup) => followup.status === 'cancelled' ? 0 : followupBalance(followup)?.due ?? 0;
+export const receivedOf = (followup: Followup) => followupBalance(followup)?.received ?? 0;
 
 function situation(followup: Followup) {
   if (followup.status === 'cancelled') return { tone: 'danger', label: 'Cancelado' } as const;
@@ -123,7 +124,7 @@ export function FilterPills<T extends string>({ label, options, value, onChange 
 }
 
 /** Uma cobrança: situação, valores, pagamentos com recibo e as ações de receber. */
-export function ChargeRow({ followup, heading, detail, onPay, onCharge }: { followup: Followup; heading: string; detail?: string; onPay: () => void; onCharge: () => void }) {
+export function ChargeRow({ followup, heading, detail, readOnly = false, onPay, onCharge }: { followup: Followup; heading: string; detail?: string; readOnly?: boolean; onPay: () => void; onCharge: () => void }) {
   const { has, isPending, isError } = useEntitlements();
   const canCharge = useCanChargePix()(followup);
   const title = useId();
@@ -145,8 +146,9 @@ export function ChargeRow({ followup, heading, detail, onPay, onCharge }: { foll
           <Amount label="Recebido" cents={receivedOf(followup)} />
           <Amount label="Falta receber" cents={due} strong={due > 0} />
         </dl>
+        <ChargeSchedule followup={followup} readOnly={readOnly} />
         <PaymentList followup={followup} />
-        {due > 0 && (
+        {due > 0 && !readOnly && (
           <div className="flex flex-wrap items-center gap-2">
             {frozen
               ? <span className="text-sm text-[#5b6862]">{followup.offerType === 'event' ? 'Congelado: financeiro de eventos disponível no Pró' : 'Congelado no plano Free'}</span>

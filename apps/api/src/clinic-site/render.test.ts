@@ -1,3 +1,4 @@
+import { LEGAL_VERSION } from '@clinicare/config/legal';
 import { describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { BASE_URL, COMPLETE, FAILED, IDLE, LONG, MINIMAL, PHOTOS, SENT, hostile } from './fixtures';
@@ -40,7 +41,7 @@ describe('escape', () => {
               expect(name).not.toMatch(/^on|^style$|^srcdoc$|^autofocus$/);
               if (name === 'src') expect(value).toMatch(/^\/(?!\/)/);
               if (name === 'action') expect(value).toMatch(/^\/c\/[^/"<>]+#contato$/);
-              if (name === 'href' && tag === 'a') expect(value).toMatch(/^(#c-|#contato$|https:\/\/(wa\.me\/5588999990000\?text=|www\.google\.com\/maps\/search\/\?api=1&|www\.instagram\.com\/aurora\/$))/);
+              if (name === 'href' && tag === 'a') expect(value).toMatch(/^(#c-|#contato$|\/privacidade\?clinica=[^\/"<>]+$|https:\/\/(wa\.me\/5588999990000\?text=|www\.google\.com\/maps\/search\/\?api=1&|www\.instagram\.com\/aurora\/$))/);
               if (name === 'href' && tag === 'link') expect(value.startsWith('/') || value.startsWith(`${BASE_URL}/c/`)).toBe(true);
             }
           }
@@ -167,6 +168,14 @@ describe('formulário', () => {
     expect('checked' in await field(page, 'consent')).toBe(false);
     expect('required' in await field(page, 'service')).toBe(false);
     expect('required' in await field(page, 'message')).toBe(false);
+  });
+
+  test('consentimento: caixa desmarcada, obrigatória, com a clínica, a política e a versão do texto', async () => {
+    const { html: page } = render(COMPLETE);
+    expect('required' in await field(page, 'consent')).toBe(true);
+    expect(await field(page, 'consentVersion')).toMatchObject({ type: 'hidden', value: LEGAL_VERSION });
+    expect(page).toContain('<span>Autorizo Estúdio Aurora');
+    expect(page).toContain('<a href="/privacidade?clinica=estudio-aurora" target="_blank" rel="noopener">Política de Privacidade</a>');
   });
 
   test('honeypot fora da tela, do teclado e do leitor', async () => {

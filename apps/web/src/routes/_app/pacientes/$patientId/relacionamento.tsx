@@ -2,9 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { ArrowLeft, CalendarClock, CalendarDays, Clock, HandCoins, Hourglass, Repeat, Sparkles, UserX, Wallet } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { usePatient } from '@/components/patient/record';
 import { QueryError } from '@/components/QueryState';
 import { currency, duration, monthLabel, shortDate } from '@/lib/format';
-import { patientsQuery, relationshipQuery, saasSubscriptionQuery } from '@/lib/queries';
+import { relationshipQuery, saasSubscriptionQuery } from '@/lib/queries';
 import { useEntitlements } from '@/lib/entitlements';
 import { PlansLink } from '@/components/PlansLink';
 import { usePermissions } from '@/lib/permissions';
@@ -37,8 +38,8 @@ function Relationship() {
   const { patientId } = Route.useParams();
   const subscription = useQuery(saasSubscriptionQuery);
   const canSeeRelationship = useEntitlements().has('patient.relationship_indicators');
-  const report = useQuery({ ...relationshipQuery(patientId), enabled: canSeeRelationship }), patients = useQuery(patientsQuery);
-  const patient = patients.data?.find((candidate) => candidate.id === patientId);
+  const report = useQuery({ ...relationshipQuery(patientId), enabled: canSeeRelationship });
+  const { patient } = usePatient(patientId);
   const canSeePayments = usePermissions().can('payments');
   const data = report.data, totals = data?.totals;
   // A API omite os valores sem a permissão de pagamentos: os blocos de dinheiro somem, em vez de mostrar zero.

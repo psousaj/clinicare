@@ -21,6 +21,8 @@ export const PERMISSION_MATRIX = {
   finance: ['admin'],
   crm: ['admin', 'reception'],
   'patients.export': ['admin'],
+  // Arquivar, reativar, apagar e ver os arquivados (ADR 0025).
+  'patients.remove': ['admin'],
   'clinic.manage': ['admin'],
 } as const satisfies Record<string, readonly ClinicRole[]>;
 export type Permission = keyof typeof PERMISSION_MATRIX;
@@ -110,9 +112,27 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'GET /api/patients/:id/export': 'patients.export',
   'POST /api/patients': 'patients.write',
   'PUT /api/patients/:id': 'patients.write',
-  'DELETE /api/patients/:id': 'patients.write',
+  'GET /api/patients/:id/removal': 'patients.remove',
+  'POST /api/patients/:id/archive': 'patients.remove',
+  'POST /api/patients/:id/unarchive': 'patients.remove',
+  'POST /api/patients/:id/erase': 'patients.remove',
   'GET /api/patients/:id/relationship': 'clinical',
   'GET /api/patients/:id/history': 'clinical',
+
+  // Evolução e problemas (ADR 0022). Escrever exige também `patient.clinical_notes` no plano.
+  'GET /api/patients/:id/clinical-notes': 'clinical',
+  'POST /api/patients/:id/clinical-notes': 'clinical',
+  'POST /api/clinical-notes/:id/void': 'clinical',
+  'GET /api/patients/:id/problems': 'clinical',
+  'POST /api/patients/:id/problems': 'clinical',
+  'POST /api/patient-problems/:id/resolve': 'clinical',
+
+  // Anexos e exames. Só enviar exige também `patient.attachments` no plano.
+  'GET /api/patients/:id/attachments': 'clinical',
+  'POST /api/patients/:id/attachments/presign': 'clinical',
+  'POST /api/patients/:id/attachments': 'clinical',
+  'GET /api/patient-attachments/:id/file': 'clinical',
+  'DELETE /api/patient-attachments/:id': 'clinical',
 
   // Catálogo
   'GET /api/procedures': 'catalog.read',
@@ -159,6 +179,18 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/payments': 'payments',
   'DELETE /api/payments/:id': 'payments',
 
+  // Vencimentos (ADR 0021). Gravar parcelas exige também `finance.installments`; ler e remover, não.
+  'PUT /api/followups/:id/installments': 'payments',
+  'GET /api/receivables': 'payments',
+
+  // Orçamento (ADR 0024): administrador e recepção. Escrever exige `sales.quotes`; a lista continua legível sem ele.
+  'GET /api/quotes': 'crm',
+  'POST /api/quotes': 'crm',
+  'PUT /api/quotes/:id': 'crm',
+  'POST /api/quotes/:id/send': 'crm',
+  'POST /api/quotes/:id/cancel': 'crm',
+  'POST /api/quotes/:id/open': 'crm',
+
   // Pix: a chave é da gestão; quem cobra só descobre se está configurada (a resposta é cortada no handler).
   'GET /api/clinic/pix-settings': 'payments',
   'PUT /api/clinic/pix-settings': 'clinic.manage',
@@ -173,6 +205,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PATCH /api/finance/expenses/:id/payment': 'finance',
   'DELETE /api/finance/expenses/:id': 'finance',
   'GET /api/finance/report': 'finance',
+  'GET /api/finance/management-report': 'finance',
   'GET /api/finance/commissions': 'finance',
   'GET /api/finance/commissions/:userId': 'finance',
   'GET /api/finance/commission-rates': 'finance',
@@ -217,6 +250,17 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'GET /api/message-templates': 'schedule',
   'PUT /api/message-templates/:kind': 'clinic.manage',
   'DELETE /api/message-templates/:kind': 'clinic.manage',
+
+  // Recepção e caixa do dia (ADR 0019). No caixa, quem não tem `finance` recebe só o que registrou.
+  'GET /api/reception/today': 'schedule',
+  'POST /api/appointments/:id/arrival': 'schedule',
+  'DELETE /api/appointments/:id/arrival': 'schedule',
+  'GET /api/reception/cash': 'payments',
+  // Bloqueios da agenda (ADR 0020).
+  'GET /api/schedule-blocks': 'schedule',
+  'POST /api/schedule-blocks': 'schedule',
+  'PUT /api/schedule-blocks/:id': 'schedule',
+  'DELETE /api/schedule-blocks/:id': 'schedule',
 
   // Agenda
   'GET /api/appointments/tomorrow-confirmations': 'schedule',

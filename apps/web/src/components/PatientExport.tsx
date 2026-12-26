@@ -1,5 +1,4 @@
-import { Download } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -25,14 +24,14 @@ function readFailure(frame: HTMLIFrameElement): string | null {
 /**
  * Exportação LGPD da ficha. O navegador baixa direto da API por um iframe oculto: o ZIP não passa pela memória da página e,
  * se a API recusar, a resposta dela é lida ali. Com um link comum, o erro viraria um arquivo; com `fetch`, o ZIP iria para a memória.
+ * Monte na página, não dentro de uma aba: trocar de aba desmontaria o iframe e interromperia o download.
  */
-export function PatientExport({ patientId, patientName }: { patientId: string; patientName: string }) {
-  const [open, setOpen] = useState(false);
+export function PatientExport({ patientId, patientName, open, onOpenChange }: { patientId: string; patientName: string; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ error?: string } | null>(null);
+  useEffect(() => { if (open) setState(null); }, [open]);
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => { setState(null); setOpen(true); }}><Download aria-hidden="true" /> Exportar dados (LGPD)</Button>
       {/* Fora do diálogo: fechá-lo não pode interromper um download que ainda não começou. */}
       {attempt > 0 && (
         <iframe
@@ -46,7 +45,7 @@ export function PatientExport({ patientId, patientName }: { patientId: string; p
           }}
         />
       )}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="font-[Manrope] text-xl font-bold tracking-tight">Exportar dados de {patientName}</DialogTitle>
@@ -70,7 +69,7 @@ export function PatientExport({ patientId, patientName }: { patientId: string; p
             ? <p role="alert" className="m-0 text-sm text-destructive">{state.error}</p>
             : <p role="status" className="m-0 text-sm">Preparando o arquivo. O download começa sozinho e aparece no navegador; deixe esta página aberta até lá. Se ele avisar que falhou, baixe de novo.</p>)}
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>Fechar</Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Fechar</Button>
             <Button type="button" onClick={() => { setState({}); setAttempt((count) => count + 1); }}>{attempt > 0 && state ? 'Baixar de novo' : 'Baixar arquivo'}</Button>
           </DialogFooter>
         </DialogContent>

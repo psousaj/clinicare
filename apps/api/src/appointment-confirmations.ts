@@ -11,6 +11,8 @@ import {
   appointmentConfirmations, appointments, authUsers, buildPatientAad, decryptValue, getDatabase, patients, tenants,
 } from '@clinicare/db';
 import { civilDateOf, civilDayStart, civilTimeOf, clinicTimeZone, nextCivilDate } from './civil-date';
+import { privacyPath } from '@clinicare/config/legal';
+import { recordConsent } from './consents';
 import { appUrl } from './email-delivery';
 import { hasEntitlement, requireEntitlement } from './entitlements';
 import { logoUrl } from './identity-images';
@@ -212,11 +214,12 @@ export async function readConfirmation(token: string, now = new Date()) {
     time: civilTimeOf(appointment.startsAt),
     timeZone: clinicTimeZone(),
     confirmed: confirmation.confirmedAt !== null,
+    privacyPath: privacyPath(confirmation.tenantId),
   };
 }
 
 /** Idempotente: repetir devolve o mesmo instante. */
-export async function confirmPresence(token: string, now = new Date()) {
+export async function confirmPresence(token: string, consentVersion: string, now = new Date()) {
   const { confirmation } = await publicLink(token, now);
   return getDatabase().transaction(async (tx) => {
     // A trava espera quem estiver remarcando ou cancelando; a releitura decide com o que ficou gravado.
@@ -224,7 +227,10 @@ export async function confirmPresence(token: string, now = new Date()) {
     const current = (await usableLink(tx, token, now)).confirmation;
     const confirmedAt = current.confirmedAt ?? now;
     // `updatedAt` fica como está: é quando o link atual foi gerado.
-    if (!current.confirmedAt) await tx.update(appointmentConfirmations).set({ confirmedAt }).where(eq(appointmentConfirmations.id, current.id));
+    if (!current.confirmedAt) {
+      await tx.update(appointmentConfirmations).set({ confirmedAt }).where(eq(appointmentConfirmations.id, current.id));
+      await recordConsent(tx, current.tenantId, consentVersion, { appointmentId: current.appointmentId });
+    }
     return { confirmed: true as const, confirmedAt };
   });
 }
