@@ -10,8 +10,8 @@ const textOf = (document: typeof PRIVACY_POLICY) => [
 ].join('\n');
 
 describe('textos legais', () => {
-  it('não tem dado provisório; falta só a revisão jurídica da versão 2026-12-26', () => {
-    expect(legalPendencies()).toEqual(['revisão jurídica dos textos']);
+  it('não tem dado provisório nem revisão pendente', () => {
+    expect(legalPendencies()).toEqual([]);
   });
 
   // Portão do fechamento da versão: `bun run legal:check`.
