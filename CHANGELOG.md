@@ -4,7 +4,7 @@ Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A v
 
 Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
 
-## [2.4.0] - Não lançado
+## [2.4.0] - 2026-12-26
 
 ### Alterado
 - Contratos: a clínica não escolhe mais quais dados o contrato pode usar nem quais são obrigatórios. Toda variável está sempre disponível, e o sistema exige o que o documento usa; a data de aplicação é opcional e fica em branco. Versões já publicadas continuam gerando como foram publicadas.
