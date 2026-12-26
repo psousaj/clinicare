@@ -213,11 +213,13 @@ export async function sendContractByWhatsapp(tenantId: string, contractId: strin
     if (!pending) throw notPending();
     const [previous] = await database.select().from(whatsappContractDeliveries)
       .where(and(eq(whatsappContractDeliveries.tenantId, tenantId), eq(whatsappContractDeliveries.followupContractId, contractId)));
-    if (previous && Math.abs(Date.now() - previous.updatedAt.getTime()) < REPEAT_GUARD_MS) {
+    const phone = phoneOf(tenantId, pending.patient);
+    // Com o telefone corrigido, o envio de há pouco foi para o número antigo: não é clique repetido.
+    const samePhone = !phone || codeMatches(pending.identity, phone);
+    if (previous && samePhone && Math.abs(Date.now() - previous.updatedAt.getTime()) < REPEAT_GUARD_MS) {
       if (previous.status === 'sent') return { status: 'sent' as const, sentAt: previous.sentAt! };
       if (previous.status === 'failed' && UNCONFIRMED_ERRORS.includes(previous.errorCode ?? '')) throw unconfirmed();
     }
-    const phone = phoneOf(tenantId, pending.patient);
     if (!phone) throw failure('O paciente não tem um telefone que receba WhatsApp. Confira o cadastro.', 409, 'PATIENT_PHONE_MISSING');
     if (stuck(pending, phone)) throw phoneChanged();
     const row = await readWhatsapp(tenantId);

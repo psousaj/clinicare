@@ -438,7 +438,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     const phone = await changePhone(followup.patientId);
     // Antes do envio nada muda.
     expect(await verify(old!, phone)).toBe(403);
-    await age(contractId);
+    // Logo depois do primeiro: com outro telefone, não conta como clique repetido.
     expect((await send(main, contractId)).status).toBe(200);
     expect(fake.sent[1]!.phone).toBe(`55${phone}@s.whatsapp.net`);
     const [fresh] = tokensIn(fake.sent[1]!.body);
