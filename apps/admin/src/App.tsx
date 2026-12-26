@@ -3,11 +3,12 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useStat
 import {
   type Admin, api, ApiError, type CatalogPlan, type ClinicDetail, type ClinicFeature, type ClinicSummary, commercialStatus, type Feature,
   formatDateTime, formatPrice, type PlanEmail, planEmailMessages, type PlanId, planNames, type PlanRequest, type SubscriptionStatus,
-  type CreatedClinic, type TemporaryCredential,
+  type CreatedClinic, type StorageUsage, type TemporaryCredential,
 } from './api';
 import { clinicFeatureActions } from './clinic-feature-actions';
 import { type PlanMatrix as PlanMatrixState, planFeaturesViolation, planToSaveFirst } from './plan-matrix';
 import { parsePriceToCents } from './price';
+import { formatBytes, formatFileCount } from './storage-usage';
 
 type Route = { view: 'clinics' } | { view: 'clinic'; id: string } | { view: 'requests' } | { view: 'plans' };
 
@@ -173,6 +174,13 @@ function CredentialBox({ credential, onClose }: { credential: TemporaryCredentia
 
 const PlanBadge = ({ plan }: { plan: PlanId }) => <span className={`badge plan-${plan}`}>{planNames[plan]}</span>;
 
+/** Espaço e quantidade de arquivos na lista: não medida e medida sem arquivos são situações diferentes. */
+function StorageCell({ storage }: { storage: StorageUsage | null }) {
+  if (!storage) return <span className="muted">Ainda não medido</span>;
+  if (storage.files === 0) return <span className="muted">{formatFileCount(0)}</span>;
+  return <><strong>{formatBytes(storage.bytes)}</strong><small>{formatFileCount(storage.files)}</small></>;
+}
+
 function Clinics({ onUnauthorized }: { onUnauthorized: () => void }) {
   const clinics = useResource<ClinicSummary[]>('/api/clinics', onUnauthorized);
   const [search, setSearch] = useState('');
@@ -198,7 +206,7 @@ function Clinics({ onUnauthorized }: { onUnauthorized: () => void }) {
       <PageState loading={clinics.loading} error={clinics.error}>
         {clinics.data && <div className="card table-card">
           <table>
-            <thead><tr><th>Clínica</th><th>Acesso atual</th><th>Situação comercial</th><th>Conta</th><th>Solicitação</th></tr></thead>
+            <thead><tr><th>Clínica</th><th>Acesso atual</th><th>Situação comercial</th><th>Conta</th><th>Arquivos</th><th>Solicitação</th></tr></thead>
             <tbody>
               {visible.map((clinic) => (
                 <tr key={clinic.id}>
@@ -206,10 +214,11 @@ function Clinics({ onUnauthorized }: { onUnauthorized: () => void }) {
                   <td><PlanBadge plan={clinic.effectivePlan} /></td>
                   <td>{commercialStatus(clinic.subscription)}</td>
                   <td>{clinic.active ? 'Ativa' : <span className="badge danger">Bloqueada</span>}</td>
+                  <td><StorageCell storage={clinic.storage} /></td>
                   <td>{clinic.pendingRequest ? <span className="badge warn">Quer {planNames[clinic.pendingRequest.requestedPlanId]}</span> : <span className="muted">—</span>}</td>
                 </tr>
               ))}
-              {visible.length === 0 && <tr><td colSpan={5} className="muted">Nenhuma clínica encontrada.</td></tr>}
+              {visible.length === 0 && <tr><td colSpan={6} className="muted">Nenhuma clínica encontrada.</td></tr>}
             </tbody>
           </table>
         </div>}
@@ -348,6 +357,13 @@ function Clinic({ id, onUnauthorized }: { id: string; onUnauthorized: () => void
                 {data.phone && <div><dt>Telefone</dt><dd>{data.phone}</dd></div>}
                 {data.address && <div><dt>Endereço</dt><dd>{data.address}</dd></div>}
               </dl>
+              <h3>Arquivos</h3>
+              <dl className="facts">
+                <div><dt>Espaço usado</dt><dd>{data.storage ? formatBytes(data.storage.bytes) : 'Ainda não medido'}</dd></div>
+                {data.storage && <div><dt>Quantidade</dt><dd>{formatFileCount(data.storage.files)}</dd></div>}
+                {data.storage && <div><dt>Medido em</dt><dd>{formatDateTime(data.storage.measuredAt)}</dd></div>}
+              </dl>
+              <p className="hint">Atualizado a cada 6 horas. Fotos de perfil e arquivos antigos sem dono identificado não entram.</p>
               <h3>Administradores</h3>
               <ul className="plain-list">
                 {data.administrators.map((admin) => (

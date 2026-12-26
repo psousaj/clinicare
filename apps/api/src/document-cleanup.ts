@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { documentCleanupJobs, getDatabase } from '@clinicare/db';
 import { retryDocumentCleanupJobs } from './clinical';
 import { logger } from './logger';
+import { schedulePeriodically } from './periodic';
 
 const INTERVAL_MS = 15 * 60 * 1000;
 const FIRST_RUN_MS = 30 * 1000;
@@ -31,29 +32,8 @@ export async function runDocumentCleanupRound(processClinic = retryDocumentClean
   return summary;
 }
 
-/** Primeira rodada pouco depois de subir, as seguintes no intervalo, nunca duas ao mesmo tempo. Devolve como parar. */
 export function scheduleDocumentCleanup({ initialDelayMs = FIRST_RUN_MS, intervalMs = INTERVAL_MS, run = runDocumentCleanupRound as () => Promise<unknown> } = {}) {
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await run();
-    } catch (error) {
-      logger.error('document_cleanup.round_error', { error: error instanceof Error ? error.name : 'desconhecido' });
-    } finally {
-      running = false;
-    }
-  };
-  const first = setTimeout(tick, initialDelayMs);
-  const every = setInterval(tick, intervalMs);
-  // Os temporizadores não seguram o processo aberto.
-  first.unref();
-  every.unref();
-  return () => {
-    clearTimeout(first);
-    clearInterval(every);
-  };
+  return schedulePeriodically({ errorEvent: 'document_cleanup.round_error', initialDelayMs, intervalMs, run });
 }
 
 export function startDocumentCleanup(env: { NODE_ENV?: string } = process.env) {

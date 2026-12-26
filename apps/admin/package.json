@@ -12,7 +12,7 @@
     "build:standalone": "bun run build:manyforge",
     "manage": "bun server/manage.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test server",
+    "test": "bun test server src",
     "test:integration": "DATABASE_URL=${DATABASE_URL:?Set DATABASE_URL to run PostgreSQL integration tests} bun test --max-concurrency=1 server/admin.integration.test.ts"
   },
   "dependencies": {

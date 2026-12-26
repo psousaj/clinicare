@@ -107,12 +107,15 @@ export async function isRecentUpload(key: string) {
   }
 }
 
-/** Todos os objetos do bucket (ou do prefixo), uma página de cada vez. */
-export async function* listObjects(prefix?: string) {
+/**
+ * Todos os objetos do bucket (ou do prefixo), uma página de cada vez. Cada página tem limite de tempo: um storage que não
+ * responde vira erro, em vez de prender quem lista (a medição segura uma trava e uma conexão).
+ */
+export async function* listObjects(prefix?: string, { pageTimeoutMs = 60_000 } = {}) {
   if (!storage || !bucket) throw new Error('R2 is not configured.');
   let token: string | undefined;
   do {
-    const page: ListObjectsV2CommandOutput = await storage.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }));
+    const page: ListObjectsV2CommandOutput = await storage.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: token }), { abortSignal: AbortSignal.timeout(pageTimeoutMs) });
     for (const object of page.Contents ?? []) yield { key: object.Key!, lastModified: object.LastModified!, size: object.Size ?? 0 };
     token = page.IsTruncated ? page.NextContinuationToken : undefined;
   } while (token);

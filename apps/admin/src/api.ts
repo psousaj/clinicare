@@ -8,10 +8,13 @@ export type PlanRequest = {
   requestedByName: string | null; requestedByEmail: string | null;
   createdAt: string; resolvedAt: string | null; resolutionNote: string | null; resolvedByName: string | null;
 };
+/** Totais dos arquivos da clínica no storage. Sem o objeto (null), ela ainda não foi medida. */
+export type StorageUsage = { files: number; bytes: number; measuredAt: string };
 export type ClinicSummary = {
   id: string; name: string; active: boolean; createdAt: string; effectivePlan: PlanId; subscription: Subscription | null;
   pendingRequest: { id: string; requestedPlanId: PlanId; createdAt: string } | null;
   administrators: { name: string; email: string }[];
+  storage: StorageUsage | null;
 };
 export type ClinicDetail = Omit<ClinicSummary, 'pendingRequest' | 'administrators'> & {
   cnpj: string | null; address: string | null; phone: string | null;

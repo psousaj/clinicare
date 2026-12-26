@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
-  authUsers, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanRequests, saasPlans,
+  authUsers, clinicStorageUsage, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanRequests, saasPlans,
   saasSubscriptionEvents, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { deactivateTenant, reactivateTenant, TenantClosingError } from '@clinicare/api/src/admin-commands';
@@ -60,12 +60,21 @@ export async function latestSubscriptions(tenantIds: string[]) {
   return latest;
 }
 
+/** Os totais que a API mediu no bucket (arquivos e bytes, nada mais). Clínica fora do mapa ainda não foi medida. */
+async function storageUsage(tenantIds: string[]) {
+  if (!tenantIds.length) return new Map<string, { files: number; bytes: number; measuredAt: Date }>();
+  const { tenantId, files, bytes, measuredAt } = clinicStorageUsage;
+  const rows = await getDatabase().select({ tenantId, files, bytes, measuredAt }).from(clinicStorageUsage).where(inArray(tenantId, tenantIds));
+  return new Map(rows.map(({ tenantId: id, ...usage }) => [id, usage]));
+}
+
 // O painel enxerga dados comerciais e de conta da clínica, nunca dados clínicos de pacientes.
 export async function listClinics() {
   const db = getDatabase();
   const clinics = await db.select().from(tenants).orderBy(tenants.name);
   const ids = clinics.map((clinic) => clinic.id);
   const subscriptions = await latestSubscriptions(ids);
+  const usage = await storageUsage(ids);
   const pending = ids.length ? await db.select({ tenantId: saasPlanRequests.tenantId, id: saasPlanRequests.id, requestedPlanId: saasPlanRequests.requestedPlanId, createdAt: saasPlanRequests.createdAt })
     .from(saasPlanRequests).where(and(inArray(saasPlanRequests.tenantId, ids), eq(saasPlanRequests.status, 'pending'))) : [];
   const administrators = ids.length ? await db.select({ tenantId: userTenantMemberships.tenantId, name: authUsers.name, email: authUsers.email })
@@ -78,6 +87,7 @@ export async function listClinics() {
     ...describeSubscription(subscriptions.get(clinic.id)),
     pendingRequest: pending.find((request) => request.tenantId === clinic.id) ?? null,
     administrators: administrators.filter((admin) => admin.tenantId === clinic.id).map(({ name, email }) => ({ name, email })),
+    storage: usage.get(clinic.id) ?? null,
   }));
 }
 
@@ -102,11 +112,13 @@ export async function getClinic(tenantId: string) {
     .where(eq(saasSubscriptionEvents.tenantId, tenantId))
     .orderBy(desc(saasSubscriptionEvents.occurredAt)).limit(100);
   const requests = await listPlanRequests({ tenantId });
+  const usage = await storageUsage([tenantId]);
   return {
     id: clinic.id, name: clinic.name, cnpj: clinic.cnpj, address: clinic.address, phone: clinic.phone,
     active: clinic.active, createdAt: clinic.createdAt,
     ...describeSubscription(subscriptions.get(tenantId)),
     administrators,
+    storage: usage.get(clinic.id) ?? null,
     events: events.map(({ platformAdminName, clinicUserName, ...event }) => ({ ...event, actorName: platformAdminName ?? clinicUserName ?? 'Desconhecido', actorKind: platformAdminName ? 'platform' : 'clinic' })),
     requests,
   };

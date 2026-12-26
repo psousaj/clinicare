@@ -17,7 +17,7 @@ import {
   signatureEvents, signatureEvidence, signatureExternalAttempts, signatureExternalReceipts, signatureOperations, signatureParticipants,
   signaturePreviewCandidates, signatureProcesses, signatureRevisions, signatureTokens, anamnesisProcedures, anamnesisVersions, applicationProducts,
   attendanceApplications, clinicAuditLog, clinicEntitlements, clinicExpenses, clinicInvitations, clinicMessageTemplates, clinicPixSettings,
-  clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicSubscriptions, comboAnamneses, comboItems, combos,
+  clinicSitePhotos, clinicSites, clinicSiteServices, clinicSiteSlugs, clinicStorageUsage, clinicSubscriptions, comboAnamneses, comboItems, combos,
   contractVersionPdfUploadIntents, documentCleanupJobs, eventAnamneses, eventContracts, eventItems, events, followupSnapshots, pdfUploadIntents,
   planVersionAnamneses, planVersionContracts, planVersionItems, planVersions, plans, platformAdminAuditLog, procedureVersions, professionalCommissions,
   professionals, quotes, saasFeatures, saasPlanRequests, saasSubscriptionEvents, scheduleBlocks, signatureStorageCleanupJobs, tenants,
@@ -384,6 +384,7 @@ export async function seedClinicLevel(tenantId: string, professionalId: string, 
   const [feature] = await db.select({ id: saasFeatures.id }).from(saasFeatures).limit(1);
   await db.insert(clinicEntitlements).values({ tenantId, featureId: feature!.id, mode: 'grant', reason: `Cortesia interna ${tag}`, createdByAdminId: platformAdminId });
   await db.insert(platformAdminAuditLog).values({ adminId: platformAdminId, action: 'clinic.create', tenantId, detail: {} });
+  await db.insert(clinicStorageUsage).values({ tenantId, files: 1, bytes: 10, measuredAt: at('2026-03-01T00:00:00Z') });
 
   // Filas
   const queued = await store(pdf(`fila ${tag}`), 'application/pdf');
