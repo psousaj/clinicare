@@ -1,11 +1,13 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ClinicRole } from '@/lib/permissions';
 import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+// O Sonner repete no próximo `Toaster` os avisos ainda ativos.
+afterEach(() => { cleanup(); toast.dismiss(); vi.unstubAllGlobals(); });
 
 /** O que a API recusa (403) a cada papel: nenhuma aba pode pedir. */
 const denied: Record<ClinicRole, RegExp[]> = {
@@ -45,6 +47,47 @@ describe('dados para contratos no cadastro', () => {
     open('admin', '?aba=cadastro');
     expect(await contractData()).toHaveTextContent('RG, endereço, estado civil e profissão ainda não informados.');
     expect(within(await contractData()).queryByRole('term')).not.toBeInTheDocument();
+  });
+});
+
+describe('telefone corrigido no cadastro', () => {
+  async function save(role: ClinicRole, revokedContractLinks: number) {
+    const session = open(role, '?aba=cadastro', { 'PUT /api/patients/p1': () => ({ ...patient, revokedContractLinks }) });
+    await session.user.click(await screen.findByRole('button', { name: 'Editar paciente' }));
+    const phone = within(await screen.findByRole('dialog', { name: 'Editar paciente' })).getByLabelText('Telefone');
+    await session.user.clear(phone);
+    await session.user.type(phone, '88988887777');
+    const reads = session.called('GET', '/api/followups').length;
+    await session.user.click(screen.getByRole('button', { name: 'Salvar alterações' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Editar paciente' })).not.toBeInTheDocument());
+    expect(session.called('GET', '/api/followups').length).toBeGreaterThan(reads);
+    return session;
+  }
+
+  it('sem link cancelado, só confirma que salvou', async () => {
+    await save('admin', 0);
+    expect(await screen.findByText('Dados do paciente atualizados.')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('avisa que o link do número antigo foi cancelado e leva ao contrato', async () => {
+    const { user, router } = await save('professional', 1);
+    const notice = within(await screen.findByRole('dialog', { name: 'O contrato precisa ser enviado de novo' }));
+    expect(notice.getByText(/Os dados foram salvos.*o link de assinatura enviado ao número antigo foi cancelado/)).toBeVisible();
+    expect(screen.queryByText('Dados do paciente atualizados.')).not.toBeInTheDocument();
+    await user.click(notice.getByRole('link', { name: 'Ver contrato' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ aba: 'acompanhamentos' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('a recepção, que não vê contratos, sabe a quem pedir, e o foco vai para o nome do paciente', async () => {
+    const { user, refused } = await save('reception', 2);
+    const notice = within(await screen.findByRole('dialog', { name: 'Os contratos precisam ser enviados de novo' }));
+    expect(notice.getByText(/os links de assinatura de 2 contratos.*Peça a quem cuida dos contratos/)).toBeVisible();
+    expect(notice.queryByRole('link')).not.toBeInTheDocument();
+    await user.click(notice.getByRole('button', { name: 'Entendi' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: 'Marina Alves' })).toHaveFocus());
+    expect(refused).toEqual([]);
   });
 });
 

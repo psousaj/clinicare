@@ -76,6 +76,13 @@ describe('situação do envio', () => {
     [{ status: 'failed' as const, sentAt: SENT_AT }, 'O último envio pelo WhatsApp falhou; o anterior saiu às 10:29'],
     [{ status: 'unconfirmed' as const, sentAt: null }, 'Envio sem confirmação. Confira no celular da clínica.'],
     [{ status: 'unconfirmed' as const, sentAt: SENT_AT }, 'Envio sem confirmação. Confira no celular da clínica.'],
+    [{ status: 'sent' as const, sentAt: SENT_AT, linkRevoked: false }, 'Enviado pelo WhatsApp às 10:29'],
+    [{ status: 'sent' as const, sentAt: SENT_AT, linkRevoked: true }, 'O telefone mudou e o link antigo foi cancelado. Envie de novo.'],
+    [{ status: 'unconfirmed' as const, sentAt: SENT_AT, linkRevoked: true }, 'O telefone mudou e o link antigo foi cancelado. Envie de novo.'],
+    // Passado o prazo do link, pode ter sido só isso.
+    [{ status: 'sent' as const, sentAt: '2026-12-19T13:29:00.000Z', linkRevoked: true }, 'O link enviado não funciona mais. Envie de novo.'],
+    [{ status: 'unconfirmed' as const, sentAt: null, linkRevoked: true }, 'O link enviado não funciona mais. Envie de novo.'],
+    [{ status: 'failed' as const, sentAt: null, linkRevoked: true }, 'Não foi enviado pelo WhatsApp'],
   ])('%j', (delivery, text) => { expect(deliveryText(delivery)).toBe(text); });
 });
 
@@ -103,6 +110,19 @@ describe('contrato no acompanhamento', () => {
     expect(await screen.findByRole('menuitem', { name: /Copiar link.*O link já enviado deixa de valer/ })).toBeVisible();
     await user.keyboard('{Escape}');
     await user.click(await sendButton('Enviar de novo: Contrato de botox'));
+    await waitFor(() => expect(called('POST', SEND)).toHaveLength(1));
+  });
+
+  it('telefone mudou: diz que o link foi cancelado, e enviar de novo é a ação em destaque', async () => {
+    const { called, user } = card({}, { delivery: { status: 'sent', sentAt: SENT_AT, linkRevoked: true } });
+    expect(await screen.findByText('O telefone mudou e o link antigo foi cancelado. Envie de novo.')).toBeVisible();
+    expect(screen.queryByText(/Enviado pelo WhatsApp/)).not.toBeInTheDocument();
+    const again = await sendButton('Enviar de novo: Contrato de botox');
+    expect(again).toHaveAttribute('data-variant', 'default');
+    await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox' }));
+    expect(await screen.findByRole('menuitem', { name: 'Copiar link' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(again);
     await waitFor(() => expect(called('POST', SEND)).toHaveLength(1));
   });
 
@@ -257,6 +277,17 @@ describe('Documentos', () => {
     expect(await screen.findByText('Contrato enviado pelo WhatsApp para Marina.')).toBeInTheDocument();
     expect([...toasts()].map((item) => item.textContent)).toEqual(['Contrato enviado pelo WhatsApp para Marina.']);
     expect(screen.getByRole('button', { name: 'Enviar de novo: Contrato de botox' })).toBeEnabled();
+  });
+
+  it('link cancelado aparece na fila, com o envio em destaque, até sair um novo', async () => {
+    let delivery: unknown = { status: 'sent', sentAt: SENT_AT, linkRevoked: true };
+    const { user } = open({ 'GET /api/followups': () => [followup(delivery)], [`POST ${SEND}`]: () => { delivery = { status: 'sent', sentAt: SENT_AT, linkRevoked: false }; return delivery; } });
+    expect(await screen.findByText('O telefone mudou e o link antigo foi cancelado. Envie de novo.')).toBeVisible();
+    const again = await sendButton('Enviar de novo: Contrato de botox');
+    expect(again).toHaveAttribute('data-variant', 'default');
+    await user.click(again);
+    expect(await screen.findByText('Enviado pelo WhatsApp às 10:29')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Enviar de novo: Contrato de botox' })).toHaveAttribute('data-variant', 'outline');
   });
 
   it('guarda no menu copiar o link e reprocessar, com o motivo do bloqueio', async () => {

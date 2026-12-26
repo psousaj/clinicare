@@ -3,7 +3,8 @@ import type { FieldTemplateProps, ObjectFieldTemplateProps, RJSFSchema, RJSFVali
 import type { FormProps } from '@rjsf/core';
 import validator from '@rjsf/validator-ajv8';
 import { Check } from 'lucide-react';
-import { Fragment, type InputHTMLAttributes, type ReactNode } from 'react';
+import { Fragment, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { isExclusiveOption, toggleOption } from '@/lib/exclusiveOptions';
 import { formatCpf, formatDigits, formatPhone, isValidCpf, kindOf, optionsOf, type FieldKind, type FormSchema, type SchemaField } from '@/lib/fieldKinds';
 
 const masks: Partial<Record<FieldKind, (text: string) => string>> = { digits: formatDigits, phone: formatPhone, cpf: formatCpf };
@@ -84,18 +85,31 @@ function RadioWidget({ id, value, schema, disabled, readonly, required, onChange
   );
 }
 
+/** Para quem não vê as marcas saírem sozinhas. */
+const clearedText = (cleared: string[]) => cleared.length === 0 ? '' : cleared.length === 1 ? `“${cleared[0]}” foi desmarcada.` : 'As outras opções foram desmarcadas.';
+
+/** Marcar "Nenhum destes" tira as outras, e marcar outra tira "Nenhum destes". */
 function CheckboxesWidget({ id, value, schema, disabled, readonly, onChange }: WidgetProps) {
   const selected: unknown[] = Array.isArray(value) ? value : [], answers = optionsOf(schema as SchemaField);
+  const [announcement, setAnnouncement] = useState('');
+  function toggle(answer: string, checked: boolean) {
+    const next = toggleOption(answers, selected, answer, checked);
+    setAnnouncement(clearedText(next.cleared));
+    onChange(next.selected);
+  }
   return (
-    <div className="question-options" data-kind="multi">
-      {answers.map((answer, index) => (
-        <label key={answer} className="question-option">
-          <input id={`${id}-${index}`} type="checkbox" value={answer} checked={selected.includes(answer)} disabled={disabled || readonly} onChange={(event) => onChange(answers.filter((option) => option === answer ? event.target.checked : selected.includes(option)))} />
-          <span className="question-mark" data-square aria-hidden="true"><Check /></span>
-          <span>{answer}</span>
-        </label>
-      ))}
-    </div>
+    <>
+      <div className="question-options" data-kind="multi">
+        {answers.map((answer, index) => (
+          <label key={answer} className="question-option">
+            <input id={`${id}-${index}`} type="checkbox" value={answer} checked={selected.includes(answer)} disabled={disabled || readonly} onChange={(event) => toggle(answer, event.target.checked)} />
+            <span className="question-mark" data-square aria-hidden="true"><Check /></span>
+            <span>{answer}</span>
+          </label>
+        ))}
+      </div>
+      {answers.some(isExclusiveOption) && <span className="sr-only" aria-live="polite">{announcement}</span>}
+    </>
   );
 }
 

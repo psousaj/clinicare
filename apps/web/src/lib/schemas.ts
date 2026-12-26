@@ -54,6 +54,15 @@ export const anamnesisSchema = z.looseObject({
   procedureIds: z.array(refId).default([]),
   versions: z.array(anamnesisVersionSchema),
 });
+/** Quem mudou o formulário, da mudança mais recente para a mais antiga. `actor` nulo: a pessoa não existe mais. */
+export const anamnesisHistorySchema = z.looseObject({
+  entries: z.array(z.looseObject({
+    id: z.string(), at: z.string(), actor: z.string().nullable(),
+    action: z.enum(['created', 'updated', 'version', 'restored', 'deactivated', 'reactivated']),
+    changes: z.array(z.enum(['title', 'description', 'validity', 'questions'])),
+    version: z.number().nullable(),
+  })),
+});
 export const contractVersionSchema = z.looseObject({
   id: z.string().optional(),
   version: z.number(),
@@ -207,7 +216,11 @@ export const installmentSchema = z.looseObject({
 /** O que falta receber, repartido: atrasado + a vencer + sem vencimento. */
 export const receivableSchema = z.looseObject({ outstandingCents: z.number(), overdueCents: z.number(), upcomingCents: z.number(), undatedCents: z.number() });
 /** Último envio do link de assinatura pelo WhatsApp conectado da clínica. `unconfirmed`: a mensagem pode ou não ter chegado. */
-export const contractDeliverySchema = z.looseObject({ status: z.enum(['sent', 'failed', 'unconfirmed']), sentAt: z.string().nullable() });
+export const contractDeliverySchema = z.looseObject({
+  status: z.enum(['sent', 'failed', 'unconfirmed']), sentAt: z.string().nullable(),
+  /** O contrato ainda espera o paciente e nenhum link funciona: o telefone mudou ou o prazo do link acabou. */
+  linkRevoked: z.boolean().optional(),
+});
 export const followupSchema = z.looseObject({
   id: z.string(),
   patientId: refId,
@@ -550,6 +563,7 @@ export type PixCharge = z.infer<typeof pixChargeSchema>;
 export type MessageTemplate = z.infer<typeof messageTemplateSchema>;
 export type SignaturePending = z.infer<typeof signaturePendingSchema>;
 export type ContractDelivery = z.infer<typeof contractDeliverySchema>;
+export type AnamnesisHistoryEntry = z.infer<typeof anamnesisHistorySchema>['entries'][number];
 export type WhatsappConnection = z.infer<typeof whatsappConnectionSchema>;
 export type UpcomingConfirmation = z.infer<typeof upcomingConfirmationsSchema>['appointments'][number];
 export type PublicConfirmation = z.infer<typeof publicConfirmationSchema>;
