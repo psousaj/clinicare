@@ -9,7 +9,7 @@ import { copyTextToClipboard } from '@/lib/clipboard';
 import { useEntitlements, WHATSAPP_AUTOMATION_FEATURE } from '@/lib/entitlements';
 import { civil, CLINIC_TIME_ZONE, clinicToday } from '@/lib/finance';
 import { usePermissions } from '@/lib/permissions';
-import { CONTRACT_PHONE_CHANGED, createSignatureLink, keys, patientsQuery, sendContractByWhatsapp, useRefreshSignatureLink, whatsappQuery } from '@/lib/queries';
+import { createSignatureLink, keys, patientsQuery, sendContractByWhatsapp, useRefreshSignatureLink, whatsappQuery } from '@/lib/queries';
 import type { ContractDelivery } from '@/lib/schemas';
 import { firstName, phoneProblem, reserveTab, useMessageTemplate } from '@/lib/whatsapp';
 
@@ -56,8 +56,8 @@ const UNAVAILABLE = 'WHATSAPP_UNAVAILABLE';
 const NOT_PENDING = 'CONTRACT_NOT_PENDING';
 const codeOf = (error: unknown) => error instanceof ApiError ? error.code ?? '' : '';
 
-/** O que ficou para a pessoa ler ou fazer. `url`: o navegador barrou a aba, e a mensagem espera um toque. `own`: oferece o WhatsApp dela. `phoneChanged`: antes é preciso reprocessar o PDF. */
-export type SendNotice = { tone: 'info' | 'error'; text: string; url?: string; own?: boolean; phoneChanged?: boolean };
+/** O que ficou para a pessoa ler ou fazer. `url`: o navegador barrou a aba, e a mensagem espera um toque. `own`: oferece o WhatsApp dela. */
+export type SendNotice = { tone: 'info' | 'error'; text: string; url?: string; own?: boolean };
 
 /** Envio do link de um contrato que espera o paciente. Sem `participantId` não há o que enviar, e nada é consultado. */
 export function useSendContract({ followupContractId, participantId, patientId }: { followupContractId: string; participantId: string | undefined; patientId: string }) {
@@ -105,7 +105,7 @@ export function useSendContract({ followupContractId, participantId, patientId }
     onError: (error) => {
       // A linha sai da tela (ou muda) assim que a lista é relida: só o aviso flutuante sobrevive.
       if (codeOf(error) === NOT_PENDING) toast.info('Este contrato não está mais esperando a assinatura do paciente.');
-      else setNotice({ tone: 'error', text: REFUSED[codeOf(error)] ?? error.message, own: codeOf(error) === UNAVAILABLE, phoneChanged: codeOf(error) === CONTRACT_PHONE_CHANGED });
+      else setNotice({ tone: 'error', text: REFUSED[codeOf(error)] ?? error.message, own: codeOf(error) === UNAVAILABLE });
     },
     onSettled: () => {
       for (const queryKey of [keys.followups, keys.signaturePending, ['signature-history'], keys.whatsapp]) void queryClient.invalidateQueries({ queryKey });
@@ -132,13 +132,11 @@ export function useCopySignatureLink() {
   const refresh = useRefreshSignatureLink();
   const [link, setLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [phoneChanged, setPhoneChanged] = useState(false);
   const timer = useRef<number | null>(null);
   const stop = () => { if (timer.current !== null) window.clearTimeout(timer.current); };
   useEffect(() => stop, []);
 
   async function copy(participantId: string) {
-    setPhoneChanged(false);
     const url = await refresh.mutateAsync(participantId);
     setLink(url);
     setCopied(true);
@@ -148,18 +146,6 @@ export function useCopySignatureLink() {
       (ok) => ok ? toast.success('Link copiado — é só colar no navegador.') : toast.info('Não copiou sozinho — selecione e copie o link abaixo.'),
     );
   }
-  return {
-    link, copied, isPending: refresh.isPending,
-    /** Não saiu link: antes é preciso reprocessar o PDF. */
-    phoneChanged,
-    dismiss: () => setPhoneChanged(false),
-    copy: (participantId: string) => {
-      void copy(participantId).catch((error) => {
-        // As outras falhas já viraram aviso na própria mutação.
-        if (codeOf(error) !== CONTRACT_PHONE_CHANGED) return;
-        setLink(null);
-        setPhoneChanged(true);
-      });
-    },
-  };
+  // A falha já virou aviso na própria mutação.
+  return { link, copied, isPending: refresh.isPending, copy: (participantId: string) => { void copy(participantId).catch(() => undefined); } };
 }

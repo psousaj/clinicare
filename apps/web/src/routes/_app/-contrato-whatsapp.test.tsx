@@ -14,8 +14,7 @@ import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 import { subscriptionFor } from '@/test-subscription';
 
 const SENT_AT = '2026-12-26T13:29:00.000Z';
-const SEND = '/api/followup-contracts/c1/whatsapp', REFRESH = '/api/signature-participants/pat1/refresh', REPROCESS = '/api/followup-contracts/c1/reprocess';
-const PHONE_CHANGED = 'O telefone mudou depois que o paciente começou a assinar. Reprocesse o PDF e depois envie de novo.';
+const SEND = '/api/followup-contracts/c1/whatsapp', REFRESH = '/api/signature-participants/pat1/refresh';
 
 let patientSigned = false;
 let tab: { opener: unknown; closed: boolean; close: ReturnType<typeof vi.fn>; location: { replace: ReturnType<typeof vi.fn> }; document: { title: string; body: { textContent: string } } };
@@ -158,53 +157,6 @@ describe('contrato no acompanhamento', () => {
     expect(await screen.findByRole('menuitem', { name: /Copiar link.*O link já enviado deixa de valer/ })).toBeVisible();
   });
 
-  describe('CONTRACT_PHONE_CHANGED: o caminho é reprocessar o PDF, ali mesmo', () => {
-    const changed = () => reply(409, { error: 'x', code: 'CONTRACT_PHONE_CHANGED' });
-    const reprocessed = { [`POST ${REPROCESS}`]: () => ({}) };
-
-    it('ao enviar pela clínica', async () => {
-      const confirm = vi.fn(() => true);
-      vi.stubGlobal('confirm', confirm);
-      const { called, user } = card({ [`POST ${SEND}`]: changed, ...reprocessed }, { reprocessable: true });
-      await user.click(await sendButton());
-      const notice = await screen.findByRole('alert');
-      expect(notice).toHaveTextContent(PHONE_CHANGED);
-      expect(screen.queryByRole('button', { name: 'Enviar pelo meu WhatsApp' })).not.toBeInTheDocument();
-      expect(called('POST', REFRESH)).toHaveLength(0);
-      await user.click(within(notice).getByRole('button', { name: 'Reprocessar PDF' }));
-      expect(confirm).toHaveBeenCalledOnce();
-      await waitFor(() => expect(called('POST', REPROCESS)).toHaveLength(1));
-    });
-
-    it('ao seguir pelo WhatsApp da pessoa, fechando a aba', async () => {
-      const { user } = card({ [`POST ${SEND}`]: () => reply(409, { error: 'x', code: 'WHATSAPP_NOT_CONNECTED' }), [`POST ${REFRESH}`]: changed }, { reprocessable: true });
-      await user.click(await sendButton());
-      expect(await screen.findByRole('alert')).toHaveTextContent(PHONE_CHANGED);
-      expect(tab.close).toHaveBeenCalled();
-      expect(tab.location.replace).not.toHaveBeenCalled();
-    });
-
-    it('ao copiar o link; tentar enviar depois limpa o aviso', async () => {
-      const { user } = card({ [`POST ${REFRESH}`]: changed }, { reprocessable: true });
-      await sendButton();
-      await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Copiar link' }));
-      const notice = await screen.findByRole('alert');
-      expect(notice).toHaveTextContent(PHONE_CHANGED);
-      expect(within(notice).getByRole('button', { name: 'Reprocessar PDF' })).toBeEnabled();
-      expect(toasts()).toHaveLength(0);
-      await user.click(await sendButton());
-      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    });
-
-    it('com a assinatura da clínica já feita, diz que não dá, sem oferecer o botão', async () => {
-      const { user } = card({ [`POST ${SEND}`]: changed }, { reprocessable: false });
-      await user.click(await sendButton());
-      expect(await screen.findByRole('alert')).toHaveTextContent('Como o contrato já tem uma assinatura, o PDF não pode ser reprocessado');
-      expect(screen.queryByRole('button', { name: 'Reprocessar PDF' })).not.toBeInTheDocument();
-    });
-  });
-
   it('falhou: diz que não foi enviado; depois de assinado, o envio não aparece mais', async () => {
     card({}, { delivery: { status: 'failed', sentAt: null } });
     expect(await screen.findByText('Não foi enviado pelo WhatsApp')).toBeVisible();
@@ -305,10 +257,9 @@ describe('contrato no acompanhamento', () => {
 
 describe('Documentos', () => {
   const followup = (whatsapp: unknown) => ({ id: 'f1', patientId: 'p1', offerType: 'plan', offerName: 'Plano', priceCents: 0, items: [], contracts: [{ id: 'c1', title: 'Contrato de botox', whatsapp }] });
-  const pending = (hasSignature: boolean) => ({ participantId: 'pat1', role: 'patient', status: 'pending', followupId: 'f1', contractId: 'c1', title: 'Contrato de botox', blocking: true, hasSignature, patient: { id: 'p1', fullName: 'Marina Alves' } });
   const open = (extra: Routes = {}, role: ClinicRole = 'admin') => {
     const session = stubSession(role, routes({
-      'GET /api/signature-pending': () => [pending(true)],
+      'GET /api/signature-pending': () => [{ participantId: 'pat1', role: 'patient', status: 'pending', followupId: 'f1', contractId: 'c1', title: 'Contrato de botox', blocking: true, hasSignature: true, patient: { id: 'p1', fullName: 'Marina Alves' } }],
       ...extra,
     }), role === 'admin' ? [] : [/ \/api\/whatsapp$/]);
     renderAt('/documentos');
@@ -351,33 +302,6 @@ describe('Documentos', () => {
     open({ 'GET /api/followups': () => [followup({ status: 'unconfirmed', sentAt: null })] });
     expect(await screen.findByText('Envio sem confirmação. Confira no celular da clínica.')).toBeVisible();
     await sendButton('Enviar de novo: Contrato de botox');
-  });
-
-  it.each(['enviar', 'copiar'])('telefone mudou depois de começar a assinar: ao %s, oferece reprocessar na própria linha', async (gesture) => {
-    vi.stubGlobal('confirm', () => true);
-    const changed = () => reply(409, { error: 'x', code: 'CONTRACT_PHONE_CHANGED' });
-    const { called, user } = open({
-      'GET /api/signature-pending': () => [pending(false)],
-      [`POST ${SEND}`]: changed, [`POST ${REFRESH}`]: changed, [`POST ${REPROCESS}`]: () => ({}),
-    });
-    const send = await sendButton();
-    if (gesture === 'enviar') await user.click(send);
-    else {
-      await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox, de Marina Alves' }));
-      await user.click(await screen.findByRole('menuitem', { name: 'Copiar link' }));
-    }
-    const notice = await screen.findByRole('alert');
-    expect(notice).toHaveTextContent(PHONE_CHANGED);
-    expect(screen.queryByRole('textbox', { name: 'Link de assinatura' })).not.toBeInTheDocument();
-    await user.click(within(notice).getByRole('button', { name: 'Reprocessar PDF' }));
-    await waitFor(() => expect(called('POST', REPROCESS)).toHaveLength(1));
-  });
-
-  it('telefone mudou e o contrato já tem assinatura: diz que não dá para reprocessar', async () => {
-    const { user } = open({ [`POST ${SEND}`]: () => reply(409, { error: 'x', code: 'CONTRACT_PHONE_CHANGED' }) });
-    await user.click(await sendButton());
-    expect(within(await screen.findByRole('alert')).queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Como o contrato já tem uma assinatura, o PDF não pode ser reprocessado');
   });
 
   it('a recepção não abre Documentos nem lê a fila', async () => {

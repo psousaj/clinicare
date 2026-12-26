@@ -138,7 +138,7 @@ export function ContractSignatureHistory({ followupContractId, patientId, title,
           </DropdownMenu>
         )}
       </ContractRow>
-      {waiting && <ContractLinkNotes send={send} copy={copy} reprocess={menu.reprocess ? reprocess : null} />}
+      {waiting && <ContractLinkNotes send={send} copy={copy} />}
       <div id={historyId} role="region" aria-label={`Histórico de ${title}`} hidden={!open || !hasHistory} className="sm:pl-6">
         {open && <RevisionHistoryContent history={data} loading={history.isPending} />}
       </div>
