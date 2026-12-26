@@ -17,7 +17,7 @@ Os formulários que o paciente preenche sem conta (anamnese por link, confirmaç
 
 **A clínica se identifica pelo cadastro dela.** A Clínicare é a operadora e a clínica, a controladora. A política que os formulários apontam é `/privacidade?clinica=<id ou endereço do site>`, montada com `privacyPolicy(identificação)`. `GET /public/clinics/:clinic/identification` entrega só nome, CNPJ, endereço e telefone, e só o que foi preenchido, com limite por IP. O id da clínica passa a aparecer nesse endereço; ele não autoriza nada, porque toda rota autenticada confere a sessão e o vínculo.
 
-**Dados da Clínicare são provisórios e rotulados** (`[PROVISÓRIO]`) até o dono informar, e os textos precisam de revisão jurídica. `legal.test.ts` lista o que falta, e `bun run legal:check` (em `packages/config`) falha enquanto houver algo.
+**Dados da Clínicare são provisórios e rotulados** (`[PROVISÓRIO]`) até o dono informar, e os textos precisam de revisão jurídica. As duas pendências foram resolvidas em 2026-12-25, antes da publicação da 2.1. `legal.test.ts` confere que nada falta, e `bun run legal:check` (em `packages/config`) falha enquanto houver algo.
 
 **`/public/anamnesis/*` ganhou limite por IP** (60 por minuto), como a confirmação já tinha.
 

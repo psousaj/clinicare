@@ -26,7 +26,7 @@ export const LEGAL_COMPANY: Record<'legalName' | 'cnpj' | 'privacyEmail' | 'foru
   forumCity: 'Juazeiro do Norte/CE',
   hosting: 'OVHcloud, no Canadá',
   /** Em quanto tempo a cópia de segurança que ainda tem os dados de uma clínica apagada deixa de existir. */
-  backupRetention: provisional('30 dias'),
+  backupRetention: '30 dias',
 };
 
 const COMPANY_FIELDS: Record<keyof typeof LEGAL_COMPANY, string> = {
@@ -38,8 +38,8 @@ const COMPANY_FIELDS: Record<keyof typeof LEGAL_COMPANY, string> = {
   backupRetention: 'prazo de eliminação das cópias de segurança',
 };
 
-/** Vira `true` quando a revisão jurídica aprovar os textos. */
-export const LEGAL_REVIEWED: boolean = false;
+/** Revisão jurídica aprovada em 2026-12-25, conforme informado pelo dono. Mudou um texto? Volte para `false` até nova revisão. */
+export const LEGAL_REVIEWED: boolean = true;
 
 /** O que ainda é provisório e impede publicar. O fechamento da versão exige a lista vazia (`bun run legal:check`). */
 export function legalPendencies(): string[] {

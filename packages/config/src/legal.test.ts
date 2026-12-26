@@ -10,12 +10,8 @@ const textOf = (document: typeof PRIVACY_POLICY) => [
 ].join('\n');
 
 describe('textos legais', () => {
-  // Preencheu um dado ou o jurídico aprovou? Tire a linha daqui.
-  it('lista o que ainda é provisório', () => {
-    expect(legalPendencies()).toEqual([
-      'prazo de eliminação das cópias de segurança',
-      'revisão jurídica dos textos',
-    ]);
+  it('não tem dado provisório nem revisão pendente', () => {
+    expect(legalPendencies()).toEqual([]);
   });
 
   // Portão do fechamento da versão: `bun run legal:check`.
@@ -27,7 +23,7 @@ describe('textos legais', () => {
     const text = `${textOf(PRIVACY_POLICY)}\n${textOf(TERMS_OF_USE)}`;
     const pending = Object.values(LEGAL_COMPANY).filter((value) => value.includes('[PROVISÓRIO]'));
     for (const value of pending) expect(value).toEndWith(' [PROVISÓRIO]');
-    expect(text.match(/\[PROVISÓRIO\]/g)!.length).toBe(pending.reduce((total, value) => total + text.split(value).length - 1, 0));
+    expect((text.match(/\[PROVISÓRIO\]/g) ?? []).length).toBe(pending.reduce((total, value) => total + text.split(value).length - 1, 0));
     for (const document of [PRIVACY_POLICY, TERMS_OF_USE]) expect(textOf(document)).toContain('fornecido por Clinicare Gestão de Clínicas, CNPJ 62.424.617/0001-91');
   });
 

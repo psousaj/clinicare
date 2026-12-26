@@ -4,7 +4,7 @@ Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A v
 
 Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
 
-## [2.1.0] - Não lançado
+## [2.1.0] - 2026-12-25
 
 ### Adicionado
 - Arquivar e reativar paciente (todos os planos), só para o administrador: o que impede é mostrado em lista, o saldo em aberto pede confirmação, a ficha fica só para leitura e cada ação entra na auditoria da clínica. A lista de pacientes pode mostrar os arquivados.
@@ -12,7 +12,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Cartão de débito como forma de pagamento, sempre em uma parcela. Todo pagamento novo guarda quem registrou e quem excluiu.
 - Evolução clínica (planos Standard e Pró): texto que não se edita, com retificação e anulação visíveis, e a lista de problemas, alergias, medicamentos e observações do paciente. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê nada. Sem o recurso, o que já foi escrito continua legível.
 - Anexos e exames do paciente (planos Standard e Pró): exame, documento, receita ou outro em PDF, JPEG, PNG ou WebP de até 20 MB, enviado direto ao storage e conferido pelo conteúdo, com download por link de 5 minutos e exclusão com motivo. Entra na exportação dos dados do paciente, impede apagar o cadastro e a recepção não vê. Sem o recurso, o que já foi guardado continua legível.
-- Política de privacidade e termos de uso em `packages/config` (textos provisórios, pendentes de revisão jurídica e dos dados da empresa), e consentimento registrado nos formulários públicos, sem IP, incluído na exportação dos dados do paciente. Rota pública com a identificação da clínica para a política.
+- Política de privacidade e termos de uso em `packages/config`, e consentimento registrado nos formulários públicos, sem IP, incluído na exportação dos dados do paciente. Rota pública com a identificação da clínica para a política.
 - Bloqueios de horário e encaixes na agenda (todos os planos): bloqueio de um profissional ou da clínica toda, com repetição semanal opcional, e aviso ao agendar sobre bloqueio ou outro horário, com a opção de marcar como encaixe.
 - Relatório mensal gerencial (plano Pró): atendimentos, faltas, cancelados, pacientes novos, produção por profissional e por serviço, recebido e a posição de hoje do a receber e em atraso.
 - Orçamento online (plano Pró): combo, plano ou procedimentos com desconto, entrada e parcelas, enviado por link em que o paciente lê e aceita, vê o Pix da entrada e a equipe abre o acompanhamento com o preço negociado. Selo no quadro do CRM, valor no radar de orçamento parado, pendência no painel do dia, modelo de mensagem próprio e inclusão na exportação dos dados do paciente. Arquivar o paciente cancela os orçamentos não aceitos. Cancelar um orçamento que mudou de situação desde que foi aberto na tela é recusado. A primeira parcela não vence antes da validade, combo fora da vigência não é orçado, o aceite exige a versão vigente dos textos, e excluir o cartão é recusado com orçamento aceito e cancela os demais.
@@ -55,7 +55,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 ### Removido
 - `DELETE /api/patients/:id`, substituída pelo arquivamento. Qualquer papel a usava; arquivar é só do administrador.
 
-## [2.0.0] - Não lançado
+## [2.0.0] - 2026-12-25
 
 ### Adicionado
 - Versionamento do monorepo e este changelog.
