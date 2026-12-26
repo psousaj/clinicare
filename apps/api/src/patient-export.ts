@@ -136,7 +136,7 @@ const answerValue = (value: unknown): unknown => {
 };
 
 /** Junta cada resposta à pergunta do formulário congelado, na ordem em que foi exibido. */
-function questionnaire(schema: unknown, answers: unknown) {
+export function questionnaire(schema: unknown, answers: unknown) {
   if (answers !== null && (typeof answers !== 'object' || Array.isArray(answers))) return [{ pergunta: 'Resposta', resposta: answerValue(answers) }];
   const values = (answers ?? {}) as Record<string, unknown>;
   const form = (schema ?? {}) as { properties?: Record<string, FormField>; 'x-propertyOrder'?: unknown };

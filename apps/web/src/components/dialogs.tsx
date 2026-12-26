@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { StatusBadge } from '@/components/StatusBadge';
 import { Field, FormDialog } from '@/components/FormDialog';
+import { AnamnesisAlerts } from '@/components/patient/AnamnesisAlerts';
 import { DatePicker, TimePicker } from '@/components/pickers';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -190,6 +191,7 @@ export function AppointmentDialog({ open, selection, appointment, patientId, pat
             {appointment.patientConfirmedAt && <><StatusBadge tone="neutral" icon={<UserCheck className="size-3" aria-hidden="true" />}>Confirmado pelo paciente</StatusBadge> <span>em {dateTime(appointment.patientConfirmedAt)}</span></>}
           </div>
           <Field label="Paciente"><div className="flex h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm">{patients.find((patient) => patient.id === appointment.patientId)?.fullName ?? 'Paciente'}</div></Field>
+          {canConfirm && !confirmed && <AnamnesisAlerts key={appointment.id} patientId={appointment.patientId} />}
           {locked
             ? <Field label="Quem atende"><div className="flex min-h-9 items-center rounded-lg border border-border bg-muted px-3 text-sm"><ProfessionalName userId={appointment.professionalUserId} recorded={appointment.professionalName} /></div></Field>
             : <ProfessionalSelect value={professionalId} onChange={setProfessionalId} recorded={professionalChanged ? null : appointment.professionalName} hint={!professionalId ? 'Sem escolha, o atendimento fica em nome de quem confirmar.' : undefined} />}

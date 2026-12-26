@@ -27,7 +27,7 @@ beforeEach(async () => {
     calls.push({ url, method, body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined });
     // A grade da agenda pede os agendamentos com o período na URL.
     const handler = routes[`${method} ${url}`] ?? routes[`${method} ${url.replace(/^\/api\/appointments\?.*/, '/api/appointments')}`];
-    if (!handler) return { ok: true, status: 200, json: async () => [] };
+    if (!handler) return { ok: true, status: 200, json: async () => url.endsWith('/anamnesis-alerts') ? { alerts: [] } : [] };
     const result = handler(init) as { status?: number; body: unknown } | unknown[];
     const failure = !Array.isArray(result) && typeof result === 'object' && result && 'status' in result ? result : null;
     return { ok: !failure, status: failure?.status ?? 200, json: async () => (failure ? failure.body : result), arrayBuffer: async () => new TextEncoder().encode(JSON.stringify(result)).buffer };
@@ -147,9 +147,11 @@ describe('Public anamnesis form', () => {
     expect(await screen.findByRole('heading', { name: 'Anamnese geral' })).toBeInTheDocument();
     expect(screen.queryByText('Enviar respostas')).not.toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: /^Autorizo/ }));
-    await user.click(screen.getByRole('button', { name: /enviar anamnese/i }));
+    await user.click(screen.getByRole('button', { name: 'Revisar respostas' }));
+    expect(screen.queryByRole('button', { name: /enviar anamnese/i })).not.toBeInTheDocument();
     expect(calls.some((call) => call.method === 'POST')).toBe(false);
     await user.type(screen.getByLabelText(/alergias/i), 'Pólen');
+    await user.click(screen.getByRole('button', { name: 'Revisar respostas' }));
     await user.click(screen.getByRole('button', { name: /enviar anamnese/i }));
     expect(await screen.findByText(/Anamnese enviada. Obrigado!/)).toBeInTheDocument();
     expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({ answers: { alergias: 'Pólen' } });
@@ -168,22 +170,20 @@ describe('New anamnesis page', () => {
     const user = userEvent.setup();
     renderAt('/formularios-anamnese/nova');
     await user.type(await screen.findByLabelText(/nome do formulário/i), 'Facial');
-    await user.click(screen.getByRole('button', { name: /adicionar campo/i }));
-    await user.click(screen.getByRole('button', { name: /adicionar campo/i }));
-    const names = screen.getAllByLabelText('Nome', { selector: 'input' });
-    for (const input of names) {
-      await user.clear(input);
-      await user.type(input, 'Data de nascimento');
+    // Cada campo novo se abre sozinho, com o nome pronto para digitar por cima.
+    for (const required of [true, false]) {
+      await user.click(screen.getByRole('button', { name: /adicionar campo/i }));
+      expect(screen.getByLabelText('Nome', { selector: 'input' })).toHaveFocus();
+      await user.keyboard('Data de nascimento');
+      if (required) await user.click(screen.getByRole('checkbox', { name: 'Obrigatório' }));
     }
-    const identifiers = screen.getAllByText(/^data_de_nascimento_[a-z0-9]{4}$/).map((node) => node.textContent);
-    expect(identifiers).toHaveLength(2);
-    expect(new Set(identifiers).size).toBe(2);
-    await user.click(screen.getAllByRole('checkbox')[0]);
     await user.click(screen.getByRole('button', { name: /salvar formulário/i }));
     await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
     const { title, schema } = calls.find((call) => call.method === 'POST')!.body as { title: string; schema: { properties: Record<string, { title: string; type: string }>; required: string[] } };
     expect(title).toBe('Facial');
-    expect(Object.keys(schema.properties)).toEqual(identifiers);
+    const identifiers = Object.keys(schema.properties);
+    expect(identifiers).toHaveLength(2);
+    for (const identifier of identifiers) expect(identifier).toMatch(/^data_de_nascimento_[a-z0-9]{4}$/);
     expect(schema.required).toEqual([identifiers[0]]);
   });
 
@@ -346,7 +346,8 @@ describe('Anamnesis edit and versions', () => {
     routes['POST /api/anamneses/a1/versions'] = () => ({});
     const user = userEvent.setup();
     renderAt('/formularios-anamnese/a1');
-    const name = await screen.findByDisplayValue('Alergias e reações');
+    await user.click(await screen.findByRole('button', { name: /^Alergias e reações/, expanded: false }));
+    const name = screen.getByDisplayValue('Alergias e reações');
     await user.clear(name);
     await user.type(name, 'Alergias conhecidas');
     await user.click(screen.getByRole('button', { name: /salvar alterações/i }));
@@ -966,8 +967,8 @@ describe('Acompanhamentos', () => {
     });
     renderAt('/pacientes/p1/anamneses/pa1/respostas');
     expect(await screen.findByRole('heading', { name: 'Anamnese geral' })).toBeInTheDocument();
-    expect(await screen.findByLabelText('Alergias')).toHaveValue('Nenhuma');
-    expect(screen.getByLabelText('Alergias')).toBeDisabled();
+    expect(screen.getByText('Alergias', { selector: 'dt' }).nextElementSibling).toHaveTextContent('Nenhuma');
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('edits patient data from the patient detail page', async () => {
@@ -1005,6 +1006,7 @@ describe('Acompanhamentos', () => {
     const user = userEvent.setup();
     renderAt('/pacientes/p1/anamneses/pa1');
     await user.type(await screen.findByLabelText('Alergias'), 'Nenhuma');
+    await user.click(screen.getByRole('button', { name: 'Revisar respostas' }));
     await user.click(screen.getByRole('button', { name: /salvar respostas/i }));
     await waitFor(() => expect(calls.find((call) => call.url === '/api/patient-anamneses/pa1/answers')?.body).toEqual({ answers: { alergias: 'Nenhuma' } }));
   });

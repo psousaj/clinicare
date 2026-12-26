@@ -162,6 +162,10 @@ export const appliedAnamnesisSchema = z.looseObject({
   submittedAt: z.string().nullish(),
   required: z.boolean().optional(),
 });
+/** GET /api/patients/:id/anamnesis-alerts */
+export const anamnesisAlertsSchema = z.looseObject({
+  alerts: z.array(z.looseObject({ formId: z.string(), formTitle: z.string(), submittedAt: z.string(), field: z.string(), title: z.string(), answer: z.string(), label: z.string().nullable() })),
+});
 export const signaturePendingSchema = z.looseObject({ participantId: z.string(), role: z.string(), status: z.string(), followupId: z.string(), contractId: z.string(), title: z.string(), blocking: z.boolean(), hasSignature: z.boolean().optional(), contractStatus: z.string().optional(), patient: z.looseObject({ id: z.string(), fullName: z.string() }) });
 // Perfil profissional do usuário logado (GET/PUT /api/auth/professional-profile):
 // conselho + número (+ UF) que carimba os contratos materializados.

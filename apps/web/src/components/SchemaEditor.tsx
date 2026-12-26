@@ -1,300 +1,260 @@
-import Form from '@rjsf/core';
-import { useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { ANAMNESIS_SECTION_TITLE_MAX } from '@clinicare/config/anamnesis-alerts';
+import { ArrowDown, ArrowUp, BellRing, CalendarDays, ChevronDown, CircleDot, Clock, Copy, FolderInput, Gauge, GripVertical, Hash, Info, ListChecks, Mail, MoreHorizontal, Phone, Plus, SquarePlus, TextCursorInput, ToggleLeft, Trash2, type LucideIcon } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { toast } from 'sonner';
-import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react';
+import { conditionText, FieldSettings } from '@/components/anamnesis/FieldSettings';
+import { PatientFormPreview } from '@/components/anamnesis/PatientFormPreview';
+import type { FormPlace } from '@/components/anamnesis/SteppedForm';
+import { SchemaForm } from '@/components/SchemaForm';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
-import { slugify } from '@/lib/fields';
-import { orderedPropertyEntries, useConditionalForm, withPropertyOrder } from '@/lib/conditionalSchema';
-import { buildField, DEFAULT_OPTIONS, fieldKinds, hasOptions, kindOf, optionsOf, type FieldKind, type FormSchema, type SchemaField } from '@/lib/fieldKinds';
-import { schemaFormProps } from '@/lib/schemaUi';
-import { conditionWouldCycle, type VisibilityCondition } from '@/lib/conditionalSchema';
+import { formSteps, sectionIdOf, sectionsOf } from '@/lib/anamnesisSteps';
+import { fieldKinds, kindOf, type FieldKind } from '@/lib/fieldKinds';
+import { addField, addSection, alertOf, duplicateField, fieldsIn, fieldsOf, moveField, moveSection, placeField, removeField, removeSection, requiredOf, updateField, updateSection, type FieldEntry } from '@/lib/formBuilder';
+import '@/components/anamnesis/builder.css';
 
-type Field = SchemaField;
-type Schema = FormSchema;
-type FieldPatch = { title?: string; kind?: FieldKind; options?: string[]; required?: boolean; description?: string; visibleWhen?: VisibilityCondition | null };
-type SchemaEditorProps = { value: Record<string, unknown>; onChange: (schema: Record<string, unknown>) => void };
+type Schema = Record<string, unknown>;
+type SchemaEditorProps = {
+  value: Schema;
+  onChange: (schema: Schema) => void;
+  /** Formulário de anamnese: ganha seções, alertas e a prévia em etapas, com o nome e a descrição do formulário. */
+  anamnesis?: { title: string; description: string };
+};
+type FocusRequest = { id: string; fallback?: string; select?: boolean };
+type Target = { section: string | undefined; before: string | null };
 
-const SALT_LENGTH = 4;
-const saltOf = (identifier: string) => identifier.slice(identifier.lastIndexOf('_') + 1);
-const identifierFor = (name: string, salt: string) => `${slugify(name)}_${salt}`;
-const conditionOf = (field: Field) => field['x-visibleWhen'] as VisibilityCondition | undefined;
-const canControlVisibility = (field: Field) => ['boolean', 'choice'].includes(kindOf(field));
+const DRAG_TYPE = 'text/plain';
+const kindIcons: Record<FieldKind, LucideIcon> = {
+  text: TextCursorInput, longtext: TextCursorInput, number: Hash, digits: Hash, cpf: Hash, date: CalendarDays, time: Clock, phone: Phone, email: Mail,
+  boolean: ToggleLeft, choice: CircleDot, multi: ListChecks, scale: Gauge, notice: Info,
+};
+/** Os tipos mais usados, a um toque. Os outros se escolhem no campo. */
+const quickKinds: readonly FieldKind[] = ['boolean', 'choice', 'multi'];
+const labelOf = (kind: FieldKind) => fieldKinds.find((entry) => entry.kind === kind)!.label;
 
-function newSalt(taken: Set<string>) {
-  let salt: string;
-  do {
-    const bytes = crypto.getRandomValues(new Uint8Array(SALT_LENGTH));
-    salt = Array.from(bytes, (byte) => (byte % 36).toString(36)).join('');
-  } while (taken.has(salt));
-  return salt;
-}
+/** Editor de formulário: os campos ficam fechados, e um por vez se abre para ajustar. A prévia acompanha ao lado. */
+export function SchemaEditor({ value: schema, onChange, anamnesis }: SchemaEditorProps) {
+  const uid = useId();
+  const fields = fieldsOf(schema), sections = anamnesis ? sectionsOf(schema) : [], required = requiredOf(schema);
+  // O identificador do campo muda com o nome: a linha aberta e o foco seguem um id próprio, que não muda.
+  const rowIds = useRef(new Map<string, string>());
+  // Os campos que já vieram no formulário mantêm o identificador ao mudar de nome: é por ele que se acham as respostas.
+  const [saved] = useState(() => new Set(fields.map(([key]) => key)));
+  const rowOf = (key: string) => rowIds.current.get(key) ?? key;
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const [focus, applyFocus] = useState<FocusRequest | null>(null);
+  // Enquanto o menu do campo fecha, ele prende o foco: o pedido é repetido quando ele termina.
+  const requested = useRef<FocusRequest | null>(null);
+  const setFocus = (request: FocusRequest) => { requested.current = request; applyFocus(request); };
+  const [announcement, setAnnouncement] = useState('');
+  const dragged = useRef<string | null>(null);
+  const [draggedKey, setDraggedKey] = useState<string | null>(null), [target, setTarget] = useState<Target | null>(null);
+  const openKey = fields.find(([key]) => rowOf(key) === openRow)?.[0] ?? null;
 
-// O identificador é derivado do nome + um sufixo aleatório (salt) que evita colisão entre campos de mesmo nome.
-export function SchemaEditor({ value, onChange }: SchemaEditorProps) {
-  const [answers, setAnswers] = useState<Record<string, unknown>>({});
-  const [draggedKey, setDraggedKey] = useState<string | null>(null);
-  const [dropTargetKey, setDropTargetKey] = useState<string | null>(null);
-  const previewRef = useRef<Form>(null);
-  const schema = value as Schema;
-  const fields = orderedPropertyEntries(schema) as Array<[string, Field]>;
-  const required = schema.required ?? [];
-  const emit = (properties: Record<string, Field>, nextRequired = required) => onChange({ ...schema, type: 'object', properties, required: nextRequired.filter((item) => item in properties), ...withPropertyOrder(properties) });
+  useEffect(() => {
+    if (!focus) return;
+    const element = [focus.id, focus.fallback].map((id) => id && document.getElementById(id)).find((candidate): candidate is HTMLElement => !!candidate && !candidate.matches(':disabled'));
+    element?.focus();
+    if (focus.select && element instanceof HTMLInputElement) element.select();
+  }, [focus]);
 
-  const addField = () => {
-    const name = `Campo ${fields.length + 1}`;
-    const identifier = identifierFor(name, newSalt(new Set(fields.map(([key]) => saltOf(key)))));
-    emit({ ...schema.properties, [identifier]: buildField('text', name) });
-  };
-  const updateField = (key: string, patch: FieldPatch) => {
-    const current = schema.properties![key];
-    const title = patch.title ?? current.title ?? '';
-    const kind = patch.kind ?? kindOf(current);
-    const options = patch.options ?? (optionsOf(current).length ? optionsOf(current) : DEFAULT_OPTIONS);
-    const nextKey = patch.title === undefined ? key : identifierFor(title, saltOf(key));
-    const description = patch.description ?? (typeof current.description === 'string' ? current.description : undefined);
-    const nextField = buildField(kind, title, options);
-    if (kind === 'notice' && description) nextField.description = description;
-    const condition = patch.visibleWhen !== undefined ? patch.visibleWhen ?? undefined : conditionOf(current);
-    const properties = Object.fromEntries(fields.map(([existing, field]) => {
-      if (existing === key) return [nextKey, { ...nextField, ...(condition ? { 'x-visibleWhen': { ...condition, field: condition.field === key ? nextKey : condition.field } } : {}) }];
-      const otherCondition = conditionOf(field);
-      if (otherCondition?.field === key && nextKey !== key) return [existing, { ...field, 'x-visibleWhen': { ...otherCondition, field: nextKey } }];
-      if (patch.kind && !canControlVisibility(buildField(kind, title, options)) && otherCondition?.field === key) {
-        const { 'x-visibleWhen': _removed, ...unconditional } = field;
-        return [existing, unconditional];
-      }
-      return [existing, field];
-    }));
-    const nextRequired = required.filter((item) => item !== key);
-    if (patch.required ?? required.includes(key)) nextRequired.push(nextKey);
-    emit(properties, nextRequired);
-  };
-  const removeField = (key: string) => emit(Object.fromEntries(fields.filter(([current]) => current !== key).map(([current, field]) => {
-    if (conditionOf(field)?.field !== key) return [current, field];
-    const { 'x-visibleWhen': _removed, ...unconditional } = field;
-    return [current, unconditional];
-  })));
-  const moveField = (key: string, targetIndex: number) => {
-    const fromIndex = fields.findIndex(([current]) => current === key);
-    if (fromIndex < 0 || targetIndex < 0 || targetIndex >= fields.length || fromIndex === targetIndex) return;
-    const reordered = [...fields];
-    const [field] = reordered.splice(fromIndex, 1);
-    reordered.splice(targetIndex, 0, field!);
-    emit(Object.fromEntries(reordered));
-  };
-  const moveFieldBefore = (key: string, targetKey: string) => {
-    if (key === targetKey) return;
-    const reordered = [...fields];
-    const fromIndex = reordered.findIndex(([current]) => current === key);
-    if (fromIndex < 0) return;
-    const [field] = reordered.splice(fromIndex, 1);
-    const targetIndex = reordered.findIndex(([current]) => current === targetKey);
-    if (targetIndex < 0) return;
-    reordered.splice(targetIndex, 0, field!);
-    emit(Object.fromEntries(reordered));
-  };
-  const dropOnField = (event: DragEvent<HTMLDivElement>, targetKey: string) => {
+  const idFor = (key: string, part: string) => `${uid}-${rowOf(key)}-${part}`;
+  function openNew({ schema: next, key }: { schema: Schema; key: string }) {
+    onChange(next);
+    setOpenRow(rowOf(key));
+    setFocus({ id: idFor(key, 'nome'), select: true });
+  }
+  function position(next: Schema, key: string) {
+    const nextSections = sectionsOf(next), field = fieldsOf(next).find(([current]) => current === key)![1], section = nextSections.find(({ id }) => id === sectionIdOf(field, nextSections));
+    const siblings = section ? fieldsIn(next, section.id) : fieldsOf(next);
+    setAnnouncement(`${field.title || 'Campo'} agora é o ${siblings.findIndex(([current]) => current === key) + 1}º de ${siblings.length}${section ? ` em ${section.title}` : ''}.`);
+  }
+  function move(key: string, direction: -1 | 1, from: 'cima' | 'baixo' | 'alca' | 'abrir') {
+    const next = moveField(schema, key, direction);
+    if (!next) return;
+    onChange(next);
+    position(next, key);
+    // A linha muda de lugar na página e o navegador solta o foco: ele volta ao mesmo botão ou, na ponta, ao oposto.
+    setFocus({ id: idFor(key, from), fallback: idFor(key, direction < 0 ? 'baixo' : 'cima') });
+  }
+  function place(key: string, next: Target) {
+    const result = placeField(schema, key, next);
+    onChange(result);
+    position(result, key);
+  }
+  function remove(key: string) {
+    const index = fields.findIndex(([current]) => current === key), neighbour = fields[index + 1] ?? fields[index - 1];
+    onChange(removeField(schema, key));
+    setAnnouncement(`${fields[index]?.[1].title || 'Campo'} removido.`);
+    setFocus({ id: neighbour ? idFor(neighbour[0], 'abrir') : `${uid}-adicionar` });
+  }
+
+  function startDrag(event: DragEvent<HTMLElement>, key: string) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData(DRAG_TYPE, key);
+    const row = event.currentTarget.closest<HTMLElement>('[data-row]');
+    if (row) event.dataTransfer.setDragImage?.(row, 20, 20);
+    dragged.current = key;
+    setDraggedKey(key);
+  }
+  function endDrag() {
+    dragged.current = null;
+    setDraggedKey(null); setTarget(null);
+  }
+  /** Antes da linha sob o cursor ou depois dela, conforme a metade; fora das linhas, no fim da seção. */
+  function targetAt(event: DragEvent<HTMLElement>, section: string | undefined): Target {
+    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-row]')].filter(({ dataset }) => dataset.row !== dragged.current);
+    const below = rows.find((row) => { const { top, height } = row.getBoundingClientRect(); return !(event.clientY > top + height / 2); });
+    return { section, before: below?.dataset.row ?? null };
+  }
+  function dragOver(event: DragEvent<HTMLElement>, section: string | undefined) {
+    if (!dragged.current) return;
     event.preventDefault();
-    const dragged = draggedKey ?? event.dataTransfer.getData('text/plain');
-    if (dragged) moveFieldBefore(dragged, targetKey);
-    setDraggedKey(null);
-    setDropTargetKey(null);
-  };
+    const next = targetAt(event, section);
+    if (target?.section !== next.section || target?.before !== next.before) setTarget(next);
+  }
+  function drop(event: DragEvent<HTMLElement>, section: string | undefined) {
+    const key = dragged.current;
+    if (!key) return;
+    event.preventDefault();
+    const next = targetAt(event, section);
+    endDrag();
+    place(key, next);
+  }
 
   // O editor vive dentro do formulário da página: Enter num campo não pode salvar.
   const blockEnter = (event: KeyboardEvent) => {
     if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') event.preventDefault();
   };
 
-  return (
-    <div className="grid min-w-0 items-start gap-4 lg:grid-cols-2" onKeyDown={blockEnter}>
-      <section className="schema-editor-fields grid min-w-0 gap-3 rounded-xl border border-[#e3eae4] bg-white p-4" aria-label="Campos do formulário">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="m-0 text-sm font-semibold">Campos</h3>
-          <p className="m-0 text-xs text-muted-foreground">{fields.length ? `${fields.length} ${fields.length === 1 ? 'campo' : 'campos'} · arraste para ordenar` : 'Nenhum campo ainda'}</p>
-          </div>
-          <Button type="button" size="sm" variant="outline" onClick={addField}><Plus /> Adicionar campo</Button>
-        </header>
-        {fields.map(([key, field], index) => (
-          <div
-            key={saltOf(key)}
-            role="group"
-            aria-label={`Campo ${field.title || key}`}
-            onDragOver={(event) => { event.preventDefault(); if (draggedKey && draggedKey !== key) setDropTargetKey(key); }}
-            onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTargetKey(null); }}
-            onDrop={(event) => dropOnField(event, key)}
-            className={`schema-editor-field grid min-w-0 gap-3 rounded-lg border border-[#e3eae4] bg-[#f7f8f5] p-3${draggedKey === key ? ' is-dragged' : ''}${dropTargetKey === key && draggedKey !== key ? ' is-drop-target' : ''}`}
-          >
-            {dropTargetKey === key && draggedKey !== key && <span className="schema-editor-drop-label" aria-live="polite">Soltar antes de “{field.title || key}”</span>}
-            <div className="schema-editor-reorder col-span-full flex flex-wrap items-center gap-1">
-              <button
-                type="button"
-                draggable
-                className="schema-editor-drag-handle"
-                aria-label={`Arraste para reordenar ${field.title || key}`}
-                title="Arraste para mudar a ordem"
-                onDragStart={(event) => { setDraggedKey(key); setDropTargetKey(null); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', key); }}
-                onDragEnd={() => { setDraggedKey(null); setDropTargetKey(null); }}
-              ><GripVertical aria-hidden="true" size={17} /> <span>Arraste para ordenar</span></button>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Mover ${field.title || key} para cima`} disabled={index === 0} onClick={() => moveField(key, index - 1)}><ArrowUp /></Button>
-              <Button type="button" variant="ghost" size="icon-sm" aria-label={`Mover ${field.title || key} para baixo`} disabled={index === fields.length - 1} onClick={() => moveField(key, index + 1)}><ArrowDown /></Button>
-            </div>
-            <Label className="flex-col items-stretch gap-1.5">
-              Nome
-              <Input value={field.title ?? ''} onChange={(event) => updateField(key, { title: event.target.value })} className="bg-white" />
-            </Label>
-            <Label className="flex-col items-stretch gap-1.5">
-              Tipo
-              <NativeSelect value={kindOf(field)} onChange={(event) => updateField(key, { kind: event.target.value as FieldKind })}>
-                {fieldKinds.map(({ kind, label }) => <NativeSelectOption key={kind} value={kind}>{label}</NativeSelectOption>)}
-              </NativeSelect>
-            </Label>
-            {kindOf(field) === 'notice' && (
-              <div className="col-span-full grid gap-2">
-                <Label className="flex-col items-stretch gap-1.5">
-                  Texto exibido
-                  <span className="text-xs font-normal text-muted-foreground">Quebras de linha separam parágrafos. Use **assim** para negrito.</span>
-                  <Textarea
-                    aria-label={`Texto de ${field.title || key}`}
-                    className="min-h-28 bg-white"
-                    value={typeof field.description === 'string' ? field.description : ''}
-                    onChange={(event) => updateField(key, { description: event.target.value })}
-                    placeholder={'Ex.: Após o preenchimento desta ficha, **será enviado o link de pagamento**.'}
-                  />
-                </Label>
-              </div>
-            )}
-            {hasOptions(kindOf(field)) && (
-              <div className="col-span-full grid gap-2" role="group" aria-label={`Opções de ${field.title || key}`}>
-                <span className="text-sm font-medium">Opções</span>
-                {optionsOf(field).map((option, index) => (
-                  <div key={index} className="flex items-center gap-2">
-                    <Input aria-label={`Opção ${index + 1}`} value={option} className="bg-white" onChange={(event) => updateField(key, { options: optionsOf(field).map((current, position) => (position === index ? event.target.value : current)) })} />
-                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remover opção ${index + 1}`} disabled={optionsOf(field).length <= 2} onClick={() => updateField(key, { options: optionsOf(field).filter((_, position) => position !== index) })}><Trash2 /></Button>
-                  </div>
-                ))}
-                <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={() => updateField(key, { options: [...optionsOf(field), `Opção ${optionsOf(field).length + 1}`] })}><Plus /> Adicionar opção</Button>
-              </div>
-            )}
-            <VisibilityRule
-              fieldKey={key}
-              field={field}
-              fields={fields}
-              schema={schema}
-              onChange={(visibleWhen) => updateField(key, { visibleWhen })}
-            />
-            <div className="col-span-full flex min-w-0 flex-wrap items-center justify-between gap-3">
-              <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">Identificador: <code className="font-mono text-foreground">{key}</code></span>
-              <div className="ml-auto flex shrink-0 items-center gap-3">
-                {kindOf(field) !== 'notice' && (
-                  <Label className="cursor-pointer text-xs">
-                    <Checkbox checked={required.includes(key)} onCheckedChange={(checked) => updateField(key, { required: checked === true })} /> Obrigatório
-                  </Label>
-                )}
-                <Button type="button" variant="ghost" size="icon-sm" onClick={() => removeField(key)} aria-label={`Remover ${field.title || key}`}><Trash2 /></Button>
-              </div>
+  const renderRow = ([key, field]: FieldEntry) => {
+    const kind = kindOf(field), Icon = kindIcons[kind], name = field.title || key, open = openKey === key, alert = !!anamnesis && !!alertOf(field), condition = conditionText(field, schema);
+    const settingsId = idFor(key, 'ajustes'), section = sectionIdOf(field, sections), up = !!moveField(schema, key, -1), down = !!moveField(schema, key, 1);
+    return (
+      <li key={rowOf(key)} data-row={key} data-open={open || undefined} data-dragging={draggedKey === key || undefined} data-drop-before={(target?.before === key && draggedKey !== key) || undefined}>
+        <div role="group" aria-label={`Campo ${name}`}>
+          <div className="builder-row">
+            <button
+              id={idFor(key, 'alca')} type="button" draggable className="builder-grip" aria-label={`Arraste para reordenar ${name}`} title="Arraste, ou use as setas do teclado"
+              onDragStart={(event) => startDrag(event, key)} onDragEnd={endDrag}
+              onKeyDown={(event) => { const direction = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : null; if (direction) { event.preventDefault(); move(key, direction, 'alca'); } }}
+            ><GripVertical aria-hidden="true" /></button>
+            <button id={idFor(key, 'abrir')} type="button" className="builder-open" aria-expanded={open} aria-controls={open ? settingsId : undefined} onClick={() => setOpenRow(open ? null : rowOf(key))}>
+              <Icon aria-hidden="true" />
+              <span>
+                <strong>{name}</strong>
+                <small>
+                  <span>{labelOf(kind)}{required.includes(key) && ', obrigatório'}{condition && `. ${condition}`}</span>
+                  {alert && <span className="builder-alert"><BellRing aria-hidden="true" /> Avisa a equipe</span>}
+                </small>
+              </span>
+              <ChevronDown aria-hidden="true" className="builder-chevron" />
+            </button>
+            <div className="builder-move">
+              <Button id={idFor(key, 'cima')} type="button" variant="ghost" size="icon" aria-label={`Mover ${name} para cima`} disabled={!up} onClick={() => move(key, -1, 'cima')}><ArrowUp aria-hidden="true" /></Button>
+              <Button id={idFor(key, 'baixo')} type="button" variant="ghost" size="icon" aria-label={`Mover ${name} para baixo`} disabled={!down} onClick={() => move(key, 1, 'baixo')}><ArrowDown aria-hidden="true" /></Button>
+              <DropdownMenu onOpenChange={(opening) => { if (opening) requested.current = null; }}>
+                <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon" aria-label={`Mais ações de ${name}`}><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end" onCloseAutoFocus={(event) => { if (requested.current) { event.preventDefault(); applyFocus({ ...requested.current }); } }}>
+                  <DropdownMenuItem onSelect={() => openNew(duplicateField(schema, key))}><Copy aria-hidden="true" /> Duplicar</DropdownMenuItem>
+                  <DropdownMenuItem disabled={!up} onSelect={() => move(key, -1, 'abrir')}><ArrowUp aria-hidden="true" /> Mover para cima</DropdownMenuItem>
+                  <DropdownMenuItem disabled={!down} onSelect={() => move(key, 1, 'abrir')}><ArrowDown aria-hidden="true" /> Mover para baixo</DropdownMenuItem>
+                  {sections.length > 1 && <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Mover para a seção</DropdownMenuLabel>
+                    {sections.map(({ id, title }) => <DropdownMenuItem key={id} disabled={id === section} onSelect={() => { place(key, { section: id, before: null }); setFocus({ id: idFor(key, 'abrir') }); }}><FolderInput aria-hidden="true" /> {title || 'Sem nome'}</DropdownMenuItem>)}
+                    <DropdownMenuSeparator />
+                  </>}
+                  <DropdownMenuItem onSelect={() => remove(key)}><Trash2 aria-hidden="true" /> Remover</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
-        ))}
-        {!fields.length && <div className="rounded-lg border border-dashed border-[#d9e2dc] p-6 text-center text-sm text-muted-foreground">Adicione campos para montar seu formulário.</div>}
-      </section>
-      <section className="preview-panel grid min-w-0 gap-3 rounded-xl border border-[#e3eae4] bg-white p-4 lg:sticky lg:top-4" aria-label="Prévia do formulário">
-        <header>
-          <h3 className="m-0 text-sm font-semibold">Prévia</h3>
-          <p className="m-0 text-xs text-muted-foreground">Preencha para testar como o paciente verá o formulário. Nada é salvo.</p>
-        </header>
-        {fields.length ? (
-          <Preview schema={value} answers={answers} onAnswers={setAnswers} previewRef={previewRef} />
-        ) : <p className="m-0 text-sm text-muted-foreground">A prévia aparece aqui conforme você adiciona campos.</p>}
-      </section>
-    </div>
-  );
-}
+          {open && (
+            <div id={settingsId}>
+              <FieldSettings
+                fieldKey={key} field={field} schema={schema} nameId={idFor(key, 'nome')} alerts={!!anamnesis}
+                onChange={(patch) => {
+                  const next = updateField(schema, key, patch, { isNew: !saved.has(key) });
+                  if (next.key !== key) rowIds.current.set(next.key, rowOf(key));
+                  if (next.cleared.length) toast.info(next.cleared.join(' '));
+                  onChange(next.schema);
+                }}
+              />
+            </div>
+          )}
+        </div>
+      </li>
+    );
+  };
 
-function Preview({ schema, answers, onAnswers, previewRef }: {
-  schema: Record<string, unknown>;
-  answers: Record<string, unknown>;
-  onAnswers: (next: Record<string, unknown>) => void;
-  previewRef: React.RefObject<Form | null>;
-}) {
-  const form = useConditionalForm(schema, answers, onAnswers);
-  return (
-    <div className="preview-form">
-      <Form
-        ref={previewRef}
-        tagName="div"
-        {...schemaFormProps(form.widgetSchema, { uiSchema: { 'ui:submitButtonOptions': { norender: true } } })}
-        formData={form.widgetAnswers}
-        onChange={({ formData }) => form.handleChange(formData)}
-      />
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="outline" onClick={() => (previewRef.current?.validateForm() ? toast.success('Preenchimento válido.') : toast.error('Revise os campos destacados.'))}>Testar preenchimento</Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => onAnswers({})}>Limpar</Button>
+  const list = (entries: FieldEntry[], section?: string, sectionTitle?: string) => (
+    <div
+      onDragOver={(event) => dragOver(event, section)} onDrop={(event) => drop(event, section)}
+      onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTarget(null); }}
+    >
+      <ul className="builder-fields" data-drop-end={(!!draggedKey && target?.section === section && target?.before === null) || undefined}>{entries.map(renderRow)}</ul>
+      {entries.length === 0 && <p className="builder-empty">{section ? 'Seção vazia: o paciente não a vê. Adicione um campo ou arraste um para cá.' : 'Adicione campos para montar seu formulário.'}</p>}
+      <div className="builder-add">
+        <Button id={section ? undefined : `${uid}-adicionar`} type="button" variant="outline" className="h-11" onClick={() => openNew(addField(schema, 'text', section))}><Plus aria-hidden="true" /> Adicionar campo{sectionTitle && <>{' '}<span className="sr-only">em {sectionTitle}</span></>}</Button>
+        {quickKinds.map((kind) => { const Icon = kindIcons[kind]; return <Button key={kind} type="button" variant="ghost" className="h-11" onClick={() => openNew(addField(schema, kind, section))}><Icon aria-hidden="true" /> {labelOf(kind)}<span className="sr-only">: adicionar{sectionTitle && ` em ${sectionTitle}`}</span></Button>; })}
       </div>
     </div>
   );
-}
-
-function VisibilityRule({ fieldKey, field, fields, schema, onChange }: {
-  fieldKey: string;
-  field: Field;
-  fields: Array<[string, Field]>;
-  schema: Schema;
-  onChange: (condition: VisibilityCondition | null) => void;
-}) {
-  const current = conditionOf(field);
-  const candidates = fields.filter(([key, source]) => key !== fieldKey && canControlVisibility(source) && !conditionWouldCycle(schema, fieldKey, key));
-  const sourceKey = current?.field ?? '';
-  const source = fields.find(([key]) => key === sourceKey)?.[1];
-  const choices = source ? kindOf(source) === 'boolean'
-    ? [{ label: 'Sim', value: true }, { label: 'Não', value: false }]
-    : optionsOf(source).map((option) => ({ label: option, value: option }))
-    : [];
-
-  function selectSource(nextKey: string) {
-    if (!nextKey) return onChange(null);
-    const nextSource = fields.find(([key]) => key === nextKey)?.[1];
-    if (!nextSource) return onChange(null);
-    const nextChoices = kindOf(nextSource) === 'boolean'
-      ? [{ value: true }, { value: false }]
-      : optionsOf(nextSource).map((option) => ({ value: option }));
-    const equals = current?.field === nextKey && nextChoices.some((option) => Object.is(option.value, current.equals))
-      ? current.equals
-      : nextChoices[0]?.value ?? '';
-    onChange({ field: nextKey, equals });
-  }
 
   return (
-    <div className="schema-editor-visibility col-span-full" role="group" aria-label={`Visibilidade de ${field.title || fieldKey}`}>
-      <span className="schema-editor-visibility-label">Quando exibir</span>
-      <NativeSelect aria-label={`Pergunta que exibe ${field.title || fieldKey}`} value={sourceKey} onChange={(event) => selectSource(event.target.value)}>
-        <NativeSelectOption value="">Sempre mostrar</NativeSelectOption>
-        {candidates.map(([key, sourceField]) => <NativeSelectOption key={key} value={key}>{sourceField.title || key}</NativeSelectOption>)}
-        {source && !candidates.some(([key]) => key === sourceKey) && <NativeSelectOption value={sourceKey}>{source.title || sourceKey}</NativeSelectOption>}
-      </NativeSelect>
-      {current && choices.length > 0 && (
-        <>
-          <span className="schema-editor-visibility-operator">for</span>
-          <NativeSelect
-            aria-label={`Resposta que exibe ${field.title || fieldKey}`}
-            value={String(current.equals)}
-            onChange={(event) => {
-              const option = choices.find((choice) => String(choice.value) === event.target.value);
-              if (option) onChange({ field: sourceKey, equals: option.value });
-            }}
-          >
-            {choices.map((choice) => <NativeSelectOption key={String(choice.value)} value={String(choice.value)}>{choice.label}</NativeSelectOption>)}
-          </NativeSelect>
-        </>
-      )}
-      {current && source && <span className="schema-editor-visibility-summary">Aparece quando “{source.title}” for “{choices.find((choice) => Object.is(choice.value, current.equals))?.label ?? String(current.equals)}”.</span>}
-      {!candidates.length && !current && <span className="schema-editor-visibility-hint">Adicione um campo Sim/não ou Escolha única para criar uma regra.</span>}
+    <div className="builder" data-anamnesis={!!anamnesis || undefined} onKeyDown={blockEnter}>
+      <section className="builder-panel" aria-label="Campos do formulário">
+        <header>
+          <h3>Campos</h3>
+          <p>{fields.length ? `${fields.length} ${fields.length === 1 ? 'campo' : 'campos'}${sections.length ? ` em ${sections.length} ${sections.length === 1 ? 'seção' : 'seções'}` : ''}. Toque num campo para ajustar.` : 'Nenhum campo ainda.'}</p>
+        </header>
+        <p role="status" className="sr-only">{announcement}</p>
+        {sections.length === 0 ? list(fields) : sections.map((section, index) => {
+          const name = section.title || `Seção ${index + 1}`, inputId = `${uid}-${section.id}-titulo`;
+          return (
+            <section key={section.id} className="builder-section" aria-label={`Seção ${name}`}>
+              <div className="builder-section-head">
+                <span aria-hidden="true">{index + 1}</span>
+                <Input id={inputId} aria-label={`Nome da seção ${index + 1}`} value={section.title} maxLength={ANAMNESIS_SECTION_TITLE_MAX} placeholder="Nome da seção" onChange={(event) => onChange(updateSection(schema, section.id, { title: event.target.value }))} />
+                <Button type="button" variant="ghost" size="icon" aria-label={`Mover a seção ${name} para cima`} disabled={index === 0} onClick={() => { onChange(moveSection(schema, section.id, -1)); setAnnouncement(`${name} agora é a ${index}ª seção.`); setFocus({ id: inputId }); }}><ArrowUp aria-hidden="true" /></Button>
+                <Button type="button" variant="ghost" size="icon" aria-label={`Mover a seção ${name} para baixo`} disabled={index === sections.length - 1} onClick={() => { onChange(moveSection(schema, section.id, 1)); setAnnouncement(`${name} agora é a ${index + 2}ª seção.`); setFocus({ id: inputId }); }}><ArrowDown aria-hidden="true" /></Button>
+                <Button type="button" variant="ghost" size="icon" aria-label={`Desfazer a seção ${name}`} title="Desfazer a seção: os campos passam para a vizinha" onClick={() => { onChange(removeSection(schema, section.id)); setAnnouncement(`Seção ${name} desfeita. Os campos continuam no formulário.`); setFocus({ id: `${uid}-secao` }); }}><Trash2 aria-hidden="true" /></Button>
+              </div>
+              {list(fieldsIn(schema, section.id), section.id, name)}
+            </section>
+          );
+        })}
+        {anamnesis && (
+          <div className="builder-new-section">
+            <Button id={`${uid}-secao`} type="button" variant="outline" className="h-11" onClick={() => { const next = addSection(schema); onChange(next.schema); setFocus({ id: `${uid}-${next.id}-titulo`, select: true }); }}><SquarePlus aria-hidden="true" /> {sections.length ? 'Nova seção' : 'Dividir em seções'}</Button>
+            {!sections.length && <p>Cada seção vira uma etapa curta para o paciente. Sem seções, formulários longos são divididos sozinhos.</p>}
+          </div>
+        )}
+      </section>
+      <section className="builder-preview" aria-label="Prévia do formulário">
+        <Preview schema={schema} anamnesis={anamnesis} openKey={openKey} empty={!fields.length} />
+      </section>
     </div>
+  );
+}
+
+function Preview({ schema, anamnesis, openKey, empty }: { schema: Schema; anamnesis?: { title: string; description: string }; openKey: string | null; empty: boolean }) {
+  const [answers, setAnswers] = useState<Record<string, unknown>>({}), [round, setRound] = useState(0);
+  const [place, setPlace] = useState<FormPlace>({ step: '' });
+  // Abrir um campo leva a prévia para a etapa dele.
+  const openStep = anamnesis && openKey ? formSteps(schema).find(({ fields }) => fields.includes(openKey))?.id : undefined;
+  useEffect(() => { if (openStep) setPlace({ step: openStep }); }, [openStep]);
+  return (
+    <>
+      <header>
+        <div><h3>Prévia</h3><p>{anamnesis ? 'Como o paciente vê no celular.' : 'Como aparece para quem preenche.'} Nada é salvo.</p></div>
+        {!empty && <Button type="button" variant="ghost" className="h-11" onClick={() => { setAnswers({}); setPlace({ step: '' }); setRound(round + 1); }}>Limpar</Button>}
+      </header>
+      {empty ? <p>A prévia aparece aqui conforme você adiciona campos.</p>
+        : anamnesis ? <PatientFormPreview key={round} {...anamnesis} schema={schema} answers={answers} onAnswers={setAnswers} place={place} onPlace={setPlace} />
+          : <SchemaForm key={round} embedded schema={schema} value={answers} onChange={setAnswers} />}
+    </>
   );
 }

@@ -10,6 +10,7 @@ import { useEntitlements } from '@/lib/entitlements';
 import { clinicToday } from '@/lib/finance';
 import { usePermissions } from '@/lib/permissions';
 import type { Patient } from '@/lib/schemas';
+import { AnamnesisAlerts } from './AnamnesisAlerts';
 import { AllergyAlert } from './PatientProblems';
 import { isArchived, type PatientDialog } from './record';
 
@@ -41,6 +42,7 @@ export function PatientHeader({ patientId, patient, tabs, active, openDialog }: 
           <MoreActions patientId={patientId} disabled={!patient} archived={archived} openDialog={openDialog} />
         </div>
         {patient && <AllergyAlert patientId={patientId} compact />}
+        {patient && <AnamnesisAlerts key={patientId} patientId={patientId} compact />}
         {/* O Radix foca a aba por código ao clicar, e o navegador toma isso por teclado: o contorno é só de quem usa as setas. */}
         <TabsList
           ref={list} aria-label="Seções da ficha" className="patient-tabs"

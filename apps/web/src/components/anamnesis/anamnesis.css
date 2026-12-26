@@ -1,0 +1,105 @@
+/* Anamnese em etapas, resumo das respostas e alertas. Cores só por token. */
+.stepped-form, .answer-summary, .anamnesis-intro { --soft-text: color-mix(in srgb, var(--foreground) 74%, var(--card)); }
+.stepped-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; min-width: 0; scroll-margin-top: 16px; container-type: inline-size; }
+.step-header { display: grid; gap: 6px; }
+.stepped-form .step-header h2 { margin: 0; color: var(--foreground); font: 700 22px/1.25 Manrope, sans-serif; letter-spacing: -0.3px; word-spacing: 0.08em; overflow-wrap: anywhere; }
+.step-header h2:focus { outline: none; }
+.stepped-form .step-header p { margin: 0; color: var(--soft-text); font-size: 15px; line-height: 1.5; }
+.stepped-form .step-header .step-position { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.step-track { display: flex; gap: 4px; margin-bottom: 10px; }
+.step-track span { flex: 1; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--foreground) 14%, var(--card)); transition: background-color 200ms ease-out; }
+.step-track span[data-done] { background: var(--primary); }
+.stepped-form .step-required { margin: 0 0 -8px; color: var(--soft-text); font-size: 14px; }
+.step-required span { color: var(--destructive); }
+.stepped-form .step-resumed { margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--secondary); color: var(--secondary-foreground); font-size: 15px; line-height: 1.45; }
+.stepped-form .step-problems { margin: 0; color: var(--destructive); font-size: 15px; font-weight: 600; }
+.step-problems:empty { margin-bottom: -24px; }
+.step-actions { display: flex; gap: 10px; }
+.step-actions > button { min-height: 48px; font-size: 16px; }
+.step-actions > [data-main] { flex: 1; }
+@container (min-width: 600px) {
+  .step-actions > [data-main] { flex: 0 1 auto; min-width: 220px; margin-left: auto; }
+}
+.step-extra { display: grid; justify-items: center; margin-top: -10px; }
+.step-extra button { min-height: 44px; background: none; color: var(--primary); font-size: 15px; }
+.step-extra button:hover { background: var(--accent); }
+.stepped-form .step-empty { margin: 0; }
+
+.answer-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+.answer-summary header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 8px; border-bottom: 2px solid var(--foreground); }
+.answer-summary h3 { margin: 0; color: var(--foreground); font: 700 16px/1.35 Manrope, sans-serif; overflow-wrap: anywhere; }
+.answer-summary header button { flex: none; min-height: 44px; margin-block: -8px; padding: 0 4px; border: 0; background: none; color: var(--primary); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.answer-summary header button:focus-visible { border-radius: 4px; outline: 2px solid var(--ring); outline-offset: 2px; }
+.answer-summary dl { margin: 0; }
+.answer-summary dl > div { display: grid; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.answer-summary dt { color: var(--soft-text); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.answer-summary dd { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--foreground); font-size: 16px; font-weight: 600; line-height: 1.45; white-space: pre-line; }
+.answer-summary dd > span { min-width: 0; overflow-wrap: anywhere; }
+.answer-summary dd[data-empty] { color: var(--soft-text); font-size: 14px; font-weight: 400; font-style: italic; }
+.answer-summary dd svg { flex: none; width: 17px; height: 17px; margin-top: 3px; color: var(--destructive); }
+
+@media (prefers-reduced-motion: reduce) {
+  .step-track span { transition: none; }
+}
+
+/* Página pública e a prévia dela. No celular o formulário ocupa a tela inteira, sem moldura. */
+.anamnesis-page { max-width: 640px; min-height: 100dvh; margin: 0 auto; background: var(--card); }
+.anamnesis-page > .section-note { display: block; padding: 32px 20px; font-size: 15px; color: var(--foreground); }
+.anamnesis-page > .section-note + button { margin: -16px 20px 0; }
+.anamnesis-card { --card-x: 20px; --card-y: 24px; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 20px; padding: var(--card-y) var(--card-x); background: var(--card); color: var(--foreground); font-size: 16px; }
+.anamnesis-card .public-clinic-identity { margin: 0; padding-bottom: 16px; border-color: var(--border); }
+.anamnesis-card .public-clinic-mark { border-color: transparent; background: var(--accent); color: var(--accent-foreground); }
+.anamnesis-card .public-clinic-identity strong { color: var(--foreground); }
+.anamnesis-card .public-clinic-identity span { color: color-mix(in srgb, var(--foreground) 74%, var(--card)); font-size: 13px; }
+.anamnesis-intro { display: grid; gap: 12px; }
+.anamnesis-intro h1 { margin: 0; font: 800 27px/1.2 Manrope, sans-serif; letter-spacing: -0.6px; word-spacing: 0.08em; overflow-wrap: anywhere; }
+.anamnesis-intro[data-brief] h1 { color: var(--soft-text); font-size: 16px; font-weight: 700; letter-spacing: -0.2px; }
+.anamnesis-intro p { margin: 0; color: var(--soft-text); font-size: 15px; line-height: 1.55; }
+.anamnesis-intro .anamnesis-description { color: var(--foreground); font-size: 16px; white-space: pre-line; overflow-wrap: anywhere; }
+.anamnesis-consent { padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--background); }
+.anamnesis-hint { margin: 0; font-size: 15px; line-height: 1.5; }
+.anamnesis-consented { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; margin: -12px 0 0; color: color-mix(in srgb, var(--foreground) 74%, var(--card)); font-size: 14px; }
+.anamnesis-consented svg { width: 16px; height: 16px; color: var(--primary); }
+.anamnesis-consented button { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--primary); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.anamnesis-consented button:focus-visible { border-radius: 4px; outline: 2px solid var(--ring); outline-offset: 2px; }
+.anamnesis-limited { margin: 0; color: var(--destructive); font-size: 15px; line-height: 1.5; }
+.anamnesis-card .public-form-saving { margin: 0 calc(-1 * var(--card-x)) calc(-1 * var(--card-y)); padding: 10px var(--card-x) calc(10px + env(safe-area-inset-bottom)); border-color: var(--border); border-radius: 0; background: var(--card); color: color-mix(in srgb, var(--foreground) 74%, var(--card)); }
+.anamnesis-card .public-form-saving [data-problem] { color: var(--destructive); }
+.anamnesis-card :is(input, select, textarea, button) { scroll-margin-bottom: 72px; }
+.anamnesis-sent { display: grid; justify-items: start; gap: 14px; padding-block: 12px 24px; }
+.anamnesis-sent > span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--accent); color: var(--accent-foreground); }
+.anamnesis-sent h1 { margin: 0; font: 800 27px/1.2 Manrope, sans-serif; letter-spacing: -0.6px; word-spacing: 0.08em; }
+.anamnesis-sent h1:focus { outline: none; }
+.anamnesis-sent p { margin: 0; font-size: 16px; line-height: 1.55; overflow-wrap: anywhere; }
+@media (min-width: 700px) {
+  .anamnesis-page { min-height: 0; margin-block: 40px; border: 1px solid var(--border); border-radius: 16px; background: none; }
+  .anamnesis-page > .anamnesis-card { --card-x: 40px; --card-y: 36px; border-radius: 16px; }
+  .anamnesis-page .public-form-saving { border-radius: 0 0 16px 16px; }
+}
+
+/* Leitura na clínica: alertas primeiro, e pergunta e resposta lado a lado quando couber. */
+.answer-alerts { padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--destructive) 45%, var(--card)); border-radius: 10px; background: color-mix(in srgb, var(--destructive) 7%, var(--card)); print-color-adjust: exact; }
+.answer-alerts h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font: 700 15px/1.35 Manrope, sans-serif; }
+.answer-alerts h3 svg { flex: none; width: 18px; height: 18px; color: var(--destructive); }
+.answer-alerts ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; line-height: 1.45; }
+.answer-alerts li { display: grid; overflow-wrap: anywhere; }
+.answer-alerts b { font-weight: 700; }
+@media (min-width: 640px), print {
+  .print-sheet .answer-summary dl > div { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+}
+@media print {
+  .answer-summary { display: block; }
+  .answer-summary > section { margin-bottom: 20px; }
+  .answer-summary header { break-after: avoid; }
+  .answer-summary dl > div { break-inside: avoid; padding: 7px 0; }
+  .answer-summary dd { font-size: 14px; }
+}
+
+/* A prévia da anamnese é um celular: 390 px de largura quando couber, com rolagem própria. */
+.phone-preview { position: relative; width: 100%; max-width: 390px; max-height: min(720px, calc(100dvh - 190px)); margin-inline: auto; overflow: hidden auto; overscroll-behavior: contain; border: 8px solid color-mix(in srgb, var(--foreground) 88%, var(--card)); border-radius: 32px; background: var(--card); scrollbar-width: thin; }
+@media (max-width: 560px) {
+  /* No próprio celular a moldura só tiraria espaço. */
+  .phone-preview { max-height: calc(100dvh - 250px); border-width: 1px; border-color: var(--border); border-radius: 16px; }
+}
+/* No diálogo, os botões de baixo ficam sempre à vista. */
+[role='dialog'] .phone-preview { max-height: min(720px, calc(100dvh - 270px)); }

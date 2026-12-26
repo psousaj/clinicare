@@ -294,6 +294,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'PUT /api/anamnesis-requests/:id/refresh': 'clinical',
   'POST /api/anamnesis-responses/:id/notes': 'clinical',
   'GET /api/anamnesis-responses/:id/notes': 'clinical',
+  'GET /api/patients/:id/anamnesis-alerts': 'clinical',
 
   // Mapa de aplicações. Gravar exige também `clinical.application_map` no plano; ler o que já existe, não.
   'GET /api/attendances/:id/applications': 'clinical',

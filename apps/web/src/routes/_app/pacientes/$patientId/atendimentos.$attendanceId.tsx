@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { AttendanceApplicationMap } from '@/components/application-map/AttendanceApplicationMap';
 import { CancelAttendanceDialog } from '@/components/CancelAttendanceDialog';
 import { StandaloneCharges } from '@/components/finance/StandaloneCharges';
+import { AnamnesisAlerts } from '@/components/patient/AnamnesisAlerts';
 import { ARCHIVED_TEXT } from '@/components/patient/ArchivedPatient';
 import { AllergyAlert } from '@/components/patient/PatientProblems';
 import { usePatient, usePatientFollowups } from '@/components/patient/record';
@@ -59,7 +60,10 @@ function AttendanceFollowUp() {
             <Button type="button" variant="outline" size="sm" className="border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => { void followups.refetch(); setCancelling(true); }}>Cancelar atendimento</Button>
           )}
         </div>
-        <AllergyAlert patientId={patientId} />
+        <div className="grid gap-2">
+          <AllergyAlert patientId={patientId} />
+          <AnamnesisAlerts patientId={patientId} />
+        </div>
         <QueryError query={attendance} />
         {attendance.isPending && <p className="section-note">Carregando…</p>}
       </section>

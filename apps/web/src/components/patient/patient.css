@@ -190,3 +190,21 @@
   .patient-archived { margin-top: 16px; }
   .patient-rows > li { flex-wrap: wrap; }
 }
+
+/* Respostas da anamnese que avisam a equipe: ícone, contagem e nomes; aberto, cada resposta e de onde veio. */
+.patient-alerts { grid-column: 1 / -1; min-width: 0; border: 1px solid color-mix(in srgb, var(--destructive) 45%, var(--card)); border-radius: 10px; background: color-mix(in srgb, var(--destructive) 7%, var(--card)); color: var(--foreground); font-size: 14px; line-height: 1.45; }
+.patient-alerts > button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; }
+.patient-alerts > button > svg { flex: none; width: 18px; height: 18px; }
+.patient-alerts > button > svg:first-child { color: var(--destructive); }
+.patient-alerts > button > svg:last-child { transition: transform 150ms ease-out; }
+.patient-alerts > button[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
+.patient-alerts > button > span { display: -webkit-box; flex: 1; min-width: 0; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.patient-alerts :is(button, ul, a):focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.patient-alerts ul { margin: 0; padding: 0; list-style: none; }
+.patient-alerts > ul { max-height: min(340px, 42dvh); padding: 0 12px; overflow-y: auto; border-radius: 0 0 9px 9px; }
+.patient-alerts > ul > li { padding: 10px 0 4px; border-top: 1px solid color-mix(in srgb, var(--destructive) 22%, var(--card)); }
+.patient-alerts li ul { display: grid; gap: 8px; }
+.patient-alerts li li { display: grid; overflow-wrap: anywhere; }
+.patient-alerts li :is(strong, b) { font-weight: 700; }
+.patient-alerts li a { display: inline-flex; align-items: center; min-height: 44px; color: var(--foreground); font-size: 13px; text-underline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .patient-alerts > button > svg:last-child { transition: none; } }
