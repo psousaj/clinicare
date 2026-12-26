@@ -8,7 +8,7 @@ import {
   followupSnapshots, followups, getDatabase, migrateDatabase, patients,
   planVersionContracts, planVersionItems, planVersions, plans, procedures,
   signatureEvents, signatureEvidence, signatureExternalAttempts, signatureExternalReceipts,
-  signatureOperations, signatureParticipants, signaturePreviewCandidates, signatureProcesses, signatureRevisions,
+  signatureOperations, signatureParticipants, signaturePreviewCandidates, signatureProcesses, signatureRevisions, getDatabasePool,
    signatureTokens, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, integrationHeaders, provisionIntegrationClinic } from './integration-support';
@@ -43,6 +43,7 @@ integration('Issue #26: Exportar e importar assinatura externa pelo GOV.BR', () 
   let ca: TestCa;
   let patientSigner: TestSigner;
   let sessionEmail: string;
+  let planId: string;
 
   beforeAll(async () => {
     assertSafeIntegrationDatabase();
@@ -63,7 +64,7 @@ integration('Issue #26: Exportar e importar assinatura externa pelo GOV.BR', () 
     patientId = ((await patientRes.json()) as any).id;
 
     const procedureId = crypto.randomUUID();
-    const planId = crypto.randomUUID();
+    planId = crypto.randomUUID();
     const versionId = crypto.randomUUID();
     await db.insert(procedures).values({ id: procedureId, tenantId, name: 'Procedimento Externo', durationMinutes: 30, priceCents: 500, sessionSchema: { type: 'object', properties: {} } });
     await db.insert(plans).values({ id: planId, tenantId, name: 'Plano Externo' });
@@ -568,4 +569,81 @@ integration('Issue #26: Exportar e importar assinatura externa pelo GOV.BR', () 
     const row = (await db.select({ document: appliedDocuments, revision: appliedDocumentRevisions }).from(appliedDocuments).innerJoin(appliedDocumentRevisions, and(eq(appliedDocumentRevisions.tenantId, appliedDocuments.tenantId), eq(appliedDocumentRevisions.id, appliedDocuments.currentRevisionId))).where(and(eq(appliedDocuments.tenantId, tenantId), eq(appliedDocuments.followupContractId, process.followupContractId))))[0]!;
     return { documentId: row.document.id, revisionId: row.revision.id };
   }
+
+  // Fica no fim: cria pacientes e acompanhamentos próprios.
+  it('corrigir o telefone durante a assinatura externa: não há deadlock, e o que ainda não foi confirmado é recusado', async () => {
+    const db = getDatabase();
+    // O teste anterior rebaixa o plano.
+    await db.update(clinicSubscriptions).set({ planId: 'pro' }).where(eq(clinicSubscriptions.tenantId, tenantId));
+    /** Paciente novo com o retorno do GOV.BR já recebido no primeiro contrato. */
+    const returned = async (cpf: string, phone: string) => {
+      const signer = await issueTestSigner(ca, { commonName: 'Paciente Externo', cpfDigits: cpf, email: `paciente-${cpf}@example.test` });
+      const patient = await (await request('/api/patients', json({ fullName: 'Paciente Externo', phone, cpf }))).json() as any;
+      const created = await (await request('/api/followups', json({ patientId: patient.id, offerType: 'plan', offerId: planId }))).json() as any;
+      for (const row of created.contracts) {
+        const made = await materializeAppliedDocumentResult(tenantId, row.id);
+        documentIds.push(made.document!.id);
+      }
+      const [processId, group] = Object.entries(created.signatureTokens)[0] as [string, any];
+      const token = group.patient.token as string;
+      const document = await readDocument(token);
+      const { attemptId } = await (await request(`/public/signatures/${token}/external/export`, json({ documentId: document.id, baseRevisionId: document.revisionId, idempotencyKey: randomUUID() }))).json() as any;
+      const file = new Uint8Array(await (await request(`/public/signatures/${token}/external/${attemptId}/file`)).arrayBuffer());
+      const signed = await buildSignedReturnPdf(file, signer, ca.dir);
+      const imported = await (await request(`/public/signatures/${token}/external/import`, json({ attemptId, pdfBase64: Buffer.from(signed).toString('base64') }))).json() as any;
+      expect(imported.validationStatus).toBe('validada');
+      const [process] = await db.select().from(signatureProcesses).where(eq(signatureProcesses.id, processId));
+      const [participant] = await db.select().from(signatureParticipants).where(and(eq(signatureParticipants.processId, processId), eq(signatureParticipants.role, 'patient')));
+      const confirm = () => request(`/public/signatures/${token}/external/confirm`, json({ attemptId, idempotencyKey: randomUUID(), acceptanceText: 'Confirmo a assinatura', confirmed: true }));
+      return { patientId: patient.id as string, followupId: created.id as string, contractId: process!.followupContractId, participant: participant!, receiptId: imported.receiptId as string, attemptId: attemptId as string, token, confirm };
+    };
+    const put = (patientId: string, phone: string) => request(`/api/patients/${patientId}`, { method: 'PUT', body: JSON.stringify({ phone }) });
+    /** Segura uma linha em outra conexão até haver duas transações paradas. */
+    const collide = async (lock: string, id: string, first: () => Response | Promise<Response>, second: () => Response | Promise<Response>) => {
+      const client = await getDatabasePool().connect();
+      const blocked = async (count: number) => {
+        for (let attempt = 0; attempt < 500; attempt++) {
+          const { rows } = await getDatabasePool().query(`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+          if (rows[0].waiting >= count) return;
+          await Bun.sleep(10);
+        }
+        throw new Error(`Esperava ${count} transações paradas em trava.`);
+      };
+      try {
+        await client.query('begin');
+        await client.query(lock, [id]);
+        const one = Promise.resolve(first());
+        await blocked(1);
+        const two = Promise.resolve(second());
+        await blocked(2);
+        await client.query('commit');
+        return await Promise.all([one, two]);
+      } finally {
+        await client.query('rollback').catch(() => undefined);
+        client.release();
+      }
+    };
+
+    // A confirmação já está gravando quando a correção chega: termina, e a correção espera.
+    const winner = await returned('39053344705', '11977774321');
+    // É o último contrato que faltava: confirmar também mexe no acompanhamento.
+    await db.update(followupContracts).set({ patientSignedAt: new Date() })
+      .where(and(eq(followupContracts.followupId, winner.followupId), sql`${followupContracts.id} <> ${winner.contractId}`));
+    const [confirmed, correction] = await collide('select 1 from signature_external_receipts where id = $1 for no key update', winner.receiptId, winner.confirm, () => put(winner.patientId, '11912345678'));
+    expect(confirmed.status).toBe(200);
+    expect(correction.status).toBe(200);
+    expect((await db.select().from(signatureParticipants).where(eq(signatureParticipants.id, winner.participant.id)))[0]!.status).toBe('signed');
+
+    // A correção chega entre o aceite e a gravação: nada é promovido.
+    const loser = await returned('86288366757', '11966664321');
+    const [refused, corrected] = await collide('select 1 from followup_contracts where id = $1 for update', loser.contractId, loser.confirm, () => put(loser.patientId, '11923456789'));
+    expect(corrected.status).toBe(200);
+    expect(await corrected.json()).toMatchObject({ revokedContractLinks: 2 });
+    expect(refused.status).toBe(404);
+    const [participant] = await db.select().from(signatureParticipants).where(eq(signatureParticipants.id, loser.participant.id));
+    expect(participant!.status).toBe('pending');
+    expect(participant!.identitySnapshot).toEqual(loser.participant.identitySnapshot);
+    expect((await db.select().from(signatureExternalAttempts).where(eq(signatureExternalAttempts.id, loser.attemptId)))[0]!.lifecycleStatus).toBe('return_received');
+    expect((await request(`/public/signatures/${loser.token}/external/${loser.attemptId}/file`)).status).toBe(404);
+  }, 120_000);
 });

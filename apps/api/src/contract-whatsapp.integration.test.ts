@@ -1,10 +1,10 @@
-import { afterAll, beforeAll, beforeEach, expect, it, spyOn } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
-  appliedDocuments, authUsers, clinicAuditLog, clinicEntitlements, clinicWhatsapp, closeDatabase, contracts, contractVersions, documentCleanupJobs, followupContracts,
-  followupItems, followups, followupSnapshots, getDatabase, migrateDatabase, patients, platformAdmins, planVersionContracts, planVersionItems, planVersions, plans, procedures,
+  appliedDocuments, authUsers, buildPatientAad, clinicAuditLog, clinicEntitlements, clinicWhatsapp, closeDatabase, contracts, contractVersions, documentCleanupJobs, encryptValue, followupContracts,
+  followupItems, followups, followupSnapshots, getDatabase, getDatabasePool, migrateDatabase, patients, platformAdmins, planVersionContracts, planVersionItems, planVersions, plans, procedures,
   procedureVersions, professionals, signatureEvents, signatureEvidence, signatureOperations, signatureParticipants, signaturePreviewCandidates, signatureProcesses,
   signatureRevisions, signatureTokens, tenants, whatsappContractDeliveries,
 } from '@clinicare/db';
@@ -132,7 +132,7 @@ async function round(now = WEDNESDAY, extra: Parameters<typeof createWhatsappSen
 
 const deliveriesOf = (tenantId: string) => getDatabase().select().from(whatsappContractDeliveries).where(eq(whatsappContractDeliveries.tenantId, tenantId));
 const deliveryOf = async (contractId: string) => (await getDatabase().select().from(whatsappContractDeliveries).where(eq(whatsappContractDeliveries.followupContractId, contractId)))[0];
-const readOf = async (admin: IntegrationClinic, followupId: string) => (await ok(admin.headers(), 'GET', `/api/followups/${followupId}`)).contracts as Array<{ id: string; whatsapp: { status: string; sentAt: string | null } | null }>;
+const readOf = async (admin: IntegrationClinic, followupId: string) => (await ok(admin.headers(), 'GET', `/api/followups/${followupId}`)).contracts as Array<{ id: string; whatsapp: { status: string; sentAt: string | null; linkRevoked: boolean } | null }>;
 const tokensIn = (body: string) => [...body.matchAll(LINK)].map((match) => match[1]!);
 /** A página do paciente ainda abre com o link? */
 const opens = async (token: string) => (await call(null, 'GET', `/public/signatures/${token}`)).status === 200;
@@ -258,7 +258,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
       expect(now.find((token) => token.id === before[index]![0]!.id)!.revokedAt).toBeNull();
     }
     expect((await deliveriesOf(main.tenantId)).map((row) => [row.status, row.errorCode, row.sentAt !== null])).toEqual([['sent', null, true], ['sent', null, true]]);
-    for (const contract of await readOf(main, followup.id)) expect(contract.whatsapp).toEqual({ status: 'sent', sentAt: WEDNESDAY.toISOString() });
+    for (const contract of await readOf(main, followup.id)) expect(contract.whatsapp).toEqual({ status: 'sent', sentAt: WEDNESDAY.toISOString(), linkRevoked: false });
     const logs = JSON.stringify(logged);
     for (const secret of [fake.of(main.tenantId).token, ...tokens, followup.phone, 'Marieta', 'Termo de imagem']) expect(logs).not.toContain(secret);
     expect(JSON.stringify(await deliveriesOf(main.tenantId))).not.toContain(followup.phone);
@@ -420,11 +420,70 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     expect(fake.sent.map((message) => message.phone)).toEqual([`55${doubtful.phone}@s.whatsapp.net`]);
   }, 120_000);
 
+  const otherPhone = () => `8599${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
+  /** Troca o telefone como o cadastro trocava antes da 2.6: sem mexer nos links nem nos dígitos gravados. */
   const changePhone = async (patientId: string) => {
-    const phone = `8599${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
-    await ok(main.headers(), 'PUT', `/api/patients/${patientId}`, { fullName: 'Marieta Vasconcelos Prado', phone });
+    const phone = otherPhone();
+    const sealed = encryptValue(phone, buildPatientAad(main.tenantId, patientId, 'phone'));
+    await getDatabase().update(patients).set({ phoneCiphertext: sealed.ciphertext, phoneNonce: sealed.nonce, phoneKeyVersion: sealed.keyVersion }).where(eq(patients.id, patientId));
     return phone;
   };
+  /** A correção pelo cadastro, como a tela faz. */
+  const correct = async (patientId: string, phone: string | null, headers = main.headers()) =>
+    (await ok(headers, 'PUT', `/api/patients/${patientId}`, { phone })).revokedContractLinks as number;
+  const liveTokens = async (contractId: string) => (await patientTokens(contractId)).filter((token) => !token.revokedAt);
+  const identityOf = async (contractId: string) => (await patientOf(contractId)).identitySnapshot as { phoneLast4Hash: string };
+  const asksFor = async (contractId: string, phone: string) => (await identityOf(contractId)).phoneLast4Hash === sha256(phone.slice(-4));
+  /** Nada da página responde com este link: nem abrir, nem o PDF, nem o histórico, nem os dígitos. */
+  const dead = async (token: string, phone: string) => {
+    for (const path of ['', '/pdf', '/history']) expect((await call(null, 'GET', `/public/signatures/${token}${path}`)).status).toBe(404);
+    expect(await verify(token, phone)).toBe(404);
+  };
+  const copy = async (contractId: string) => call(main.headers(), 'POST', `/api/signature-participants/${(await patientOf(contractId)).id}/refresh`, {});
+  const copied = async (contractId: string) => {
+    const result = await copy(contractId);
+    expect(result.status).toBe(200);
+    return result.body.token as string;
+  };
+  const whatsappOf = async (followupId: string) => (await readOf(main, followupId))[0]!.whatsapp;
+  /** Prepara a assinatura por um link já conferido e devolve o corpo da confirmação. */
+  const prepare = async (token: string) => {
+    const read = await ok({}, 'GET', `/public/signatures/${token}`);
+    const evidence = { documentId: read.document.id, baseRevisionId: read.document.revisionId, signaturePng: PNG, placement: { pageIndex: 0, x: 0.1, y: 0.2, width: 0.25, height: 0.12 }, idempotencyKey: randomUUID(), confirmed: true, acceptanceText: 'Li e aceito' };
+    const preview = await app.request(`/public/signatures/${token}/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...evidence, previewOnly: true }) });
+    expect(preview.status).toBe(200);
+    return { evidence: { ...evidence, previewHash: preview.headers.get('etag')!.replaceAll('"', '') } };
+  };
+
+  /**
+   * Segura uma linha em outra conexão, para parar uma operação no meio. `blocked` espera até haver tantas transações
+   * paradas em trava.
+   */
+  async function holding<T>(lock: string, id: string, run: (blocked: (count: number) => Promise<void>, release: () => Promise<void>) => Promise<T>) {
+    const client = await getDatabasePool().connect();
+    let held = false;
+    const release = async () => { if (held) { held = false; await client.query('commit'); } };
+    const blocked = async (count: number) => {
+      for (let attempt = 0; attempt < 500; attempt++) {
+        const { rows } = await getDatabasePool().query(`select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`);
+        if (rows[0].waiting >= count) return;
+        await Bun.sleep(10);
+      }
+      throw new Error(`Esperava ${count} transações paradas em trava.`);
+    };
+    try {
+      await client.query('begin');
+      held = true;
+      await client.query(lock, [id]);
+      return await run(blocked, release);
+    } finally {
+      await release();
+      client.release();
+    }
+  }
+  const LOCK_CONTRACT = 'select 1 from followup_contracts where id = $1 for update';
+  const LOCK_DOCUMENT = 'select 1 from applied_documents where followup_contract_id = $1 for no key update';
+  const LOCK_TOKEN = 'select 1 from signature_tokens where id = $1 for update';
   const verify = async (token: string, phone: string) => (await call(null, 'POST', `/public/signatures/${token}/verify-phone`, { phoneLast4: phone.slice(-4) })).status;
   const patientOf = async (contractId: string) => (await participantsOf(contractId)).find((person) => person.role === 'patient')!;
   const phoneEvents = async (contractId: string) => getDatabase().select().from(signatureEvents)
@@ -542,7 +601,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     const third = await send(main, contractId);
     for (const result of [first, second, third]) expect(result).toMatchObject({ status: 200, cache: 'no-store', body: { status: 'sent', sentAt: first.body.sentAt } });
     expect(fake.sent).toHaveLength(1);
-    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'sent', sentAt: first.body.sentAt });
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'sent', sentAt: first.body.sentAt, linkRevoked: false });
     expect(await opens(manual)).toBe(true);
 
     await age(contractId);
@@ -595,7 +654,8 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     // Uma mensagem com dois contratos conta como uma falha.
     expect((await deliveriesOf(main.tenantId)).map((row) => row.errorCode)).toEqual(['rejected', 'rejected']);
     for (const row of refused.rows) expect((await patientTokens(row.id)).filter((token) => !token.revokedAt)).toHaveLength(1);
-    for (const contract of await readOf(main, refused.id)) expect(contract.whatsapp).toEqual({ status: 'failed', sentAt: null });
+    // A geração deixa um link próprio, que continua valendo depois da recusa.
+    for (const contract of await readOf(main, refused.id)) expect(contract.whatsapp).toEqual({ status: 'failed', sentAt: null, linkRevoked: false });
     const second = await follow(main), third = await follow(main);
     await round();
     expect((await deliveriesOf(main.tenantId)).filter((row) => row.status === 'failed')).toHaveLength(4);
@@ -613,7 +673,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     const doubt = await send(main, second.rows[0]!.id);
     expect(doubt).toMatchObject({ status: 503, body: { code: 'WHATSAPP_UNAVAILABLE' } });
     expect(doubt.body.error).toContain('não confirmou o envio');
-    expect((await readOf(main, second.id))[0]!.whatsapp).toEqual({ status: 'unconfirmed', sentAt: null });
+    expect((await readOf(main, second.id))[0]!.whatsapp).toEqual({ status: 'unconfirmed', sentAt: null, linkRevoked: false });
     // Na dúvida o link fica, e o clique repetido não manda outro.
     expect((await patientTokens(second.rows[0]!.id)).filter((token) => !token.revokedAt)).toHaveLength(2);
     fake.send = 'ok';
@@ -630,7 +690,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     await round();
     expect(fake.sent).toHaveLength(0);
     expect(await deliveriesOf(main.tenantId)).toMatchObject([{ status: 'failed', errorCode: 'interrupted' }]);
-    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'unconfirmed', sentAt: null });
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'unconfirmed', sentAt: null, linkRevoked: false });
   }, 120_000);
 
   it('responde cada impedimento do botão com o código dele', async () => {
@@ -639,7 +699,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
 
     fake.answer = () => null;
     expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'NO_WHATSAPP' } });
-    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'failed', sentAt: null });
+    expect((await readOf(main, followup.id))[0]!.whatsapp).toEqual({ status: 'failed', sentAt: null, linkRevoked: false });
     expect(await patientTokens(contractId)).toHaveLength(1);
     fake.answer = (forms) => `${forms[0]!.slice(1)}@s.whatsapp.net`;
 
@@ -763,4 +823,228 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     expect(fake.sent).toHaveLength(1);
     await getDatabase().delete(clinicEntitlements).where(eq(clinicEntitlements.tenantId, main.tenantId));
   }, 180_000);
+
+  describe('telefone corrigido no cadastro', () => {
+    // Clínica própria: o limite de envios pelo botão é por clínica.
+    beforeAll(async () => { main = await clinic('phones'); }, 120_000);
+
+    it('corrigir o telefone antes de usarem o código: grava os dígitos novos, revoga os links na hora e não envia nada', async () => {
+      await auto(main, true);
+      const followup = await follow(main, main.double);
+      await round();
+      const [first, second] = followup.rows;
+      const sent = tokensIn(fake.sent[0]!.body);
+      expect(sent).toHaveLength(2);
+      const manual = await copied(second!.id);
+      expect((await whatsappOf(followup.id))!.status).toBe('sent');
+      expect((await readOf(main, followup.id)).map((contract) => contract.whatsapp!.linkRevoked)).toEqual([false, false]);
+
+      // Só o DDD muda: os quatro últimos dígitos são os mesmos, e ainda assim o número é outro.
+      const phone = `88${followup.phone.slice(2)}`;
+      fake.sent = [];
+      fake.checks = [];
+      expect(await correct(followup.patientId, phone)).toBe(2);
+      for (const token of [sent[0]!, manual]) await dead(token, phone);
+      for (const contract of [first!, second!]) {
+        expect(await liveTokens(contract.id)).toEqual([]);
+        const events = await phoneEvents(contract.id);
+        // Exatamente estes campos: nada de telefone, nem de pedaço ou resumo dele.
+        expect(events.map((event) => event.metadata)).toEqual([{ followupContractId: contract.id, channel: 'cadastro', actor: { role: 'clinic' }, userId: expect.any(String) }]);
+      }
+      expect((await readOf(main, followup.id)).map((contract) => contract.whatsapp!.linkRevoked)).toEqual([true, true]);
+      // A rodada não trata como documento novo.
+      await round();
+      expect(fake.sent).toEqual([]);
+      expect(fake.checks).toEqual([]);
+
+      // Pelo botão, logo depois do primeiro envio: vai para o número novo.
+      expect((await send(main, first!.id)).status).toBe(200);
+      expect(fake.sent[0]!.phone).toBe(`55${phone}@s.whatsapp.net`);
+      expect((await readOf(main, followup.id)).find((contract) => contract.id === first!.id)!.whatsapp!.linkRevoked).toBe(false);
+      expect(await verify(tokensIn(fake.sent[0]!.body)[0]!, phone)).toBe(200);
+      expect(await phoneEvents(first!.id)).toHaveLength(1);
+
+      // Com outros dígitos, o código pedido passa a ser o novo.
+      const another = otherPhone();
+      const next = await follow(main);
+      expect(await correct(next.patientId, another)).toBe(1);
+      expect(await asksFor(next.rows[0]!.id, another)).toBe(true);
+      const fresh = await copied(next.rows[0]!.id);
+      expect(await verify(fresh, next.phone)).toBe(403);
+      expect(await verify(fresh, another)).toBe(200);
+    }, 120_000);
+
+    it('o mesmo número escrito de outro jeito não é troca', async () => {
+      const followup = await follow(main);
+      const contractId = followup.rows[0]!.id;
+      const token = await copied(contractId);
+      const identity = await identityOf(contractId);
+      const [, ddd, rest] = /^(\d{2})(\d+)$/.exec(followup.phone)!;
+      // Com 55, com pontuação, sem o nono dígito e de volta.
+      for (const phone of [`55${followup.phone}`, `+55 (${ddd}) ${rest!.slice(0, 5)}-${rest!.slice(5)}`, `${ddd}${rest!.slice(1)}`, `55${ddd}${rest!.slice(1)}`, followup.phone]) {
+        expect(await correct(followup.patientId, phone)).toBe(0);
+      }
+      expect((await ok(main.headers(), 'PUT', `/api/patients/${followup.patientId}`, { fullName: 'Marieta Prado' })).revokedContractLinks).toBe(0);
+      expect(await identityOf(contractId)).toEqual(identity);
+      expect(await phoneEvents(contractId)).toEqual([]);
+      expect(await verify(token, followup.phone)).toBe(200);
+    }, 120_000);
+
+    it('com o código já usado, só revoga: a página aberta para na hora e o registro não muda', async () => {
+      const followup = await follow(main);
+      const contractId = followup.rows[0]!.id;
+      await send(main, contractId);
+      const [token] = tokensIn(fake.sent[0]!.body);
+      expect(await verify(token!, followup.phone)).toBe(200);
+      const confirmation = await prepare(token!);
+      const identity = await identityOf(contractId);
+      const phone = otherPhone();
+      expect(await correct(followup.patientId, phone)).toBe(1);
+
+      await dead(token!, followup.phone);
+      expect((await call(null, 'POST', `/public/signatures/${token}/confirm`, confirmation)).status).toBe(404);
+      expect((await call(null, 'POST', `/public/signatures/${token}/preview`, { ...confirmation.evidence, previewOnly: true })).status).toBe(404);
+      expect(await identityOf(contractId)).toEqual(identity);
+      expect(await phoneEvents(contractId)).toEqual([]);
+      expect((await patientOf(contractId)).status).toBe('pending');
+      expect((await whatsappOf(followup.id))!.linkRevoked).toBe(true);
+      expect(await send(main, contractId)).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED' } });
+      expect(await copy(contractId)).toMatchObject({ status: 409, body: { code: 'CONTRACT_PHONE_CHANGED' } });
+
+      // Com os mesmos quatro dígitos não há o que gerar de novo: o link novo serve.
+      expect(await correct(followup.patientId, `88${followup.phone.slice(2)}`)).toBe(0);
+      const again = await copied(contractId);
+      expect(await correct(followup.patientId, followup.phone)).toBe(1);
+      await dead(again, followup.phone);
+      expect((await copy(contractId)).status).toBe(200);
+    }, 120_000);
+
+    it('telefone apagado revoga os links e não toca nos dígitos', async () => {
+      const followup = await follow(main);
+      const contractId = followup.rows[0]!.id;
+      const token = await copied(contractId);
+      const identity = await identityOf(contractId);
+      expect(await correct(followup.patientId, null)).toBe(1);
+      await dead(token, followup.phone);
+      expect(await identityOf(contractId)).toEqual(identity);
+      expect(await phoneEvents(contractId)).toEqual([]);
+      expect((await send(main, contractId)).body.code).toBe('PATIENT_PHONE_MISSING');
+      expect(await correct(followup.patientId, null)).toBe(0);
+    }, 120_000);
+
+    it('o que já foi assinado não muda', async () => {
+      const followup = await follow(main, main.double);
+      const [signed, waiting] = followup.rows;
+      const token = await copied(signed!.id);
+      expect(await verify(token, followup.phone)).toBe(200);
+      await ok({}, 'POST', `/public/signatures/${token}/confirm`, await prepare(token));
+      const identity = await identityOf(signed!.id);
+      const tokens = await patientTokens(signed!.id);
+
+      expect(await correct(followup.patientId, otherPhone())).toBe(1);
+      expect(await identityOf(signed!.id)).toEqual(identity);
+      expect(await patientTokens(signed!.id)).toEqual(tokens);
+      expect(await phoneEvents(signed!.id)).toEqual([]);
+      for (const path of ['', '/pdf']) expect((await app.request(`/public/signatures/${token}${path}`)).status).toBe(200);
+      expect(await phoneEvents(waiting!.id)).toHaveLength(1);
+    }, 120_000);
+
+    it('a recepção e o profissional revogam ao corrigir, e uma clínica não toca na outra', async () => {
+      const followup = await follow(main);
+      const contractId = followup.rows[0]!.id;
+      const token = await copied(contractId);
+      const identity = await identityOf(contractId);
+
+      const neighbor = await clinic('phone-neighbor');
+      expect((await call(neighbor.headers(), 'PUT', `/api/patients/${followup.patientId}`, { phone: otherPhone() })).status).toBe(404);
+      expect((await call(null, 'PUT', `/api/patients/${followup.patientId}`, { phone: otherPhone() })).status).toBe(401);
+      expect(await identityOf(contractId)).toEqual(identity);
+      expect((await liveTokens(contractId)).length).toBeGreaterThan(0);
+      expect(await opens(token)).toBe(true);
+
+      const reception = await addIntegrationMember(app, main.tenantId, 'reception');
+      expect(await correct(followup.patientId, otherPhone(), reception.headers)).toBe(1);
+      await dead(token, followup.phone);
+      const professional = await addIntegrationMember(app, main.tenantId, 'professional');
+      await copied(contractId);
+      expect(await correct(followup.patientId, otherPhone(), professional.headers)).toBe(1);
+    }, 180_000);
+
+    it('correção e assinatura ao mesmo tempo: uma espera a outra, sem deadlock', async () => {
+      const ready = async () => {
+        const followup = await follow(main);
+        const token = await copied(followup.rows[0]!.id);
+        expect(await verify(token, followup.phone)).toBe(200);
+        return { ...followup, contractId: followup.rows[0]!.id, token, confirmation: await prepare(token) };
+      };
+      const put = (patientId: string) => call(main.headers(), 'PUT', `/api/patients/${patientId}`, { phone: otherPhone() });
+
+      // A assinatura chega primeiro e já está promovendo: termina, e a correção encontra o contrato assinado.
+      const winner = await ready();
+      await holding(LOCK_DOCUMENT, winner.contractId, async (blocked, release) => {
+        const confirm = call(null, 'POST', `/public/signatures/${winner.token}/confirm`, winner.confirmation);
+        await blocked(1);
+        const correction = put(winner.patientId);
+        await blocked(2);
+        await release();
+        expect((await confirm).status).toBe(200);
+        expect(await correction).toMatchObject({ status: 200, body: { revokedContractLinks: 0 } });
+      });
+      expect((await patientOf(winner.contractId)).status).toBe('signed');
+
+      // A correção entra na fila antes de a assinatura ser gravada: a assinatura é recusada.
+      const loser = await ready();
+      await holding(LOCK_CONTRACT, loser.contractId, async (blocked, release) => {
+        const confirm = call(null, 'POST', `/public/signatures/${loser.token}/confirm`, loser.confirmation);
+        await blocked(1);
+        const correction = put(loser.patientId);
+        await blocked(2);
+        await release();
+        expect((await confirm).status).toBe(404);
+        expect(await correction).toMatchObject({ status: 200, body: { revokedContractLinks: 1 } });
+      });
+      expect((await patientOf(loser.contractId)).status).toBe('pending');
+      expect(await asksFor(loser.contractId, loser.phone)).toBe(true);
+    }, 180_000);
+
+    it('quem digita o código ou pede um link durante a correção vê um estado ou o outro', async () => {
+      const open = async () => {
+        const followup = await follow(main);
+        const contractId = followup.rows[0]!.id;
+        const token = await copied(contractId);
+        const [live] = (await liveTokens(contractId)).filter((row) => row.tokenHash === sha256(token));
+        return { ...followup, contractId, token, tokenId: live!.id };
+      };
+      const put = (patientId: string, phone: string) => call(main.headers(), 'PUT', `/api/patients/${patientId}`, { phone });
+
+      // Os dígitos chegam antes: o código foi usado, então só a revogação vale.
+      const used = await open();
+      await holding(LOCK_CONTRACT, used.contractId, async (blocked, release) => {
+        const typed = verify(used.token, used.phone);
+        await blocked(1);
+        const correction = put(used.patientId, otherPhone());
+        await blocked(2);
+        await release();
+        expect(await typed).toBe(200);
+        expect((await correction).status).toBe(200);
+      });
+      expect(await asksFor(used.contractId, used.phone)).toBe(true);
+      await dead(used.token, used.phone);
+
+      // A correção chega antes: o link já não confere nada, e o copiado em seguida pede os dígitos novos.
+      const late = await open();
+      const phone = otherPhone();
+      await holding(LOCK_TOKEN, late.tokenId, async (blocked, release) => {
+        const correction = put(late.patientId, phone);
+        await blocked(1);
+        const typed = verify(late.token, late.phone);
+        const fresh = copied(late.contractId);
+        await blocked(3);
+        await release();
+        expect((await correction).status).toBe(200);
+        expect(await typed).toBe(404);
+        expect(await verify(await fresh, phone)).toBe(200);
+      });
+    }, 180_000);
+  });
 });

@@ -145,6 +145,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RouteRequirement>> = {
   'POST /api/anamneses': 'anamnesis.write',
   'PATCH /api/anamneses/:id': 'anamnesis.write',
   'POST /api/anamneses/:id/versions': 'anamnesis.write',
+  'GET /api/anamneses/:id/history': 'anamnesis.write',
   'GET /api/combos': 'catalog.read',
   'POST /api/combos': 'catalog.write',
   'PUT /api/combos/:id': 'catalog.write',

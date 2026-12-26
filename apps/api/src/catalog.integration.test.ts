@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
-import { eq, inArray } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { app } from './app';
-import { clinicSubscriptions, closeDatabase, getDatabase, migrateDatabase, tenants, procedures, procedureVersions, anamneses, anamnesisVersions, anamnesisProcedures, combos, comboItems, contracts, contractVersions, plans, planVersions, planVersionItems, planVersionContracts } from '@clinicare/db';
+import { clinicAuditLog, clinicSubscriptions, closeDatabase, getDatabase, migrateDatabase, tenants, procedures, procedureVersions, anamneses, anamnesisVersions, anamnesisProcedures, combos, comboItems, contracts, contractVersions, plans, planVersions, planVersionItems, planVersionContracts } from '@clinicare/db';
 import { addIntegrationMember, assertSafeIntegrationDatabase, cleanupIntegrationClinics, integration, provisionIntegrationClinic, type IntegrationClinic } from './integration-support';
 
 const tenantIds = [crypto.randomUUID(), crypto.randomUUID()];
@@ -108,6 +108,99 @@ integration('catalog API with PostgreSQL', () => {
     expect(await titles()).toContain('Professional form v3');
     expect(await titles()).not.toContain('Linked form');
     expect(await titles()).not.toContain('Reception form');
+  });
+
+  it('records the history of an anamnesis form, only for what really changed and only in its clinic', async () => {
+    const [a, b] = tenantIds;
+    const professional = await addIntegrationMember(app, a!, 'professional', 'Paula Profissional');
+    const reception = await addIntegrationMember(app, a!, 'reception');
+    const as = (member: { headers: Record<string, string> }, path: string, method = 'GET', body?: unknown) =>
+      app.request(path, { method, headers: member.headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const first = { type: 'object', properties: { pain: { type: 'string', title: 'Sente dor?' }, age: { type: 'number' } } };
+    const second = { type: 'object', properties: { pain: { type: 'string', title: 'Toma anticoagulante?' } } };
+    const created = await request(a!, '/api/anamneses', 'POST', { title: 'Histórico', description: 'Antes', schema: first });
+    const form = await created.json() as any;
+    const history = async () => {
+      const response = await request(a!, `/api/anamneses/${form.id}/history`);
+      expect(response.status).toBe(200);
+      return ((await response.json()) as any).entries as Array<{ id: string; at: string; actor: string | null; action: string; changes: string[]; version: number | null }>;
+    };
+    /** Só o que o pedido acrescentou. */
+    const adds = async (path: string, method: string, body: unknown) => {
+      const before = new Set((await history()).map((entry) => entry.id));
+      expect((await request(a!, path, method, body)).status).toBeLessThan(300);
+      return (await history()).filter((entry) => !before.has(entry.id)).map(({ action, changes, version }) => ({ action, changes, version }));
+    };
+    const patch = (body: unknown) => adds(`/api/anamneses/${form.id}`, 'PATCH', body);
+    const version = (body: unknown) => adds(`/api/anamneses/${form.id}/versions`, 'POST', body);
+
+    expect(await history()).toEqual([{ id: expect.any(String), at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/), actor: 'Integration Administrator', action: 'created', changes: [], version: 1 }]);
+
+    // A tela manda os três campos sempre: o que não mudou não entra.
+    expect(await patch({ title: 'Histórico', description: 'Antes', validityMonths: 12 })).toEqual([]);
+    expect(await patch({ title: ' Histórico ', description: 'Antes' })).toEqual([]);
+    expect(await patch({ title: 'Histórico novo', description: 'Antes', validityMonths: 6 })).toEqual([{ action: 'updated', changes: ['title', 'validity'], version: null }]);
+    expect(await patch({ description: '' })).toEqual([{ action: 'updated', changes: ['description'], version: null }]);
+
+    expect(await version({ schema: second })).toEqual([{ action: 'version', changes: ['questions'], version: 2 }]);
+    // Salvar as mesmas perguntas, em outra ordem de chaves, não muda nada.
+    expect(await version({ schema: { properties: { pain: { title: 'Toma anticoagulante?', type: 'string' } }, type: 'object' } })).toEqual([]);
+    expect(await version({ restoreVersion: 1 })).toEqual([{ action: 'restored', changes: ['questions'], version: 4 }]);
+    expect(await version({ restoreVersion: 4 })).toEqual([]);
+
+    expect(await patch({ active: false })).toEqual([{ action: 'deactivated', changes: [], version: null }]);
+    expect(await patch({ active: false })).toEqual([]);
+    expect(await patch({ active: true })).toEqual([{ action: 'reactivated', changes: [], version: null }]);
+    expect((await patch({ title: 'Histórico final', active: false })).map((entry) => entry.action).sort()).toEqual(['deactivated', 'updated']);
+
+    // Mais novos primeiro, e o desativado continua com histórico.
+    const entries = await history();
+    expect(entries.map((entry) => entry.at)).toEqual(entries.map((entry) => entry.at).sort().reverse());
+    expect(entries.at(-1)!.action).toBe('created');
+    // Na auditoria vão só os campos e a versão: nada do texto das perguntas nem do formulário.
+    const stored = await getDatabase().select().from(clinicAuditLog).where(eq(clinicAuditLog.targetId, form.id));
+    expect(stored).toHaveLength(entries.length);
+    expect([...new Set(stored.map((row) => row.action))].sort()).toEqual(['anamnesis.create', 'anamnesis.deactivate', 'anamnesis.reactivate', 'anamnesis.restore', 'anamnesis.update', 'anamnesis.version']);
+    expect([...new Set(stored.map((row) => row.targetType))]).toEqual(['anamnesis']);
+    for (const row of stored) expect(Object.keys(row.detail as object).sort()).toEqual(['changes', 'version']);
+    expect(JSON.stringify(stored.map((row) => row.detail))).not.toMatch(/anticoagulante|dor|Histórico|Antes/);
+
+    // Quem atende escreve e lê; recepção e outra clínica, não.
+    expect((await as(professional, `/api/anamneses/${form.id}`, 'PATCH', { validityMonths: 24 })).status).toBe(200);
+    const seen = await as(professional, `/api/anamneses/${form.id}/history`);
+    expect(seen.status).toBe(200);
+    expect(((await seen.json()) as any).entries[0]).toMatchObject({ actor: 'Paula Profissional', action: 'updated', changes: ['validity'] });
+    expect((await as(reception, `/api/anamneses/${form.id}/history`)).status).toBe(403);
+    for (const id of [form.id, crypto.randomUUID(), 'nao-e-um-id']) expect((await request(b!, `/api/anamneses/${id}/history`)).status).toBe(404);
+    expect((await request(b!, `/api/anamneses/${form.id}`, 'PATCH', { title: 'Invasão' })).status).toBe(404);
+    expect((await request(b!, `/api/anamneses/${form.id}/versions`, 'POST', { schema: second })).status).toBe(404);
+    expect(await getDatabase().select().from(clinicAuditLog).where(eq(clinicAuditLog.tenantId, b!))).toEqual([]);
+
+    // No máximo 100.
+    await getDatabase().insert(clinicAuditLog).values(Array.from({ length: 100 }, () => ({ tenantId: a!, actorUserId: null, action: 'anamnesis.update', targetType: 'anamnesis', targetId: form.id as string, detail: { changes: ['title'], version: null }, createdAt: new Date('2020-01-01T00:00:00Z') })));
+    const capped = await history();
+    expect(capped).toHaveLength(100);
+    expect(capped[0]).toMatchObject({ actor: 'Paula Profissional' });
+    expect(capped.at(-1)).toMatchObject({ actor: null, at: '2020-01-01T00:00:00.000Z' });
+  });
+
+  it('writes the history in the same transaction as the change', async () => {
+    const [a] = tenantIds;
+    const form = await (await request(a!, '/api/anamneses', 'POST', { title: 'Atômico', schema })).json() as any;
+    const db = getDatabase();
+    await db.execute(sql.raw(`create or replace function clinicare_test_refuse_audit() returns trigger language plpgsql as $$ begin raise exception 'sem auditoria'; end $$`));
+    await db.execute(sql.raw(`create trigger clinicare_test_refuse_audit before insert on clinic_audit_log for each row when (new.tenant_id = '${a}'::uuid) execute function clinicare_test_refuse_audit()`));
+    try {
+      expect((await request(a!, '/api/anamneses', 'POST', { title: 'Sem registro', schema })).status).toBeGreaterThanOrEqual(400);
+      expect((await request(a!, `/api/anamneses/${form.id}`, 'PATCH', { title: 'Outro', active: false })).status).toBeGreaterThanOrEqual(400);
+      expect((await request(a!, `/api/anamneses/${form.id}/versions`, 'POST', { schema: { type: 'object', properties: { age: { type: 'number' } } } })).status).toBeGreaterThanOrEqual(400);
+    } finally {
+      await db.execute(sql.raw('drop trigger clinicare_test_refuse_audit on clinic_audit_log'));
+      await db.execute(sql.raw('drop function clinicare_test_refuse_audit()'));
+    }
+    expect(await db.select().from(anamneses).where(eq(anamneses.title, 'Sem registro'))).toEqual([]);
+    expect((await db.select().from(anamneses).where(eq(anamneses.id, form.id)))[0]).toMatchObject({ title: 'Atômico', active: true, currentVersion: 1 });
+    expect(await db.select().from(anamnesisVersions).where(eq(anamnesisVersions.anamnesisId, form.id))).toHaveLength(1);
   });
 
   it('supports plans containing combos with combo-kind contracts', async () => {

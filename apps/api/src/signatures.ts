@@ -1000,10 +1000,17 @@ export async function confirmExternalReturn(access: string, input: unknown, acto
     throw staleDocumentRevision(current?.revision);
   }
   const promoted = await db.transaction(async (tx) => {
+    // A mesma ordem da assinatura local, acompanhamento primeiro, para não haver deadlock com quem revoga os links.
+    await tx.execute(sql`select f.id from followups f join followup_contracts c on c.tenant_id = f.tenant_id and c.followup_id = f.id
+      join signature_processes p on p.tenant_id = c.tenant_id and p.followup_contract_id = c.id
+      join signature_participants x on x.tenant_id = p.tenant_id and x.process_id = p.id
+      where x.tenant_id = ${operation.tenantId} and x.id = ${operation.participantId} for update of f`);
     const context = operation.tenantId && operation.participantId
       ? (await tx.select({ participant: signatureParticipants, process: signatureProcesses, contract: followupContracts, followup: followups }).from(signatureParticipants).innerJoin(signatureProcesses, and(eq(signatureProcesses.tenantId, signatureParticipants.tenantId), eq(signatureProcesses.id, signatureParticipants.processId))).innerJoin(followupContracts, and(eq(followupContracts.tenantId, signatureProcesses.tenantId), eq(followupContracts.id, signatureProcesses.followupContractId))).innerJoin(followups, and(eq(followups.tenantId, followupContracts.tenantId), eq(followups.id, followupContracts.followupId))).where(and(eq(signatureParticipants.tenantId, operation.tenantId), eq(signatureParticipants.id, operation.participantId))))[0]
       : null;
     if (!context?.participant || !context?.process || !context?.contract || !context?.followup) throw invalid('Contrato aplicado não encontrado.', 404);
+    // O link pode ter sido revogado enquanto o aceite era registrado (telefone corrigido no cadastro).
+    if (!access.startsWith('participant:') && context.participant.status === 'pending') await tokenParticipant(tx, access);
     await tx.execute(sql`select id from applied_documents where tenant_id = ${operation.tenantId} and id = (select id from applied_documents where tenant_id = ${operation.tenantId} and followup_contract_id = ${context.contract.id}) for update`);
     const document = await currentDocument(tx, operation.tenantId, context.contract.id);
     await verifyObjectBytes(operation.candidateObjectKey, operation.candidateHash, operation.candidateSize);

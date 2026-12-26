@@ -331,7 +331,7 @@ Mensagem que o sistema manda sozinho pelo WhatsApp conectado: a confirmação de
 _Avoid_: disparo em massa, lembrete automático, campanha
 
 **Envio do contrato**:
-Link de assinatura mandado ao paciente pelo WhatsApp conectado. Sozinho, se a clínica ligou (nasce desligado, e o que já esperava não vai): uma mensagem por acompanhamento, das 8h às 20h, uma vez por documento gerado; o regerado só vai se o anterior já tinha ido ou se o contrato ficou pronto depois de ligar. Pelo botão, um contrato por vez, quantas vezes a equipe pedir. Os links anteriores continuam valendo até a assinatura, a não ser quando o telefone corrigido muda os dígitos pedidos. Envio sem confirmação aparece como tal, e não como falha.
+Link de assinatura mandado ao paciente pelo WhatsApp conectado. Sozinho, se a clínica ligou (nasce desligado, e o que já esperava não vai): uma mensagem por acompanhamento, das 8h às 20h, uma vez por documento gerado; o regerado só vai se o anterior já tinha ido ou se o contrato ficou pronto depois de ligar. Pelo botão, um contrato por vez, quantas vezes a equipe pedir. Os links anteriores continuam valendo até a assinatura, a não ser quando o telefone do paciente é corrigido. Envio sem confirmação aparece como tal, e não como falha.
 _Avoid_: notificação, cobrança de assinatura
 
 **Status do agendamento**:
@@ -586,6 +586,10 @@ _Avoid_: expiração do link
 
 **Versão da anamnese**:
 Estado imutável do formulário de uma anamnese em um momento específico. Versões podem ser consultadas, e editar o formulário ou fazer rollback sempre cria uma nova versão (origem: criada, editada ou rollback da versão X); nenhuma versão existente é sobrescrita.
+
+**Histórico do formulário**:
+Quem criou, mudou, restaurou, desativou ou reativou um formulário de anamnese, quando e em quais campos, sem o texto das perguntas. Lido pelo administrador e pelo profissional; salvar sem mudar nada não entra.
+_Avoid_: versão (quando significar o registro da mudança)
 _Avoid_: revisão, cópia (quando se referir à sequência oficial do formulário)
 
 **Anamnese ativa**:
@@ -637,7 +641,7 @@ Pessoa autorizada a confirmar um contrato aplicado em uma relação B2C entre pa
 _Avoid_: assinante obrigatório (quando se referir ao representante da clínica), empresa representada
 
 **Código de confirmação do convite**:
-Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo; o envio pelo WhatsApp e o "Copiar link" os atualizam, e revogam os links anteriores, se o cadastro mudou antes de alguém os usar (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
+Os quatro últimos dígitos do telefone do participante, usados como confirmação rápida para liberar a assinatura pelo link enviado pelo profissional. São gravados com o processo. Corrigir o telefone no cadastro para outro número revoga na hora os links que esperam a assinatura e, se ninguém tinha usado o código, grava os dígitos novos; código já usado e contrato assinado não mudam (ADR 0029). O código é previsível e não representa autenticação forte; o MVP o registra como uma barreira operacional simples, complementar ao convite, à sessão ou ao fingerprint técnico.
 _Avoid_: senha, código secreto, autenticação multifator
 
 **Pendência de assinatura**:

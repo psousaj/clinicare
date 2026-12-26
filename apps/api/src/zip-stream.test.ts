@@ -7,6 +7,11 @@ import { createZipStream, type ZipEntry } from './zip-stream';
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const collect = async (stream: ReadableStream<Uint8Array>) => new Uint8Array(await new Response(stream).arrayBuffer());
+/** Lê e descarta, para quando só o fim interessa: no Bun 1.3.10, juntar dezenas de milhares de pedaços passa de 30 s. */
+const drain = async (stream: ReadableStream<Uint8Array>) => {
+  const reader = stream.getReader();
+  while (!(await reader.read()).done);
+};
 
 const sample: ZipEntry[] = [
   { name: 'dados.json', data: bytes('{"observações":"ção"}') },
@@ -69,7 +74,7 @@ describe('zip em fluxo', () => {
 
   it('recusa o que exigiria ZIP64 e encerra a origem', async () => {
     const many = tracked(0xffff);
-    await expect(collect(createZipStream(many.entries))).rejects.toThrow('ZIP64');
+    await expect(drain(createZipStream(many.entries))).rejects.toThrow('ZIP64');
     expect(many.state.closed).toBe(true);
     // O limite de 4 GB é exercitado com um teto reduzido.
     const errors: unknown[] = [];

@@ -72,8 +72,8 @@ describe('telefone corrigido no cadastro', () => {
 
   it('avisa que o link do número antigo foi cancelado e leva ao contrato', async () => {
     const { user, router } = await save('professional', 1);
-    const notice = within(await screen.findByRole('dialog', { name: 'O contrato precisa ser enviado de novo' }));
-    expect(notice.getByText(/Os dados foram salvos.*o link de assinatura enviado ao número antigo foi cancelado/)).toBeVisible();
+    const notice = within(await screen.findByRole('dialog', { name: 'O contrato precisa de um link novo' }));
+    expect(notice.getByText(/Os dados foram salvos.*o link de assinatura criado antes não funciona mais/)).toBeVisible();
     expect(screen.queryByText('Dados do paciente atualizados.')).not.toBeInTheDocument();
     await user.click(notice.getByRole('link', { name: 'Ver contrato' }));
     await waitFor(() => expect(router.state.location.search).toEqual({ aba: 'acompanhamentos' }));
@@ -82,7 +82,7 @@ describe('telefone corrigido no cadastro', () => {
 
   it('a recepção, que não vê contratos, sabe a quem pedir, e o foco vai para o nome do paciente', async () => {
     const { user, refused } = await save('reception', 2);
-    const notice = within(await screen.findByRole('dialog', { name: 'Os contratos precisam ser enviados de novo' }));
+    const notice = within(await screen.findByRole('dialog', { name: 'Os contratos precisam de links novos' }));
     expect(notice.getByText(/os links de assinatura de 2 contratos.*Peça a quem cuida dos contratos/)).toBeVisible();
     expect(notice.queryByRole('link')).not.toBeInTheDocument();
     await user.click(notice.getByRole('button', { name: 'Entendi' }));

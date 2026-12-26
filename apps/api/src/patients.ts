@@ -19,6 +19,7 @@ import {
   searchHmac,
   type RelationalPatient as PatientRow,
 } from '@clinicare/db';
+import { applyPatientPhoneChange } from './signature-phone';
 
 export const DEFAULT_TENANT_ID = '00000000-0000-0000-0000-000000000001';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -253,10 +254,14 @@ export async function updatePatient(tenantId: string, id: string, body: PatientI
   const protectedFields = PROTECTED_FIELDS.filter((field) => input[field] !== undefined);
   if (protectedFields.length) Object.assign(values, encryptedColumns(tenantId, id, input, protectedFields));
 
-  const row = await getDatabase().transaction(async (tx) => {
-    await requireActivePatient(tx, tenantId, id);
+  const { row, revokedContractLinks } = await getDatabase().transaction(async (tx) => {
+    const previous = await requireActivePatient(tx, tenantId, id);
     const [updated] = await tx.update(patients).set(values).where(and(eq(patients.tenantId, tenantId), eq(patients.id, id))).returning();
-    return updated!;
+    // Telefone que muda revoga os links de assinatura pendentes (ADR 0029).
+    const revokedContractLinks = input.phone === undefined ? 0 : await applyPatientPhoneChange(tx, {
+      tenantId, patientId: id, previous: encrypted(previous, 'phone'), next: normalizedValue(input, 'phone'), userId: actorId ?? undefined,
+    });
+    return { row: updated!, revokedContractLinks };
   });
-  return patientResponse(row, actorId, includeNotes);
+  return { ...patientResponse(row, actorId, includeNotes), revokedContractLinks };
 }
