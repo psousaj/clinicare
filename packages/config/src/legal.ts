@@ -38,11 +38,8 @@ const COMPANY_FIELDS: Record<keyof typeof LEGAL_COMPANY, string> = {
   backupRetention: 'prazo de eliminação das cópias de segurança',
 };
 
-/**
- * A revisão jurídica aprovada em 2026-12-25 não cobre a versão 2026-12-26 (WhatsApp automático). Volte para `true` depois
- * da nova revisão. Mudou um texto? Volte para `false` até nova revisão.
- */
-export const LEGAL_REVIEWED: boolean = false;
+/** Textos da versão 2026-12-26 aprovados em 2026-12-26, conforme informado pelo dono. Mudou um texto? Volte para `false` até nova revisão. */
+export const LEGAL_REVIEWED: boolean = true;
 
 /** O que ainda é provisório e impede publicar. O fechamento da versão exige a lista vazia (`bun run legal:check`). */
 export function legalPendencies(): string[] {
