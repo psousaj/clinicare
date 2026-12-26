@@ -4,6 +4,11 @@ Este projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). A v
 
 Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe o número e a data, e o commit em `main` recebe a tag `vX.Y.Z`.
 
+## [2.2.0] - 2026-12-26
+
+### Adicionado
+- Painel administrativo: quantidade de arquivos e espaço usado no storage por clínica, só os totais. A API mede o bucket pouco depois de subir e a cada 6 horas e grava no banco (migration 0065); o painel só lê, sem credencial do storage. Ao atualizar, suba a API antes do painel.
+
 ## [2.1.0] - 2026-12-25
 
 ### Adicionado

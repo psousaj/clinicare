@@ -80,7 +80,8 @@ export type StorageRow = {
   user: string | null;
 };
 
-async function citations() {
+/** Quem cita cada objeto, pela primeira coluna do mapa que o citar. */
+export async function citations() {
   const database = getDatabase();
   const missing = (await readClinicSchema(database)).objectKeyColumns.map(({ table, column }) => `${table}.${column}`)
     .filter((column) => !Object.hasOwn(LISTED_COLUMNS, column));
@@ -90,6 +91,13 @@ async function citations() {
     for (const row of (await database.execute(query)).rows as Citation[]) if (!found.has(row.key)) found.set(row.key, row);
   }
   return found;
+}
+
+/** De quem é o objeto e o que ele é: quem o cita diz; sem citação (ou só na fila de limpeza), o caminho. */
+export function ownerOf(key: string, citation?: Citation) {
+  if (citation?.kind) return citation;
+  const path = parseObjectKey(key);
+  return { kind: path?.kind ?? null, tenantId: path?.tenantId ?? citation?.tenantId ?? null, patientId: path?.patientId ?? null, userId: path?.userId ?? null };
 }
 
 /** Os nomes de uma vez só, para os ids que aparecem. */
@@ -105,9 +113,8 @@ export async function listStorage(tenantId?: string) {
   const cited = await citations();
   const found: Array<Omit<StorageRow, 'clinic' | 'patient' | 'user'> & Owner> = [];
   for await (const { key, size, lastModified } of listObjects()) {
-    const path = parseObjectKey(key);
     const row = cited.get(key);
-    const owner = row?.kind ? row : { kind: path?.kind ?? null, tenantId: path?.tenantId ?? row?.tenantId ?? null, patientId: path?.patientId ?? null, userId: path?.userId ?? null };
+    const owner = ownerOf(key, row);
     if (tenantId !== undefined && owner.tenantId !== tenantId.toLowerCase()) continue;
     found.push({
       key, size, lastModified, kind: owner.kind, cited: row ? (row.kind ? 'yes' : 'queued') : 'no',

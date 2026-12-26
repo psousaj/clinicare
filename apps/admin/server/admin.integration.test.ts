@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { and, eq, inArray } from 'drizzle-orm';
 import {
-  authAccounts, authSessions, authUsers, clinicClosures, clinicEntitlements, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanFeatures,
+  authAccounts, authSessions, authUsers, clinicClosures, clinicEntitlements, clinicStorageUsage, clinicSubscriptions, getDatabase, platformAdminAuditLog, platformAdmins, saasPlanFeatures,
   saasPlanRequests, saasPlans, saasSubscriptionEvents, tenants, userTenantMemberships,
 } from '@clinicare/db';
 import { verifyClinicPassword } from '@clinicare/api/src/admin-commands';
@@ -130,11 +130,29 @@ integration('platform admin panel', () => {
     expect(clinic).toMatchObject({ effectivePlan: 'free', subscription: null, active: true });
     expect(clinic.administrators).toEqual([{ name: 'Clinic Owner', email: `owner-${suffix}@example.test` }]);
     // O contrato é fechado: campo novo na listagem ou no detalhe precisa passar por este teste.
-    expect(Object.keys(clinic).sort()).toEqual(['active', 'administrators', 'createdAt', 'effectivePlan', 'id', 'name', 'pendingRequest', 'subscription']);
+    expect(Object.keys(clinic).sort()).toEqual(['active', 'administrators', 'createdAt', 'effectivePlan', 'id', 'name', 'pendingRequest', 'storage', 'subscription']);
     const detail = await (await call(`/api/clinics/${tenantId}`)).json() as Record<string, unknown>;
-    expect(Object.keys(detail).sort()).toEqual(['active', 'address', 'administrators', 'cnpj', 'createdAt', 'effectivePlan', 'events', 'id', 'name', 'phone', 'requests', 'subscription']);
+    expect(Object.keys(detail).sort()).toEqual(['active', 'address', 'administrators', 'cnpj', 'createdAt', 'effectivePlan', 'events', 'id', 'name', 'phone', 'requests', 'storage', 'subscription']);
     expect((await call('/api/clinics/not-a-uuid')).status).toBe(404);
     expect((await call(`/api/clinics/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
+  it('shows the measured storage totals of each clinic, and null until it is measured', async () => {
+    type Listed = { id: string; storage: unknown };
+    const storageOf = async (id: string) => {
+      const listed = (await (await call('/api/clinics')).json() as Listed[]).find((entry) => entry.id === id)!;
+      const detail = await (await call(`/api/clinics/${id}`)).json() as Listed;
+      expect(detail.storage).toEqual(listed.storage);
+      return listed.storage;
+    };
+    expect(await storageOf(tenantId)).toBeNull();
+    // Acima de 2^31: o tamanho sai como número, não como o texto que o PostgreSQL devolve para bigint.
+    await getDatabase().insert(clinicStorageUsage).values({ tenantId, files: 3, bytes: 5_000_000_000, measuredAt: new Date('2026-05-01T12:00:00Z') });
+    expect(await storageOf(tenantId)).toStrictEqual({ files: 3, bytes: 5_000_000_000, measuredAt: '2026-05-01T12:00:00.000Z' });
+    expect(await storageOf(otherTenantId)).toBeNull();
+    // Medida e sem arquivos não é o mesmo que ainda não medida.
+    await getDatabase().insert(clinicStorageUsage).values({ tenantId: otherTenantId, files: 0, bytes: 0, measuredAt: new Date('2026-05-01T12:00:00Z') });
+    expect(await storageOf(otherTenantId)).toStrictEqual({ files: 0, bytes: 0, measuredAt: '2026-05-01T12:00:00.000Z' });
   });
 
   it('activates, pauses, resumes and cancels a plan, auditing the platform admin', async () => {

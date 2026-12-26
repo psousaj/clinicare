@@ -48,6 +48,8 @@ export const CLINIC_TABLES: Record<string, ClinicTable> = {
   // Assinatura do SaaS
   clinic_subscriptions: CLINIC, saas_subscription_events: CLINIC, saas_plan_requests: CLINIC, clinic_entitlements: CLINIC,
   platform_admin_audit_log: INTERNAL,
+  // Medição do bucket para o painel: totais derivados, refeitos pela API. Não é registro da clínica para exportar.
+  clinic_storage_usage: INTERNAL,
   // Filas
   contract_version_pdf_upload_intents: INTERNAL, pdf_upload_intents: INTERNAL, document_cleanup_jobs: INTERNAL, signature_storage_cleanup_jobs: INTERNAL,
   clinic_closures: table('none', 'keep'),

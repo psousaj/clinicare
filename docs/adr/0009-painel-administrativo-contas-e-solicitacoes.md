@@ -28,3 +28,12 @@ O painel roda como **app próprio no Coolify, ao lado do Clínicare, no mesmo se
 A porta do contêiner é publicada **somente em `127.0.0.1:3008` no host**. O acesso público é exclusivamente pelo **Cloudflare Tunnel** `clinicare-admin.pinheirodev.com.br`, que aponta para essa porta, com **Cloudflare Access** exigindo dispositivo no WARP e o e-mail do operador. Isso substitui o requisito de túnel privado direto do ADR 0008 sem abrir o painel a interfaces públicas. O Cloudflare Access é uma camada adicional e não substitui a autenticação do painel: o login com conta de `platform_admins`, o limite de tentativas por conta, a origem confiável (`ADMIN_TRUSTED_ORIGINS`, necessária porque o proxy troca o Host; deve conter `https://clinicare-admin.pinheirodev.com.br`) e o cookie `Secure` em produção continuam valendo. O modo loopback (`bun run start`) segue disponível para desenvolvimento.
 
 O mesmo artefato autônomo serve a qualquer um dos dois modos de implantação, mas o **ManyForge não é usado para o painel**: o banco de produção só é alcançável pela rede privada (Tailscale), que a plataforma de hospedagem do ManyForge não alcança.
+
+## Emenda (2026-12-25): uso do storage por clínica
+
+O painel mostra, por clínica, a quantidade de arquivos e o espaço usado no bucket. **Só totais**: nunca nome de paciente, chave ou lista de arquivos.
+
+- O painel **não recebe credencial do storage**. A API comercial mede e grava em `clinic_storage_usage` (migration 0065); o painel só lê o banco.
+- A API mede 2 minutos depois de subir e a cada 6 horas, uma instância por vez (advisory lock). Grava tudo de uma vez, só depois de listar o bucket inteiro: se falhar, fica a medição anterior, e cada página da listagem tem 1 minuto para responder. Sem storage configurado, não mede.
+- O dono de cada arquivo é o mesmo de `manage storage list` (ADR 0027). Arquivo na pasta da clínica conta mesmo sem citação, porque ocupa espaço. Foto de perfil e arquivo antigo sem citação não contam para clínica nenhuma, então a soma das clínicas pode ser menor que o bucket.
+- Clínica sem linha ainda não foi medida; sem arquivos, grava zero. `measured_at` é o início da medição, e clínica criada depois dele fica para a seguinte. Clínica travada por apagamento ou encerramento em curso é pulada, para a medição nunca fazer o apagamento esperar. O número some junto com a clínica e não sai na exportação.
