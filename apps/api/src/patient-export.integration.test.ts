@@ -65,7 +65,7 @@ integration('exportação dos dados do paciente (LGPD)', () => {
     await seedFull(clinic.tenantId, neighborId, professionalId, 'vizinho');
     const outsider = other.actor.userId;
     await seedFull(other.tenantId, foreignId, outsider, 'forasteiro');
-  }, 60_000);
+  });
 
   afterAll(async () => {
     const tenantIds = [clinic?.tenantId, other?.tenantId].filter((id): id is string => !!id);

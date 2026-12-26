@@ -174,7 +174,7 @@ integration('migrations da 2.1 sobre um banco da 2.0 em uso', () => {
       before[table] = { columns, rows: await rowsOf(table, columns) };
     }
     delete process.env.MIGRATIONS_FOLDER;
-  }, 120_000);
+  });
 
   afterAll(async () => {
     if (originalFolder === undefined) delete process.env.MIGRATIONS_FOLDER;

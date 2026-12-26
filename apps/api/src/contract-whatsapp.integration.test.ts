@@ -162,7 +162,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     await migrateDatabase();
     platformAdminId = (await getDatabase().insert(platformAdmins).values({ name: 'Operação', email: `contract-whatsapp-${randomUUID()}@example.com`, passwordHash: 'sem-login' }).returning({ id: platformAdmins.id }))[0]!.id;
     main = await clinic('main');
-  }, 120_000);
+  });
 
   beforeEach(async () => {
     fake.reset();
@@ -194,7 +194,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
     await cleanupIntegrationClinics(tenantIds).catch(() => null);
     await db.delete(platformAdmins).where(eq(platformAdmins.id, platformAdminId));
     await closeDatabase();
-  }, 120_000);
+  });
 
   it('nasce desligado: nada é enviado, e ligar e desligar ficam na auditoria sem segredo', async () => {
     expect((await ok(main.headers(), 'GET', '/api/whatsapp')).autoContract).toBe(false);
@@ -835,7 +835,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
 
   describe('telefone corrigido no cadastro', () => {
     // Clínica própria: o limite de envios pelo botão é por clínica.
-    beforeAll(async () => { main = await clinic('phones'); }, 120_000);
+    beforeAll(async () => { main = await clinic('phones'); });
 
     it('corrigir o telefone antes de usarem o código: grava os dígitos novos, revoga os links na hora e não envia nada', async () => {
       const followup = await follow(main, main.double);

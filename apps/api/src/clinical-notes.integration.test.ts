@@ -70,7 +70,7 @@ integration('Evolução clínica e problemas com PostgreSQL', () => {
     colleague = await addIntegrationMember(app, admin.tenantId, 'professional', 'Colega da Clínica');
     reception = await addIntegrationMember(app, admin.tenantId, 'reception', 'Recepção da Clínica');
     await ok(professional.headers, 'PUT', '/api/auth/professional-profile', { registrationType: 'CREFITO', registrationNumber: '12345', registrationState: 'CE' }, 200);
-  }, 60_000);
+  });
 
   afterAll(async () => {
     if (tenantIds.length) {
@@ -80,7 +80,7 @@ integration('Evolução clínica e problemas com PostgreSQL', () => {
       await cleanupIntegrationClinics(tenantIds);
     }
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('grava cifrado, devolve autor com registro e lista em ordem cronológica', async () => {
     const patient = await newPatient(admin, 'Cora Cronologia');

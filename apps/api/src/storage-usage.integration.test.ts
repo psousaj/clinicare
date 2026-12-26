@@ -72,13 +72,13 @@ integration('medição do storage por clínica', () => {
     await db.update(authUsers).set({ photoObjectKey: await put(31, { userId: first.actor.userId, kind: 'foto' }) }).where(eq(authUsers.id, first.actor.userId));
     await db.update(authUsers).set({ photoObjectKey: await put(37) }).where(eq(authUsers.id, second.actor.userId));
     await put(41);
-  }, 120_000);
+  });
 
   afterAll(async () => {
     for (const key of created) await storageModule.deleteObject(key);
     await removeSeededClinics(clinics);
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('o schema do drizzle é o do banco', async () => {
     const config = getTableConfig(clinicStorageUsage);

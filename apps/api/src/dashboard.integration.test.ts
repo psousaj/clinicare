@@ -201,7 +201,7 @@ integration('Painel do dia com PostgreSQL', () => {
     const email = `painel-operator-${crypto.randomUUID()}@example.test`;
     adminId = (await getDatabase().insert(platformAdmins).values({ name: 'Dashboard operator', email, passwordHash: 'not-a-login' }).returning({ id: platformAdmins.id }))[0]!.id;
     world = await seeded('main');
-  }, 120_000);
+  });
 
   afterAll(async () => {
     for (const table of [

@@ -16,6 +16,7 @@ Cada bloco entregue entra em **Não lançado**. No lançamento, a seção recebe
 - Anamnese: marcar "Nenhum destes" desmarca as outras opções, e marcar outra desmarca "Nenhum destes".
 
 ### Corrigido
+- Depois de recusar uma imagem grande demais, o app podia mostrar um erro sem relação ou falhar no pedido seguinte.
 - Um número errado que já tivesse digitado o código poderia voltar a abrir o documento depois da assinatura do paciente.
 - Possíveis travamentos ao aceitar uma assinatura do GOV.BR ou publicar um contrato durante outra alteração no mesmo acompanhamento.
 

@@ -98,7 +98,7 @@ integration('Anexos e exames com PostgreSQL e storage', () => {
     other = await clinic('b');
     professional = await addIntegrationMember(app, admin.tenantId, 'professional', 'Autora do Anexo');
     reception = await addIntegrationMember(app, admin.tenantId, 'reception', 'Recepção da Clínica');
-  }, 60_000);
+  });
 
   afterAll(async () => {
     if (tenantIds.length) {
@@ -108,7 +108,7 @@ integration('Anexos e exames com PostgreSQL e storage', () => {
       await cleanupIntegrationClinics(tenantIds);
     }
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('envia, confere, grava cifrado e devolve uma URL curta com nome neutro', async () => {
     const patient = await newPatient(admin, 'Ana Anexo');

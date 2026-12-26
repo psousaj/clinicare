@@ -27,7 +27,7 @@ integration('fila de limpeza de arquivos com PostgreSQL e storage', () => {
     assertSafeIntegrationDatabase();
     await migrateDatabase();
     for (const label of ['a', 'b']) tenantIds.push((await provisionIntegrationClinic(app, `cleanup-${label}`)).tenantId);
-  }, 60_000);
+  });
 
   afterAll(async () => {
     if (tenantIds.length) {

@@ -5,6 +5,7 @@ import { cors } from 'hono/cors';
 import { and, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { anamneses, appliedAnamneses, appliedDocuments, appointmentItems, attendances, followupContracts, followupItems, followups, getDatabase, getDatabasePool, payments, procedures, signatureParticipants, signatureProcesses, signatureTokens } from '@clinicare/db';
 import { getTrustedOrigins } from './auth-config';
+import { drainRefusedBody } from './request-drain';
 import { createPatient, getPatient, isUuid, listPatients, updatePatient } from './patients';
 import { catalogTenant, listProcedures, createProcedure, updateProcedure, listAnamneses, createAnamnesis, updateAnamnesis, addAnamnesisVersion, anamnesisHistory, saveProcedureAnamneses, listCombos, saveCombo, listContracts, saveContract, addContractVersion, listPlans, savePlan, listEvents, saveEvent, presignContractVersionPdf, finalizeContractVersionPdf } from './catalog';
 import { getRelationalRelationship } from './relational-relationship';
@@ -235,6 +236,7 @@ const requireSignatureTokenGovBrCapability = async (token: string) => {
   }
 };
 export const app = new Hono()
+  .use('*', drainRefusedBody)
   .use('/api/*', entitlementsRequestScope)
   .use('/api/*', logApiRequest)
   .use('/api/*', cors({ origin: getTrustedOrigins() }))

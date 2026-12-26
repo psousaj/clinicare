@@ -91,7 +91,7 @@ integration('Orçamento online com PostgreSQL', () => {
     professional = await addIntegrationMember(app, main.tenantId, 'professional', 'Paula Profissional');
     laser = await newProcedure(main.tenantId, 'Laser', 10_000);
     peeling = await newProcedure(main.tenantId, 'Peeling', 5_000, 2);
-  }, 120_000);
+  });
 
   afterAll(async () => {
     if (tenantIds.length) {
@@ -106,7 +106,7 @@ integration('Orçamento online com PostgreSQL', () => {
       await cleanupIntegrationClinics(tenantIds);
     }
     await closeDatabase();
-  }, 60_000);
+  });
 
   const cleanupPatients = () => db().delete(patients).where(inArray(patients.tenantId, tenantIds));
 

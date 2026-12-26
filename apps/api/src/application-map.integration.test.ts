@@ -83,7 +83,7 @@ integration('Mapa de aplicações com PostgreSQL', () => {
     reception = await addIntegrationMember(app, admin.tenantId, 'reception', 'Recepção do Mapa');
     const [created] = await getDatabase().insert(platformAdmins).values({ name: 'Operação', email: `map-${randomUUID()}@example.test`, passwordHash: 'x' }).returning();
     platformAdminId = created!.id;
-  }, 60_000);
+  });
 
   afterAll(async () => {
     const db = getDatabase();
@@ -101,7 +101,7 @@ integration('Mapa de aplicações com PostgreSQL', () => {
     await cleanupIntegrationClinics(tenantIds);
     if (platformAdminId) await db.delete(platformAdmins).where(eq(platformAdmins.id, platformAdminId));
     await closeDatabase();
-  }, 60_000);
+  });
 
   it('grava e devolve o mapa em ordem, cifrado no banco, com totais exatos e auditoria só de contagens', async () => {
     const patientId = await newPatient(admin, 'Paciente Do Mapa');
