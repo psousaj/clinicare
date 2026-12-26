@@ -10,7 +10,7 @@ import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 import { subscriptionFor } from '@/test-subscription';
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T15:00:00Z') }); });
-afterEach(() => { toast.dismiss(); cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); toast.dismiss(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 type User = ReturnType<typeof userEvent.setup>;
 const item = (position: number, dueOn: string, status: Installment['status'], amountCents = 20000, openCents = status === 'overdue' || status === 'upcoming' ? amountCents : 0): Installment => ({ position, dueOn, amountCents, openCents, status });

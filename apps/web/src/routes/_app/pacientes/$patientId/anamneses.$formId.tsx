@@ -52,7 +52,7 @@ function FillAnamnesis() {
           </div>
         </div>
       )}
-      {form && !form.submittedAt && archived && <p className="m-0 text-sm text-[#5b6862]" role="status">{ARCHIVED_TEXT}</p>}
+      {form && !form.submittedAt && archived && <p className="m-0 text-sm text-foreground-quiet" role="status">{ARCHIVED_TEXT}</p>}
       {form && !form.submittedAt && !archived && form.schemaSnapshot && (
         <div className="max-w-2xl">
           <SteppedForm

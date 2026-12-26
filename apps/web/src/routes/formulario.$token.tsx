@@ -81,7 +81,7 @@ function AnamnesisForm({ token, title, description, schema, initialDraft, brandi
   if (submitted) return <Sent branding={branding} />;
   const showConsent = !consent || atStart || consentOpen || !!refused;
   return (
-    <section className="anamnesis-card">
+    <section className="anamnesis-card" onFocus={keepAboveSaving}>
       <PublicIdentity branding={branding} />
       <FormIntro title={title} description={description} brief={consent && !atStart} />
       {showConsent ? (
@@ -135,6 +135,9 @@ const savingText = (status: Exclude<DraftStatus, { kind: 'stopped' }>) => {
     case 'retrying': return status.reason === 'offline' ? 'Sem conexão: vamos tentar de novo' : 'Ainda não deu para salvar: vamos tentar de novo';
   }
 };
+
+/** Numa resposta longa, o navegador só garante que o cursor apareça, e a barra de salvamento cobriria o resto do campo. */
+const keepAboveSaving = ({ target }: { target: Element }) => { if (target.matches('textarea')) target.scrollIntoView?.({ block: 'nearest' }); };
 
 /** Linha discreta no pé da tela. O leitor de tela ouve só quando a situação muda, sem a hora, e não a cada envio. */
 function SavingStatus({ status, onShowNotice }: { status: DraftStatus; onShowNotice: () => void }) {

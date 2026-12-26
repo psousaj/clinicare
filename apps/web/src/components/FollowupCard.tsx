@@ -132,7 +132,7 @@ export function FollowupCard({ followup, patientId, readOnly = false, startExpan
                          <Button
                            variant="outline"
                            size="sm"
-                           className="border-[var(--green)] bg-[var(--green)] text-white hover:border-[var(--deep)] hover:bg-[var(--deep)] hover:text-white"
+                           className="border-primary bg-primary text-primary-foreground hover:border-accent-foreground hover:bg-accent-foreground hover:text-primary-foreground"
                            asChild
                          >
                           <Link to="/pacientes/$patientId/novo-atendimento/$itemId" params={{ patientId, itemId: item.id }}>Registrar atendimento</Link>
@@ -142,7 +142,7 @@ export function FollowupCard({ followup, patientId, readOnly = false, startExpan
                         <Button
                           variant="outline"
                           size="sm"
-                          className="border-[var(--green)] bg-[var(--green)] text-white"
+                          className="border-primary bg-primary text-primary-foreground"
                           disabled
                           title={premiumFrozen ? frozenTitle : followup.status === 'idle' ? 'Disponível após a assinatura do paciente.' : 'Acompanhamento encerrado.'}
                         >

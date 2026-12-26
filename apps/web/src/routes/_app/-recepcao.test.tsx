@@ -9,7 +9,7 @@ import { renderAt, reply, stubSession, type Routes } from '@/test-session';
 // O jsdom não tem captura de ponteiro, que o aviso usa ao ser clicado.
 beforeAll(() => { Element.prototype.setPointerCapture ??= () => undefined; });
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T17:00:00Z') }); });
-afterEach(() => { toast.dismiss(); cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); toast.dismiss(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const paula = { userId: 'u2', name: 'Dra. Paula Reis' };
 const slot = (id: string, name: string, time: string, extra: object = {}) => ({ id, patient: { id: `p-${id}`, name }, startsAt: `2026-12-23T${time}:00Z`, professional: paula, status: 'planned', arrivedAt: null, openBalanceCents: 0, chargeOnAttendance: false, ...extra });

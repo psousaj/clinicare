@@ -53,7 +53,8 @@ describe('acesso por papel', () => {
 
   it.each([
     ['reception', '/documentos'], ['reception', '/pacientes/p1/relacionamento'], ['reception', '/planos-saas'], ['reception', '/procedimentos/novo'],
-    ['professional', '/financeiro'], ['professional', '/contratos/novo'],
+    ['reception', '/formularios-anamnese/modelos'], ['reception', '/formularios-anamnese/nova'], ['reception', '/formularios-anamnese/an1'],
+    ['professional', '/financeiro'], ['professional', '/contratos/novo'], ['professional', '/procedimentos/novo'], ['professional', '/planos/novo'], ['professional', '/eventos/novo'],
   ] as const)('%s em %s vê "Sem acesso" sem nenhuma consulta recusada', async (role, path) => {
     const { refused } = stubSession(role, clinic, role === 'reception' ? receptionDenied : professionalDenied);
     renderAt(path);
@@ -69,6 +70,43 @@ describe('acesso por papel', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(refused).toEqual([]);
     expect(screen.queryByRole('status', { name: 'Sem acesso' })).not.toBeInTheDocument();
+  });
+
+  describe('formulários de anamnese', () => {
+    const form = { id: 'an1', title: 'Anamnese facial', description: null, validityMonths: 12, procedureIds: [], versions: [{ version: 1, schema: { type: 'object', properties: { a: { type: 'string', title: 'Alergias' } } }, origin: 'created', createdAt: '2026-09-29T10:00:00Z' }] };
+    const routes: Routes = { ...clinic, 'GET /api/anamneses': () => [form], 'PATCH /api/anamneses/an1': () => form };
+
+    it.each(['admin', 'professional'] as const)('%s cria, edita e vê versões; só o administrador exclui', async (role) => {
+      const { refused, called } = stubSession(role, routes, role === 'professional' ? professionalDenied : []);
+      const user = userEvent.setup();
+      const router = renderAt('/formularios-anamnese');
+      expect(await screen.findByRole('link', { name: 'Novo formulário' })).toHaveAttribute('href', '/formularios-anamnese/modelos');
+      expect(screen.getByRole('button', { name: /[Vv]ersões/ })).toBeInTheDocument();
+      if (role === 'admin') {
+        await user.click(screen.getByRole('button', { name: 'Excluir Anamnese facial' }));
+        await user.click(await screen.findByRole('button', { name: 'Excluir formulário' }));
+        await waitFor(() => expect(called('PATCH', '/api/anamneses/an1')[0]?.body).toEqual({ active: false }));
+      } else expect(screen.queryByRole('button', { name: /Excluir/ })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('link', { name: /Editar Anamnese facial/ }));
+      expect(await screen.findByRole('button', { name: 'Salvar alterações' })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/formularios-anamnese/an1');
+      expect(refused).toEqual([]);
+    });
+
+    it('a recepção só vê a lista', async () => {
+      stubSession('reception', routes, receptionDenied);
+      renderAt('/formularios-anamnese');
+      expect(await screen.findByText('Anamnese facial')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Novo formulário|Editar/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Excluir|[Vv]ersões/ })).not.toBeInTheDocument();
+    });
+
+    it('o profissional continua sem mudar o resto do catálogo', async () => {
+      stubSession('professional', { ...routes, 'GET /api/procedures': () => [{ id: 'pr1', name: 'Peeling', priceCents: 15000, durationMinutes: 45, versions: [], active: true, standalone: true }] }, professionalDenied);
+      renderAt('/procedimentos');
+      expect(await screen.findByText('Peeling')).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Novo procedimento|Editar/ })).not.toBeInTheDocument();
+    });
   });
 
   it('a ficha da recepção mostra agenda e acompanhamentos, sem ações clínicas', async () => {

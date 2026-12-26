@@ -69,5 +69,5 @@ function ContractData({ patient: { rg, address, maritalStatus, profession } }: {
 }
 
 const Item = ({ label, wide = false, children }: { label: string; wide?: boolean; children: ReactNode }) => (
-  <div data-wide={wide || undefined}><dt>{label}</dt><dd>{children || <span className="text-[#5b6862]">Não informado</span>}</dd></div>
+  <div data-wide={wide || undefined}><dt>{label}</dt><dd>{children || <span className="text-foreground-quiet">Não informado</span>}</dd></div>
 );

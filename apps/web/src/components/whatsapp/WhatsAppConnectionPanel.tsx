@@ -95,7 +95,7 @@ export function WhatsAppConnectionPanel() {
       {data && entitled && state === 'waiting_qr' && (
         <div className="grid items-start gap-6 md:grid-cols-[280px_minmax(0,1fr)]">
           {data.qrCode
-            ? <img src={data.qrCode} alt="Código QR para conectar o WhatsApp da clínica" className="aspect-square h-auto w-full max-w-[280px] justify-self-center rounded-lg border border-border bg-white p-3" />
+            ? <img src={data.qrCode} alt="Código QR para conectar o WhatsApp da clínica" className="aspect-square h-auto w-full max-w-[280px] justify-self-center rounded-lg border border-border paper p-3" />
             : <div className="grid aspect-square w-full max-w-[280px] place-items-center justify-self-center rounded-lg border border-border bg-muted p-3 text-center text-sm text-muted-foreground" aria-hidden="true">Gerando o código…</div>}
           <div className="grid gap-4">
             <div className="grid gap-2">
@@ -142,7 +142,7 @@ export function WhatsAppConnectionPanel() {
 }
 
 const Warning = ({ role, children }: { role: 'note' | 'alert'; children: ReactNode }) => (
-  <div role={role} className="flex max-w-[75ch] items-start gap-2 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+  <div role={role} className="flex max-w-[75ch] items-start gap-2 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
     <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" /><p className="m-0">{children}</p>
   </div>
 );

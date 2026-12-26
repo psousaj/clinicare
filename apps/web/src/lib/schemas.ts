@@ -206,8 +206,8 @@ export const installmentSchema = z.looseObject({
 });
 /** O que falta receber, repartido: atrasado + a vencer + sem vencimento. */
 export const receivableSchema = z.looseObject({ outstandingCents: z.number(), overdueCents: z.number(), upcomingCents: z.number(), undatedCents: z.number() });
-/** Último envio do link de assinatura pelo WhatsApp conectado da clínica. */
-export const contractDeliverySchema = z.looseObject({ status: z.enum(['sent', 'failed']), sentAt: z.string().nullable() });
+/** Último envio do link de assinatura pelo WhatsApp conectado da clínica. `unconfirmed`: a mensagem pode ou não ter chegado. */
+export const contractDeliverySchema = z.looseObject({ status: z.enum(['sent', 'failed', 'unconfirmed']), sentAt: z.string().nullable() });
 export const followupSchema = z.looseObject({
   id: z.string(),
   patientId: refId,

@@ -53,8 +53,8 @@ describe('tokens', () => {
     });
   });
 
-  it('o escuro redefine toda cor do claro, menos papel, véu e nomes antigos', () => {
-    const constant = ['overlay', 'paper', 'paper-ink', 'plate-deep', 'plate-mid', 'ink', 'line', 'green', 'deep', 'soft'];
+  it('o escuro redefine toda cor do claro, menos papel e véu', () => {
+    const constant = ['overlay', 'paper', 'paper-ink', 'plate-deep', 'plate-mid'];
     expect(Object.keys(light).filter((name) => !(name in dark))).toEqual(constant);
     expect(Object.keys(dark).filter((name) => !(name in light))).toEqual([]);
   });
@@ -62,6 +62,13 @@ describe('tokens', () => {
   it('o escuro só vale em tela, para a impressão sair sempre clara', () => {
     expect(theme).toMatch(/@media screen \{\s*\.dark \{\s*color-scheme: dark;/);
     expect(theme.match(/\.dark\b/g)).toHaveLength(1);
+  });
+
+  it('toda variável usada existe', () => {
+    const everything = files.map((file) => withoutComments(read(file))).join('\n');
+    const defined = new Set([...everything.matchAll(/(--[\w-]+)(?=['"]?\]?\s*:)/g)].map((match) => match[1]));
+    const used = files.flatMap((file) => [...withoutComments(read(file)).matchAll(/var\((--[\w-]+)\)/g)].map((match) => [file, match[1]!] as const));
+    expect(used.filter(([, name]) => !defined.has(name) && !/^--(?:radix|color|fc)-/.test(name)).map(([file, name]) => `${file}: ${name}`)).toEqual([]);
   });
 
   it('não há token sem uso', () => {
@@ -81,18 +88,6 @@ const fixedColors: Record<string, string> = {
   'lib/signatureStamp.ts': 'tinta do carimbo no PDF',
   'components/signing/SignaturePadField.tsx': 'tinta da assinatura',
 };
-/** Ainda não convertidos ao modo escuro. Converteu, tire daqui; não acrescente. */
-const pending = [
-  'components/ContractSignatureHistory.tsx',
-  'components/FollowupCard.tsx',
-  'components/SchemaEditor.tsx',
-  'components/contracts/ContractDialogs.tsx',
-  'components/contracts/contracts.css',
-  'components/patient/RecordTab.tsx',
-  'components/whatsapp/ConfirmationsPanel.tsx',
-  'components/whatsapp/WhatsAppConnectionPanel.tsx',
-  'routes/_app/pacientes/$patientId/anamneses.$formId.tsx',
-];
 
 const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).map((file) => file.replaceAll('\\', '/')).filter((file) => /\.(css|tsx?)$/.test(file) && !/\.test\.tsx?$/.test(file)).sort();
 const palette = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
@@ -105,6 +100,6 @@ const forbidden = [
 const violations = (file: string) => { const text = withoutComments(read(file)); return forbidden.flatMap((rule) => text.match(rule) ?? []); };
 
 it('cores novas usam os tokens de theme.css', () => {
-  const found = files.filter((file) => !(file in fixedColors) && !pending.includes(file)).flatMap((file) => violations(file).map((color) => `${file}: ${color}`));
+  const found = files.filter((file) => !(file in fixedColors)).flatMap((file) => violations(file).map((color) => `${file}: ${color}`));
   expect(found, 'Use um token de src/theme.css (a lista está no topo do arquivo).').toEqual([]);
 });

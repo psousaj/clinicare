@@ -9,7 +9,7 @@
 .question .question-help, .question .question-scale-ends { color: var(--question-soft); }
 .question .question-error { color: var(--destructive); font-weight: 600; }
 
-.question-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--foreground) 34%, var(--card)); border-radius: 10px; background: var(--card); color: var(--foreground); font: inherit; font-size: 16px; line-height: 1.5; transition: border-color 150ms ease-out, box-shadow 150ms ease-out; }
+.question-input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; padding: 11px 14px; border: 1px solid color-mix(in srgb, var(--foreground) 38%, var(--card)); border-radius: 10px; background: var(--card); color: var(--foreground); font: inherit; font-size: 16px; line-height: 1.5; transition: border-color 150ms ease-out, box-shadow 150ms ease-out; }
 textarea.question-input { min-height: 104px; resize: vertical; }
 /* O iOS centraliza e encolhe os campos de data. */
 .question-input:is([type='date'], [type='time']) { -webkit-appearance: none; appearance: none; text-align: left; }
@@ -51,7 +51,7 @@ textarea.question-input { min-height: 104px; resize: vertical; }
 .question-clear { justify-self: start; min-height: 44px; margin: -6px 0; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .question-clear:focus-visible { border-radius: 4px; outline: 2px solid var(--ring); outline-offset: 2px; }
 
-.question-notice { display: grid; gap: 10px; padding: 14px 16px; border-radius: 10px; background: var(--secondary); color: var(--secondary-foreground); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.question-notice { display: grid; gap: 10px; padding: 14px 16px; border-radius: 10px; background: var(--muted); color: var(--accent-foreground); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
 .question-notice p { margin: 0; color: inherit; font-size: inherit; line-height: inherit; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,8 +1,10 @@
 import '@docx-editor.dev/react/styles.css';
+import './editor-dark.css';
 import { packagedFonts } from '@docx-editor.dev/fonts';
 import ptBR from '@docx-editor.dev/i18n/pt-BR';
 import { DocxEditor, useFonts, type DocxEditorRef } from '@docx-editor.dev/react';
 import { useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { useTheme } from '@/lib/theme';
 
 export type ContractDocxEditorApi = {
   /** Insere `text` no cursor do documento. Devolve `false`, sem lançar, quando a pessoa ainda não escolheu o ponto ou o editor recusa. */
@@ -47,6 +49,7 @@ const showRulers = () => !window.matchMedia('(max-width: 700px)').matches;
 export default function ContractDocxEditor({ source, onReady, onDirtyChange, onSave, onOpen }: ContractDocxEditorProps) {
   const ref = useRef<DocxEditorRef>(null);
   const fonts = useFonts(packaged);
+  const theme = useTheme();
   const [rulers] = useState(showRulers);
   // Revisão do pacote (monotônica) no último load ou save gravado, e a do `save()` em andamento.
   const savedRevision = useRef<number | null>(null);
@@ -97,7 +100,7 @@ export default function ContractDocxEditor({ source, onReady, onDirtyChange, onS
         i18n={ptBR}
         locale="pt-BR"
         mode="edit"
-        colorMode="light"
+        colorMode={theme}
         rulers={rulers}
         menu={{ reportIssue: false, onSave, onOpen, children: fileMenu }}
         onChange={(change) => {

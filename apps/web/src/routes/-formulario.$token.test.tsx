@@ -87,6 +87,21 @@ describe('anamnese pelo link do paciente', () => {
     expect(sent()).toHaveLength(2);
   });
 
+  it('ao focar uma resposta longa, traz o campo inteiro para cima da barra de salvamento', async () => {
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, options) { scroll(this, options); };
+    try {
+      const { user } = open({ [`GET ${base}`]: () => form({ schema: { type: 'object', required: [], properties: { alergias: { type: 'string', title: 'Alergias', 'x-kind': 'longtext' }, idade: { type: 'integer', title: 'Idade' } } } }) });
+      await user.click(await consent());
+      await user.click(screen.getByLabelText(/Idade/));
+      expect(scroll).not.toHaveBeenCalledWith(screen.getByLabelText(/Idade/), expect.anything());
+      await user.click(question()!);
+      expect(question()!.tagName).toBe('TEXTAREA');
+      expect(scroll).toHaveBeenCalledWith(question(), { block: 'nearest' });
+    } finally { Element.prototype.scrollIntoView = original; }
+  });
+
   it('versão de texto desconhecida: erro ligado à caixa, com foco, sem esconder as respostas', async () => {
     const { user } = open({ [`PUT ${base}/draft`]: () => reply(400, { error: 'A Política de Privacidade mudou. Recarregue a página e marque novamente.', code: 'CONSENT_VERSION_UNKNOWN' }) });
     await user.click(await consent());

@@ -187,13 +187,6 @@
   --paper-ink: #25312d;
   --plate-deep: #194d40;
   --plate-mid: #6b7f76;
-
-  /* Nomes antigos, só para as telas ainda não convertidas. Não use em código novo. */
-  --ink: var(--foreground);
-  --line: var(--border);
-  --green: var(--primary);
-  --deep: var(--accent-foreground);
-  --soft: var(--muted);
 }
 
 @layer legacy {

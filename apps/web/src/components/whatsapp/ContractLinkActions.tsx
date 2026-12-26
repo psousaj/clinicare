@@ -2,7 +2,7 @@ import { Check, ExternalLink, Link2, MessageCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import type { useCopySignatureLink, useSendContract } from '@/lib/contractDelivery';
+import { mayHaveArrived, type useCopySignatureLink, type useSendContract } from '@/lib/contractDelivery';
 import type { ContractDelivery } from '@/lib/schemas';
 import { cn } from '@/lib/utils';
 
@@ -17,9 +17,9 @@ export function ContractLinkButton({ title, participantId, send, copy, delivery 
       {copy.copied ? <Check aria-hidden="true" /> : <Link2 aria-hidden="true" />} {copy.isPending ? 'Gerando link…' : copy.copied ? 'Copiado!' : 'Copiar link'}
     </Button>
   );
-  const label = delivery?.status === 'sent' ? 'Enviar de novo' : 'Enviar pelo WhatsApp';
+  const again = mayHaveArrived(delivery), label = again ? 'Enviar de novo' : 'Enviar pelo WhatsApp';
   return (
-    <Button type="button" size="sm" className="max-sm:flex-1" variant={delivery?.status === 'sent' ? 'outline' : 'default'} aria-label={send.isPending ? undefined : `${label}: ${title}`} disabled={!send.ready || send.isPending || copy.isPending} onClick={send.send}>
+    <Button type="button" size="sm" className="max-sm:flex-1" variant={again ? 'outline' : 'default'} aria-label={send.isPending ? undefined : `${label}: ${title}`} disabled={!send.ready || send.isPending || copy.isPending} onClick={send.send}>
       <MessageCircle aria-hidden="true" /> {send.isPending ? 'Enviando…' : label}
     </Button>
   );
@@ -30,7 +30,7 @@ export function CopyLinkItem({ participantId, send, copy, delivery }: Omit<Actio
   return (
     <DropdownMenuItem disabled={copy.isPending || send.isPending} onSelect={() => { send.dismiss(); copy.copy(participantId); }}>
       <Link2 aria-hidden="true" />
-      <span className="grid">Copiar link{delivery?.sentAt && <small className="text-xs text-foreground/75">O link já enviado deixa de valer</small>}</span>
+      <span className="grid">Copiar link{(delivery?.sentAt || mayHaveArrived(delivery)) && <small className="text-xs text-foreground/75">O link já enviado deixa de valer</small>}</span>
     </DropdownMenuItem>
   );
 }

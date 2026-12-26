@@ -17,7 +17,10 @@ export const Route = createFileRoute('/_app/formularios-anamnese/')({ staticData
 
 function Anamneses() {
   const anamneses = useQuery(anamnesesQuery);
-  const canEdit = usePermissions().can('catalog.write');
+  const { can } = usePermissions();
+  const canEdit = can('anamnesis.write');
+  // Excluir derruba a exigência em todos os procedimentos: é decisão de quem cuida do catálogo.
+  const canRemove = can('catalog.write');
   const [removing, setRemoving] = useState<Anamnesis | null>(null);
   const create = <Button className="h-11" asChild><Link to="/formularios-anamnese/modelos"><Plus aria-hidden="true" /> Novo formulário</Link></Button>;
   const forms = anamneses.data ?? [];
@@ -30,14 +33,14 @@ function Anamneses() {
         <div className="grid justify-items-start gap-4 py-2">
           <div className="grid max-w-xl gap-1">
             <h3 className="m-0 text-base font-semibold">Nenhum formulário ainda</h3>
-            <p className="m-0 text-sm leading-normal text-foreground/75">{canEdit ? 'Crie o primeiro do zero ou a partir de um modelo pronto. Depois, vincule o formulário a um procedimento: o paciente responde pelo celular, por um link.' : 'Quando a clínica criar formulários, eles aparecem aqui.'}</p>
+            <p className="m-0 text-sm leading-normal text-foreground/75">{canEdit ? 'Crie o primeiro do zero ou a partir de um modelo pronto. Depois, ' + (canRemove ? 'vincule o formulário a um procedimento' : 'um administrador vincula o formulário a um procedimento') + ': o paciente responde pelo celular, por um link.' : 'Quando a clínica criar formulários, eles aparecem aqui.'}</p>
           </div>
           {canEdit && create}
         </div>
       )}
       {forms.length > 0 && (
         <ul className="m-0 grid list-none p-0">
-          {forms.map((anamnesis) => <FormRow key={anamnesis.id} anamnesis={anamnesis} canEdit={canEdit} onRemove={() => setRemoving(anamnesis)} />)}
+          {forms.map((anamnesis) => <FormRow key={anamnesis.id} anamnesis={anamnesis} canEdit={canEdit} onRemove={canRemove ? () => setRemoving(anamnesis) : undefined} />)}
         </ul>
       )}
       {removing && <RemoveDialog anamnesis={removing} onClose={() => setRemoving(null)} />}
@@ -45,7 +48,7 @@ function Anamneses() {
   );
 }
 
-function FormRow({ anamnesis, canEdit, onRemove }: { anamnesis: Anamnesis; canEdit: boolean; onRemove: () => void }) {
+function FormRow({ anamnesis, canEdit, onRemove }: { anamnesis: Anamnesis; canEdit: boolean; onRemove?: () => void }) {
   const current = anamnesis.versions.at(-1), sections = current ? sectionsOf(current.schema as Record<string, unknown>).length : 0;
   const origin = current?.origin && current.origin !== 'created' ? ` (${originLabel(current).toLowerCase()})` : '';
   return (
@@ -60,7 +63,7 @@ function FormRow({ anamnesis, canEdit, onRemove }: { anamnesis: Anamnesis; canEd
         <div className="flex flex-wrap items-center gap-2 [&_[data-slot=button]]:h-11">
           <Button variant="outline" size="sm" asChild><Link to="/formularios-anamnese/$anamnesisId" params={{ anamnesisId: anamnesis.id }}><Pencil aria-hidden="true" /> Editar{' '}<span className="sr-only">{anamnesis.title}</span></Link></Button>
           <VersionsButton anamnesis={anamnesis} />
-          <Button type="button" variant="ghost" size="icon" className="w-11 bg-transparent text-destructive" onClick={onRemove} aria-label={`Excluir ${anamnesis.title}`}><Trash2 aria-hidden="true" /></Button>
+          {onRemove && <Button type="button" variant="ghost" size="icon" className="w-11 bg-transparent text-destructive" onClick={onRemove} aria-label={`Excluir ${anamnesis.title}`}><Trash2 aria-hidden="true" /></Button>}
         </div>
       )}
     </li>

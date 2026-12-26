@@ -9,8 +9,8 @@ import { subscriptionFor } from './test-subscription';
 
 const everyone: Permission[] = ['patients.read', 'patients.write', 'catalog.read', 'schedule'];
 export const rolePermissions: Record<ClinicRole, Permission[]> = {
-  admin: [...everyone, 'clinical', 'documents', 'catalog.write', 'payments', 'finance', 'crm', 'patients.export', 'patients.remove', 'clinic.manage'],
-  professional: [...everyone, 'clinical', 'documents'],
+  admin: [...everyone, 'clinical', 'documents', 'catalog.write', 'anamnesis.write', 'payments', 'finance', 'crm', 'patients.export', 'patients.remove', 'clinic.manage'],
+  professional: [...everyone, 'clinical', 'documents', 'anamnesis.write'],
   reception: [...everyone, 'payments', 'crm'],
 };
 export const accountFor = (role: ClinicRole = 'admin') => ({

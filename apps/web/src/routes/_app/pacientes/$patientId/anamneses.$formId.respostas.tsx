@@ -29,7 +29,7 @@ function AnamnesisAnswers() {
       {detail.isError && <section className="panel"><QueryError query={detail} /></section>}
       {detail.isSuccess && !schema && <section className="panel" role="status"><p className="m-0 text-sm">Esta anamnese não tem respostas para mostrar.</p></section>}
       {schema && (
-        <article data-sheet="statement" aria-label={`Respostas de ${title}`} className="print-sheet grid min-w-0 gap-7 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
+        <article data-sheet="statement" aria-label={`Respostas de ${title}`} className="print-sheet paper grid min-w-0 gap-7 rounded-[14px] border border-solid border-border p-4 shadow-xs sm:p-8">
           <header className="grid gap-1">
             <h2 className="m-0 font-display text-2xl leading-tight font-extrabold tracking-tight">{title}</h2>
             {patient && <p className="m-0 text-[15px] font-semibold">{patient.fullName}</p>}

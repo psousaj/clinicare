@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ContractLinkButton, ContractLinkNotes, CopyLinkItem } from '@/components/whatsapp/ContractLinkActions';
-import { deliveryText, useCopySignatureLink, useSendContract } from '@/lib/contractDelivery';
+import { deliveryColor, deliveryText, useCopySignatureLink, useSendContract } from '@/lib/contractDelivery';
 import { useEntitlements } from '@/lib/entitlements';
 import { usePermissions } from '@/lib/permissions';
 import { followupsQuery, saasSubscriptionQuery, signaturePendingQuery } from '@/lib/queries';
@@ -112,7 +112,7 @@ function WaitingPatientRow({ item, delivery }: { item: SignaturePending; deliver
         <span className="procedure-info">
           <strong>{title}</strong>
           <Link className="text-button justify-self-start p-0" to="/pacientes/$patientId" params={{ patientId: patient.id }} aria-label={`Abrir paciente ${patient.fullName}`}>{patient.fullName}</Link>
-          {sending && <small className={cn('tabular-nums', delivery?.status === 'failed' ? 'text-destructive' : 'text-foreground/75')}>{sending}</small>}
+          {sending && <small className={cn('tabular-nums', deliveryColor(delivery))}>{sending}</small>}
           {send.problem && <small className="text-foreground/75">{send.problem}</small>}
         </span>
         <span className="flex items-center gap-2">

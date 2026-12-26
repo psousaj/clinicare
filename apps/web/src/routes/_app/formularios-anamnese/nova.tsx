@@ -5,7 +5,7 @@ import { AnamnesisFormPage } from '@/components/AnamnesisFormPage';
 import { useCreateAnamnesis } from '@/lib/queries';
 
 export const Route = createFileRoute('/_app/formularios-anamnese/nova')({
-  staticData: { access: 'catalog.write' },
+  staticData: { access: 'anamnesis.write' },
   /** `modelo`: o modelo pronto de onde partir. Sem ele, ou desconhecido, em branco. */
   validateSearch: z.object({ modelo: z.string().optional().catch(undefined) }),
   component: NewAnamnesis,

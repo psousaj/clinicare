@@ -7,7 +7,7 @@ export const CLINIC_ROLES = ['admin', 'professional', 'reception'] as const;
 export type ClinicRole = (typeof CLINIC_ROLES)[number];
 
 export type Permission =
-  | 'patients.read' | 'patients.write' | 'clinical' | 'documents' | 'catalog.read' | 'catalog.write'
+  | 'patients.read' | 'patients.write' | 'clinical' | 'documents' | 'catalog.read' | 'catalog.write' | 'anamnesis.write'
   | 'schedule' | 'payments' | 'finance' | 'crm' | 'patients.export' | 'patients.remove' | 'clinic.manage';
 
 /**
@@ -30,7 +30,7 @@ declare module '@tanstack/react-router' {
 export const roleLabels: Record<ClinicRole, string> = { admin: 'Administrador', professional: 'Profissional', reception: 'Recepção' };
 export const roleDescriptions: Record<ClinicRole, string> = {
   admin: 'Acesso a tudo: equipe, assinatura e dados da clínica, catálogo, financeiro, pacientes e atendimentos. Também assina pela clínica.',
-  professional: 'Agenda, pacientes, histórico clínico, anamneses, fotos e documentos. Consulta o catálogo, mas não o altera, e não vê pagamentos.',
+  professional: 'Agenda, pacientes, histórico clínico, anamneses, fotos e documentos. Monta os formulários de anamnese. Consulta o resto do catálogo, mas não o altera, e não vê pagamentos.',
   reception: 'Agenda, cadastro de pacientes, pagamentos e oportunidades. Não vê observações clínicas, anamneses, fotos nem documentos, e não confirma atendimentos.',
 };
 

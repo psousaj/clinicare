@@ -74,6 +74,8 @@ describe('situação do envio', () => {
     [{ status: 'sent' as const, sentAt: '2026-12-24T13:29:00.000Z' }, 'Enviado pelo WhatsApp em 24/12, às 10:29'],
     [{ status: 'failed' as const, sentAt: null }, 'Não foi enviado pelo WhatsApp'],
     [{ status: 'failed' as const, sentAt: SENT_AT }, 'O último envio pelo WhatsApp falhou; o anterior saiu às 10:29'],
+    [{ status: 'unconfirmed' as const, sentAt: null }, 'Envio sem confirmação. Confira no celular da clínica.'],
+    [{ status: 'unconfirmed' as const, sentAt: SENT_AT }, 'Envio sem confirmação. Confira no celular da clínica.'],
   ])('%j', (delivery, text) => { expect(deliveryText(delivery)).toBe(text); });
 });
 
@@ -102,6 +104,40 @@ describe('contrato no acompanhamento', () => {
     await user.keyboard('{Escape}');
     await user.click(await sendButton('Enviar de novo: Contrato de botox'));
     await waitFor(() => expect(called('POST', SEND)).toHaveLength(1));
+  });
+
+  it('sem confirmação: pede para conferir, e enviar de novo fica à mão sem ser o destaque', async () => {
+    const { called, user } = card({}, { delivery: { status: 'unconfirmed', sentAt: null } });
+    expect(await screen.findByText('Envio sem confirmação. Confira no celular da clínica.')).toBeVisible();
+    expect(screen.queryByText('Não foi enviado pelo WhatsApp')).not.toBeInTheDocument();
+    const again = await sendButton('Enviar de novo: Contrato de botox');
+    expect(again).toHaveAttribute('data-variant', 'outline');
+    await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox' }));
+    expect(await screen.findByRole('menuitem', { name: /Copiar link.*O link já enviado deixa de valer/ })).toBeVisible();
+    await user.keyboard('{Escape}');
+    await user.click(again);
+    await waitFor(() => expect(called('POST', SEND)).toHaveLength(1));
+  });
+
+  describe('CONTRACT_PHONE_CHANGED: mostra o motivo que a API manda', () => {
+    const error = 'O telefone do paciente mudou depois que o documento foi aberto para assinar. Gere o documento de novo antes de enviar.';
+    const changed = () => reply(409, { error, code: 'CONTRACT_PHONE_CHANGED' });
+
+    it('ao enviar pela clínica', async () => {
+      const { called, user } = card({ [`POST ${SEND}`]: changed });
+      await user.click(await sendButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent(error);
+      expect(screen.queryByRole('button', { name: 'Enviar pelo meu WhatsApp' })).not.toBeInTheDocument();
+      expect(called('POST', REFRESH)).toHaveLength(0);
+    });
+
+    it('ao seguir pelo WhatsApp da pessoa, fechando a aba', async () => {
+      const { user } = card({ [`POST ${SEND}`]: () => reply(409, { error: 'x', code: 'WHATSAPP_NOT_CONNECTED' }), [`POST ${REFRESH}`]: changed });
+      await user.click(await sendButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent(error);
+      expect(tab.close).toHaveBeenCalled();
+      expect(tab.location.replace).not.toHaveBeenCalled();
+    });
   });
 
   it('falhou: diz que não foi enviado; depois de assinado, o envio não aparece mais', async () => {
@@ -232,6 +268,17 @@ describe('Documentos', () => {
     await user.click(menu.getByRole('menuitem', { name: 'Copiar link' }));
     expect(await screen.findByRole('textbox', { name: 'Link de assinatura' })).toHaveValue(`${location.origin}/assinatura/tok123`);
     expect(called('POST', SEND)).toHaveLength(0);
+  });
+
+  it('envio sem confirmação aparece na fila, e copiar o link mostra o motivo do telefone que mudou', async () => {
+    const error = 'O telefone do paciente mudou depois que o documento foi aberto para assinar. Gere o documento de novo antes de enviar.';
+    const { user } = open({ 'GET /api/followups': () => [followup({ status: 'unconfirmed', sentAt: null })], [`POST ${REFRESH}`]: () => reply(409, { error, code: 'CONTRACT_PHONE_CHANGED' }) });
+    expect(await screen.findByText('Envio sem confirmação. Confira no celular da clínica.')).toBeVisible();
+    await sendButton('Enviar de novo: Contrato de botox');
+    await user.click(screen.getByRole('button', { name: 'Mais ações de Contrato de botox, de Marina Alves' }));
+    await user.click(await screen.findByRole('menuitem', { name: /Copiar link/ }));
+    expect(await screen.findByText(error)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Link de assinatura' })).not.toBeInTheDocument();
   });
 
   it('a recepção não abre Documentos nem lê a fila', async () => {

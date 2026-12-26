@@ -5,14 +5,14 @@ import { currentRevisionOf, RevisionHistoryContent, shortSigningState } from '@/
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ContractLinkButton, ContractLinkNotes, CopyLinkItem } from '@/components/whatsapp/ContractLinkActions';
-import { deliveryText, useCopySignatureLink, useSendContract } from '@/lib/contractDelivery';
+import { deliveryColor, deliveryText, useCopySignatureLink, useSendContract } from '@/lib/contractDelivery';
 import type { Tone } from '@/lib/format';
 import { signatureHistoryQuery, useGenerateFollowupContract, useReprocessFollowupContract } from '@/lib/queries';
 import type { ContractDelivery } from '@/lib/schemas';
 import { cn } from '@/lib/utils';
 
 const FROZEN = 'Acompanhamento congelado no plano Free.';
-const stateColor: Record<Tone, string> = { neutral: 'text-foreground/75', success: 'text-primary', warning: 'text-[#7a5610]', danger: 'text-destructive' };
+const stateColor: Record<Tone, string> = { neutral: 'text-foreground/75', success: 'text-primary', warning: 'text-warning-ink', danger: 'text-destructive' };
 
 /** Uma linha por contrato, no mesmo desenho das linhas de sessão do cartão: nome, um estado e as ações. */
 export function ContractRow({ title, state, tone, detail, delivery, children }: { title: string; state: string; tone: Tone; detail?: string | null; delivery?: ContractDelivery | null; children?: ReactNode }) {
@@ -24,7 +24,7 @@ export function ContractRow({ title, state, tone, detail, delivery, children }: 
         <div className="grid min-w-0 gap-0.5">
           <span className="text-sm leading-snug font-semibold text-foreground">{title}</span>
           <span className={cn('text-xs font-medium', stateColor[tone])} aria-live="polite">{state}</span>
-          {sending && <span className={cn('text-xs leading-snug tabular-nums', delivery?.status === 'failed' ? 'text-destructive' : 'text-foreground/75')}>{sending}</span>}
+          {sending && <span className={cn('text-xs leading-snug tabular-nums', deliveryColor(delivery))}>{sending}</span>}
           {detail && <span className="text-xs leading-snug text-foreground/75">{detail}</span>}
         </div>
       </div>

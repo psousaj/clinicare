@@ -22,8 +22,14 @@ export function deliveryText(delivery: ContractDelivery | null | undefined): str
   if (!delivery) return null;
   const { status, sentAt } = delivery;
   if (status === 'sent') return `Enviado pelo WhatsApp${sentAt ? ` ${sentWhen(sentAt)}` : ''}`;
+  if (status === 'unconfirmed') return 'Envio sem confirmação. Confira no celular da clínica.';
   return sentAt ? `O último envio pelo WhatsApp falhou; o anterior saiu ${sentWhen(sentAt)}` : 'Não foi enviado pelo WhatsApp';
 }
+/** Classe de cor da frase acima: falha em vermelho, dúvida em âmbar. */
+export const deliveryColor = (delivery: ContractDelivery | null | undefined) =>
+  delivery?.status === 'failed' ? 'text-destructive' : delivery?.status === 'unconfirmed' ? 'text-warning-ink' : 'text-foreground/75';
+/** O paciente tem, ou pode ter, um link nas mãos: enviar outra vez deixa de ser a ação em destaque. */
+export const mayHaveArrived = (delivery: ContractDelivery | null | undefined) => delivery?.status === 'sent' || delivery?.status === 'unconfirmed';
 
 /** Sem o número da clínica nada saiu: a mensagem segue pelo WhatsApp da própria pessoa. O que dizer antes disso. */
 const OPEN_INSTEAD: Record<string, string> = {

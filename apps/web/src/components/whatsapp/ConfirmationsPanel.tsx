@@ -46,7 +46,7 @@ export function ConfirmationsPanel() {
       </div>
       <StandardPlanNotice feature={FEATURE} upsell="O link para o paciente confirmar a presença está disponível no Standard e no Pró. Sem ele, você ainda pode lembrar cada paciente pelo WhatsApp." />
       {data?.whatsappAuto.dropped && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-solid border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-solid border-warning-border bg-warning-soft p-3 text-sm text-warning-ink">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           <p className="m-0"><strong>O WhatsApp da clínica desconectou.</strong> As confirmações não estão saindo automaticamente. Envie pelos botões abaixo.{' '}
             {can('clinic.manage') ? <Link to="/configuracoes" search={{ tab: 'whatsapp' }} className="font-medium text-inherit underline underline-offset-2">Reconectar em Configurações &gt; WhatsApp</Link> : account.data && 'Avise um administrador da clínica para reconectar.'}
@@ -121,7 +121,7 @@ function ConfirmationRow({ appointment, date, time, timeZone, canSendLink }: { a
 
   const busy = generate.isPending || template === undefined || !clinicName;
   return (
-    <li className="grid gap-3 rounded-lg border border-border bg-white p-4">
+    <li className="grid gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 gap-3">
           <strong className="font-display text-base tabular-nums">{time}</strong>
@@ -157,7 +157,7 @@ function ConfirmationRow({ appointment, date, time, timeZone, canSendLink }: { a
         <div className="grid gap-2 rounded-lg border border-border bg-muted p-3">
           <p role="status" className="m-0 text-sm">{blocked ? 'O navegador não deixou abrir o WhatsApp sozinho. Use o botão abaixo: a mensagem já está pronta.' : 'Mensagem pronta. Este link é o que vale agora.'}</p>
           <Label htmlFor={`${id}-text`} className="sr-only">Mensagem para {patientName}</Label>
-          <Textarea id={`${id}-text`} readOnly rows={4} value={message.text} onFocus={(event) => event.target.select()} className="max-h-40 bg-white" />
+          <Textarea id={`${id}-text`} readOnly rows={4} value={message.text} onFocus={(event) => event.target.select()} className="max-h-40 bg-card" />
           <div className="flex flex-wrap gap-2">
             {message.url && <Button asChild size="sm" variant="outline"><a href={message.url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" /> Abrir no WhatsApp</a></Button>}
             <CopyButton size="sm" text={message.text} label="Copiar mensagem" />

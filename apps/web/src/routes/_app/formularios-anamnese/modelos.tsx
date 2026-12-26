@@ -8,7 +8,7 @@ import { sectionsOf } from '@/lib/anamnesisSteps';
 import { count } from '@/lib/finance';
 import { alertOf, fieldsOf } from '@/lib/formBuilder';
 
-export const Route = createFileRoute('/_app/formularios-anamnese/modelos')({ staticData: { access: 'catalog.write' }, component: ChooseTemplate });
+export const Route = createFileRoute('/_app/formularios-anamnese/modelos')({ staticData: { access: 'anamnesis.write' }, component: ChooseTemplate });
 
 /** Começo de um formulário novo: em branco ou de um modelo pronto. */
 function ChooseTemplate() {
