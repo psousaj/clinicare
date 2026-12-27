@@ -151,9 +151,6 @@ describe('Agenda > Confirmar próximos', () => {
 
 describe('Confirmado pelo paciente na agenda', () => {
   const start = new Date();
-  // A semana da agenda só mostra dias úteis.
-  if (start.getDay() === 0) start.setDate(start.getDate() - 2);
-  if (start.getDay() === 6) start.setDate(start.getDate() - 1);
   start.setHours(14, 0, 0, 0);
   const appointment = { id: 'a1', patientId: 'p1', professionalUserId: 'u9', professionalName: 'Dra. Antiga', patientConfirmedAt: '2026-12-22T15:00:00.000Z', startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3_600_000).toISOString(), status: 'planned', items: [] };
   const routes = (extra = {}): Routes => ({ 'GET /api/appointments': () => [{ ...appointment, ...extra }], 'GET /api/patients': () => [{ id: 'p1', fullName: 'Marina Alves' }], 'GET /api/professionals': () => [{ id: 'u1', name: 'Dra. Paula' }] });

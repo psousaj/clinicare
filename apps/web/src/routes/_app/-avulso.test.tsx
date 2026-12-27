@@ -188,7 +188,6 @@ describe('página do atendimento avulso', () => {
 
 describe('avulso realizado pela agenda', () => {
   const start = new Date();
-  if (start.getDay() === 0) start.setDate(start.getDate() - 2); else if (start.getDay() === 6) start.setDate(start.getDate() - 1);
   start.setHours(14, 0, 0, 0);
   const appointment = { id: 'ap1', patientId: 'p1', startsAt: start.toISOString(), endsAt: new Date(start.getTime() + 3_600_000).toISOString(), status: 'planned', items: [{ id: 'ai1', procedureId: 'pr1', procedureName: 'Limpeza de pele', quantity: 1, minutesEach: 45, confirmationStatus: 'pending' }] };
   const confirmFrom = async (role: ClinicRole, created: unknown) => {
