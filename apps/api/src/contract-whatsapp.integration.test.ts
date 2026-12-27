@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import PizZip from 'pizzip';
 import {
   appliedDocuments, authUsers, buildPatientAad, clinicAuditLog, clinicEntitlements, clinicWhatsapp, closeDatabase, contracts, contractVersions, documentCleanupJobs, encryptValue, followupContracts,
@@ -493,7 +493,7 @@ integration('contrato pelo WhatsApp com PostgreSQL', () => {
   const verify = async (token: string, phone: string) => (await call(null, 'POST', `/public/signatures/${token}/verify-phone`, { phoneLast4: phone.slice(-4) })).status;
   const patientOf = async (contractId: string) => (await participantsOf(contractId)).find((person) => person.role === 'patient')!;
   const phoneEvents = async (contractId: string) => getDatabase().select().from(signatureEvents)
-    .where(and(eq(signatureEvents.participantId, (await patientOf(contractId)).id), eq(signatureEvents.type, 'phone_updated')));
+    .where(and(eq(signatureEvents.participantId, (await patientOf(contractId)).id), eq(signatureEvents.type, 'phone_updated'))).orderBy(asc(signatureEvents.occurredAt));
 
   it('telefone trocado antes da 2.6 e ainda não aberto: o envio passa a pedir os dígitos novos e registra', async () => {
     const followup = await follow(main);
